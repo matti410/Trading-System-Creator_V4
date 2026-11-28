@@ -1,12 +1,13 @@
 # 82 · Proposta: la fabbrica di strategie
 
 **Data:** 5 novembre 2026, aggiornata l'8 novembre. **Risponde a:** `81_FABBRICA_STRATEGIE.md`, versione del 06/11 (qui «l'incarico»).
-**Stato:** L1–L5b scritti (L5b, il notebook, il 09/11); collaudati solo su dati sintetici. Revisione chiusa con Mattia il 05/11, il 06/11, il 07/11 e l'08/11 (§8). Il codice parte con il via di Mattia, lavoro per lavoro. **11/11:** proposta nuova in §11 (catalogo intero e ricerca in due turni), solo testo, rivista la sera dell'11/11, in attesa del via. **14/11 sera:** proposta nuova in §12 (i quattro blocchi con parametri sul valore standard). **15/11:** §12 decisa da Mattia e scritta (PR #115), con le due ricerche vere della D6 (§12, «Stato»). **18/11:** proposta nuova in §13 (i trigger generati nella fabbrica), solo testo. **20/11:** §13 riscritta, più semplice (regola di Mattia del 20/11): tutti i trigger dalla rosa del Lab. **20/11:** §13 fatta (ramo `fabbrica-rosa`), filtri: scelta A. **20/11 sera:** proposta nuova in §14 (la fabbrica su più monete), solo testo; corretta la sera stessa con le decisioni di Mattia (orologio comune, misura rifatta, S1 = A, S2 = B). **20/11 notte:** §14 fatta (ramo `fabbrica-piu-monete`, §14.9). **22/11:** proposta nuova in §15 (la rosa al netto del costo di andata e ritorno), solo testo, con la misura.
+**Stato:** L1–L5b scritti (L5b, il notebook, il 09/11); collaudati solo su dati sintetici. Revisione chiusa con Mattia il 05/11, il 06/11, il 07/11 e l'08/11 (§8). Il codice parte con il via di Mattia, lavoro per lavoro. **11/11:** proposta nuova in §11 (catalogo intero e ricerca in due turni), solo testo, rivista la sera dell'11/11, in attesa del via. **14/11 sera:** proposta nuova in §12 (i quattro blocchi con parametri sul valore standard). **15/11:** §12 decisa da Mattia e scritta (PR #115), con le due ricerche vere della D6 (§12, «Stato»). **18/11:** proposta nuova in §13 (i trigger generati nella fabbrica), solo testo. **20/11:** §13 riscritta, più semplice (regola di Mattia del 20/11): tutti i trigger dalla rosa del Lab. **20/11:** §13 fatta (ramo `fabbrica-rosa`), filtri: scelta A. **20/11 sera:** proposta nuova in §14 (la fabbrica su più monete), solo testo; corretta la sera stessa con le decisioni di Mattia (orologio comune, misura rifatta, S1 = A, S2 = B). **20/11 notte:** §14 fatta (ramo `fabbrica-piu-monete`, §14.9). **22/11:** proposta nuova in §15 (la rosa al netto del costo di andata e ritorno), solo testo, con la misura. **28/11:** proposta nuova in §16 (uscite sui valori standard; gemello a ingresso casuale, solo da leggere), solo testo, con la misura del gemello sulla strategia 1 della prima ricerca H4.
 
 **Indice:** §0 In breve · §1 Le regole del progetto toccate · §2 I file nuovi · §3 La pipeline, punto per punto ·
 §4 L'ottimizzatore · §5 La velocità · §6 Config e scheda · §7 Il notebook · §8 Decisioni di Mattia (05/11) · §9 I lavori e i tempi ·
 §10 Cosa ho letto · §11 Catalogo intero e ricerca in due turni (proposta dell'11/11) · §12 I quattro blocchi con parametri sul valore standard (proposta del 14/11 sera) ·
-§13 I trigger generati nella fabbrica (proposta del 18/11, riscritta il 20/11) · §14 La fabbrica su più monete (proposta del 20/11, fatta il 20/11) · §15 La rosa al netto del costo di andata e ritorno (proposta del 22/11)
+§13 I trigger generati nella fabbrica (proposta del 18/11, riscritta il 20/11) · §14 La fabbrica su più monete (proposta del 20/11, fatta il 20/11) · §15 La rosa al netto del costo di andata e ritorno (proposta del 22/11) ·
+§16 Uscite sui valori standard e gemello a ingresso casuale (proposta del 28/11)
 
 ---
 
@@ -1990,3 +1991,333 @@ calcolano una volta, i pesi delle fasce si leggono con indici più piccoli e la 
 `rosa._gruppo` (il codice del Lab, non toccato), che calcola rho fra ogni trigger misurato e i membri della rosa dello
 stesso lato; con la regola nuova su H4 i membri sono 16 invece di 4, e i confronti crescono. Si può accorciare (una rho
 più veloce in `_gruppo`, stessi numeri): è un lavoro a parte, da decidere.
+
+## §16 · Uscite sui valori standard e gemello a ingresso casuale (proposta del 28/11)
+
+**Stato:** proposta, solo testo, nessun codice. Due parti separate, che si decidono una per una: **A** (le uscite sul
+valore standard) cambia la ricerca; **B** (il gemello a ingresso casuale) si legge soltanto, non decide niente e non
+entra nel conto delle prove. Le scelte aperte, con il mio consiglio, sono in §16.8.
+
+**Indice:** §16.1 Da dove si parte · §16.2 A · La regola · §16.3 A · Teorie, prove e tempi su H4 · §16.4 A · Notebook,
+file, collaudi · §16.5 B · La regola · §16.6 B · La misura sulla strategia 1 · §16.7 B · Notebook, file, tempo, collaudi
+· §16.8 Le scelte aperte · §16.9 Visto a parte
+
+**In due frasi.**
+- **A:** ogni uscita sta sul valore standard delle uscite consigliate del Lab: dura quanto l'orizzonte a cui il suo
+  trigger è entrato nella rosa, stop al 90° percentile, niente target; si muove del 15% solo nell'altopiano.
+- **B:** accanto a ogni strategia, le stesse uscite con il trigger sostituito da ingressi a caso, 50 volte: si legge
+  quante volte il caso fa meglio.
+
+### §16.1 · Da dove si parte
+
+Primo giro su H4, 5 monete Binance perp (BTC, ETH, XRP, SOL, ADA), ricerca `20261128_914eddf916b9`, config versione 6.
+L'imbuto: 14 trigger nella rosa → 150 teorie allo zoom → 108 reggono l'altopiano → 3 passano la selezione → 1 scelta →
+in cassaforte t 1,67 (non passa). Fra le 105 scartate la correlazione fra il t di ricerca e quello di selezione è
+−0,38, e 100 scartate su 105 sono long. Sono numeri di collaudo, non un verdetto (`docs/00`).
+
+Dai file della ricerca (letti in sola lettura, senza la cassaforte):
+
+| fase | prove | quanto dura (dall'ora dei file) |
+|---|---|---|
+| rosa (cella 1) | 7.965 | — |
+| preparazione della cella 2 (rosa riletta) | — | circa 3 s |
+| turno 1: 1.260 teorie × 16 punti | 20.160 | circa 39 s |
+| turno 2: 3.682 teorie × 16 punti | 58.912 | circa 83 s |
+| zoom (3 giri) e altopiano | 7.500 + 312 | circa 18 s |
+| selezione | 108 | circa 7 s |
+| **cella 2 intera** (3 processi) | **94.957** con la rosa | **150 s (2,5 minuti)** |
+
+Due fatti che contano per A:
+- **Le uscite sono molto più corte dell'orizzonte della rosa.** I trigger sono entrati nella rosa a 4, 16 o 32 barre
+  (su H4 da 16 ore a 5,3 giorni); le 108 strategie dell'altopiano tengono il trade **1 o 2 barre** (4 o 8 ore: 98 a 2
+  barre, 10 a 1). La strategia 1 (G0072_ZERO_SU, nella rosa a 16 e 32 barre) esce dopo 2 barre. Oggi su H4 le durate
+  della griglia sono solo 1 e 2 barre (1, 2, 4, 8 ore arrotondate alla barra).
+- **Lo stop è tarato fine dallo zoom:** fra le 108 ci sono 16 percentili diversi, da 77 a 95; il target è acceso in 71.
+
+### §16.2 · A · La regola
+
+**Le uscite non si ottimizzano più.** Ogni uscita ha i suoi numeri fermi sul valore standard, come i quattro blocchi di
+§12; la ricerca prova tutte le teorie (trigger e filtri) come oggi, e per ogni teoria solo i valori standard. Una
+precisazione: già oggi trigger e filtri non li sceglie il genetico, ma il passo 1 che prova **tutte** le teorie nei due
+turni; il genetico (o la griglia) serviva solo a cercare i numeri delle uscite, e con A non c'è più niente da cercare.
+
+**I valori standard, in barre, gli stessi su ogni timeframe** (sono le uscite consigliate del Lab, schermata 4, `docs/00`
+«barre = H, stop 90, target spento»):
+
+| parametro | valore standard | perché |
+|---|---|---|
+| durata | **l'orizzonte della rosa** a cui il trigger è entrato: 4, 16 o 32 barre; se è entrato a più orizzonti, si provano tutti (da 1 a 3 punti per teoria) | la rosa ha fatto entrare il trigger perché guadagna, al netto dei costi, in H barre: il trade dura le stesse H barre. È la regola del Lab, «barre = H». Nessun numero scelto a parte (D1) |
+| stop | **90° percentile** delle escursioni sfavorevoli di H barre | lo stop del Lab: uno stop di emergenza, toccato solo dai trade che vanno peggio del 90% dei trade recenti della stessa durata; il trade esce quasi sempre a tempo |
+| target | **spento** | il target del Lab: un target taglia la coda buona, e la rosa ha misurato l'intero orizzonte |
+| finestra dello stop | **500 barre** (le escursioni recenti da cui si prende il percentile) | la finestra del Lab (`soglie_adattive`, `finestra=500`); su M15 sono le 125 ore di oggi, uguali; su H4 oggi sono 31 barre, poche per stimare un 90° percentile (D4) |
+| regola d'uscita | X0 (nessuna), X3 (MACD sotto la signal), X1 (svolta del ciclo), come oggi | non ha numeri |
+
+In tempo, secondo il timeframe (la rosa usa già queste barre dal 20/11, §13: l'uscita la segue):
+
+| durata | M5 | M15 | H1 | H4 |
+|---|---|---|---|---|
+| 4 barre | 20 min | 1 ora | 4 ore | 16 ore |
+| 16 barre | 1 h 20 | 4 ore | 16 ore | 2,7 giorni |
+| 32 barre | 2 h 40 | 8 ore | 32 ore | 5,3 giorni |
+
+Su M15 sono esattamente le 1, 4 e 8 ore di `docs/77`. È un cambio di regola dichiarato: in `docs/81` §4 «le uscite
+restano in ore» diventa «anche le uscite in barre», come §12 (D5 = A) per i quattro blocchi.
+
+**Cosa cambia, passo per passo.**
+- **Passo 1, turno 1 e turno 2:** ogni teoria ha da 1 a 3 punti (uno per orizzonte della rosa del suo trigger): griglia
+  completa, mai il genetico. Le teorie sono le stesse di oggi; scelta e conto dei due turni come oggi.
+- **Zoom:** non c'è più niente da cercare (tutti i numeri sono fermi). Lo propongo **tolto** dalla pipeline e dalla
+  config (D3): dopo i due turni le 150 teorie migliori vanno direttamente all'altopiano.
+- **Altopiano:** per ogni candidata (fino a 3, come oggi) si muove un numero alla volta. Durata **±15%** alla barra più
+  vicina, almeno una barra (4 → 3 e 5; 16 → 14 e 18; 32 → 27 e 37); stop **90 → 80 e 95**, i valori vicini della
+  griglia di oggi, come in §12.3 (D2); il target non ha vicini; RSI, Donchian, ADX e ATR relativo come in §12. Per le
+  uscite sono al massimo 4 vicini per candidata; soglie dell'altopiano (0,7, 0,4, EV > 0) e tetto di 60 prove come
+  oggi.
+- **Selezione, cassaforte, money management, stress test, schede:** come oggi, con i numeri standard.
+
+Con A **si toglie l'adattamento delle uscite** (i 16 punti per teoria e lo zoom: circa il 91% delle prove sulle
+strategie di questa ricerca, §16.3); **non si tocca la scelta dei filtri**: il turno 2 sceglie ancora fra circa 3.700 teorie per il t
+(§16.9).
+
+### §16.3 · A · Teorie, prove e tempi su H4
+
+Calcolati sulla ricerca di §16.1 (stessa rosa, stessi filtri: 29 per lato, 3 uscite), **non lanciati**. Nella rosa: 14
+trigger × lato, 18 coppie trigger × orizzonte (long: G0072_ZERO_SU a 16 e 32 barre, gli altri 7 a un orizzonte; short:
+G0072_P25_GIU a 4, 16 e 32, G0060_P10_SU a 16 e 32, gli altri 4 a uno).
+
+| | oggi (misurato) | con A (calcolato) |
+|---|---|---|
+| teorie del turno 1 | 1.260 | 1.260 |
+| punti per teoria | 16 (2 durate × 4 stop × 2 target) | da 1 a 3 (in media 18 / 14 = 1,29) |
+| prove del turno 1 | 20.160 | **1.620** (18 coppie × 30 filtri o nessuno × 3 uscite) |
+| teorie del turno 2 (al massimo) | 3.682 (4.200) | circa 3.700 (4.200) |
+| prove del turno 2 | 58.912 | **circa 4.700** (al massimo 12.600) |
+| zoom | 7.500 | **0** (tolto) |
+| altopiano | 312 | da circa 600 a circa 1.500 |
+| selezione | 108 | al massimo 150 |
+| **prove alla fine della cella 2** (rosa compresa) | **94.957** | **circa 15.000** (da 14.900 a 16.000) |
+| di cui sulle strategie (senza la rosa) | 86.992 | circa 7.000–8.000 |
+| **prove al massimo** (`budget_massimo`) / tetto | **268.200 / 270.000** | **25.680 / 30.000** |
+
+Il massimo con A: (teorie del turno 1 + teorie del turno 2 al massimo) × 3 punti + 150 teorie × 60 prove
+dell'altopiano + 2 × 150 (selezione e cassaforte) = (1.260 + 4.200) × 3 + 9.000 + 300. Oggi c'era in più lo zoom (150 ×
+3 giri × 90 = 40.500) e 40 prove per teoria al posto di 3.
+
+**Il tempo della cella 2**, oggi e con A (3 processi):
+
+| fase | oggi | con A (stima) |
+|---|---|---|
+| preparazione (rosa riletta) | circa 3 s | circa 3 s |
+| turno 1 | circa 39 s | da 6 a 23 s |
+| turno 2 | circa 83 s | da 10 a 60 s |
+| zoom e altopiano → solo altopiano | circa 18 s | circa 5 s |
+| selezione | circa 7 s | circa 7 s |
+| **cella 2 intera** | **2,5 minuti** | **da 0,5 a 1,6 minuti** |
+
+Da dove viene la forchetta. Il calcolo di una teoria, misurato su 300 teorie del turno 1 di questa ricerca (strategie
+già provate e già nel conto, un processo, si sono guardati solo i tempi): **25 ms con 16 punti, 3,6 ms con un punto**,
+7 volte meno. Ma nella ricerca vera il turno 2 ha preso 22,5 ms per teoria con 3 processi, cioè circa 14 ms per teoria
+in più del calcolo: è il lavoro del processo principale per ogni teoria finita (scrivere i due file sul Drive,
+l'avanzamento); non l'ho misurato a parte sul Drive (sul disco del PC la scrittura costa 1 ms). Se quella parte va con
+le prove, la cella 2 scende a circa mezzo minuto; se va con le teorie, che restano le stesse, a circa 1,6 minuti. Il
+tempo vero si vede alla prima ricerca, e il suo numero va in `RICERCHE_VERE` (come D6 di §12).
+
+Su M15 e M5 il guadagno è più grande: lo zoom delle uscite era la parte lenta (§12.6: 70 dei 95 minuti su XRP M5, per
+le soglie adattive al passo fine) e con A sparisce; con A le soglie da calcolare sono poche (3 durate × 3 percentili,
+più i vicini).
+
+### §16.4 · A · Notebook, file, collaudi
+
+**Notebook** (solo markdown; le celle restano una chiamata):
+- **Glossario:** *Valore standard* si allarga alle uscite («…e i numeri delle uscite: durata = l'orizzonte della rosa del
+  trigger, stop al 90° percentile, niente target; si spostano del 15% solo nell'altopiano»); la voce *Zoom* esce.
+- **1 Configura:** «Come leggere» con le prove nuove (per esempio «teorie del turno 1: 1.260, prove al massimo 25.680»).
+- **2 La ricerca:** le fasi diventano turno 1, turno 2, altopiano. **3 L'imbuto:** la riga «zoom: teorie» diventa
+  «altopiano: teorie».
+- **4–7:** la regola in parole con i numeri standard, per esempio «esce dopo 16 barre (2,7 giorni) o allo stop del 90°
+  percentile».
+
+**File.** Non additivi, dichiarati:
+- `engine/fabbrica/blocchi.py`: le uscite hanno il valore standard (stop 90, target spento, finestra dello stop 500
+  barre) al posto di `GRIGLIE_USCITA`; la durata in barre.
+- `engine/fabbrica/generatore.py`: `SpazioTeoria` dà alla durata dell'uscita gli orizzonti della rosa a cui il trigger
+  della teoria è entrato (la rosa li ha già, `prep.rosa`).
+- `engine/fabbrica/ricerca.py`: `passo_2` senza lo zoom (solo l'altopiano); `vicini` con lo stop a 80 e 95; la rosa
+  passa gli orizzonti di ogni trigger a `SpazioTeoria`.
+- `engine/fabbrica/cache.py`: la finestra dello stop in barre (500), non più in ore (D4).
+- `engine/fabbrica/config.py`: **versione 7**; nel `budget` escono `giri_zoom` e `prove_per_giro`,
+  `per_teoria_passo_1` vale 3 (gli orizzonti della rosa); `budget_massimo` senza lo zoom. Le ricerche della 6 restano
+  su disco e nel conto; le celle 4–7 su una di esse dicono di rilanciare la 2, come sempre.
+- `engine/fabbrica/schede.py`: le uscite «valore standard», in barre con il tempo fra parentesi.
+- `engine/vetrina_fabbrica.py`: l'imbuto senza lo zoom; `RICERCHE_VERE` dalla prima ricerca vera con A.
+- Il notebook (markdown), `docs/00`, `docs/81_FABBRICA_STRATEGIE.md` (§2, §3 punti 4–5, §4), `docs/82`.
+
+Non cambiano: il motore, `exit_search_bt.soglie_adattive`, la rosa, selezione, cassaforte, MM, i cataloghi, Lab e Grid
+Search. Niente prove d'identità: Lab e Grid Search non cambiano.
+
+**Collaudi:**
+- con la config standard, su ogni timeframe da M1 a D1, ogni uscita ha stop 90, target spento, finestra 500 barre, e
+  la durata = gli orizzonti della rosa del trigger; ogni teoria è a griglia completa con 1–3 punti, mai il genetico;
+- nessuna prova con fase «zoom»; l'imbuto senza la riga dello zoom;
+- l'altopiano: vicini fatti a mano (16 → 14 e 18, 4 → 3 e 5, 32 → 27 e 37; stop 90 → 80 e 95; nessun vicino del
+  target); un vicino degenere si scarta e non conta, come oggi;
+- `budget_massimo` = (turno 1 + turno 2 al massimo) × 3 + teorie × 60 + 2 × teorie; il budget non si supera mai;
+- vantaggio piantato a 16 barre: la strategia del trigger piantato arriva oltre la selezione con la durata 16;
+- come sempre: fermata e ripresa = corsa unica; 1 processo = 3; cassaforte avvelenata = ricerca identica; una config
+  della versione 6 si ferma con il messaggio; il notebook intero due volte; prima della PR la suite completa.
+
+### §16.5 · B · La regola
+
+**Il gemello a ingresso casuale** di una strategia è la stessa strategia con il trigger sostituito da ingressi a caso:
+stesse uscite (regola, durata, stop, target), stesso lato, stessi costi e funding, stesse monete, stesso pezzo di dati.
+Serve a leggere se la strategia entra meglio del caso. **Non decide niente e non entra nel conto delle prove**: non è
+una strategia che si possa scegliere, è un metro accanto alla strategia.
+
+**Come si estraggono gli ingressi**, per ogni moneta e per ogni pezzo (ricerca, selezione; in cassaforte solo per le
+strategie entrate):
+1. si contano i segnali della strategia su quella moneta in quel pezzo (dopo trigger, filtri, quarantena e stop noto
+   alla barra d'ingresso): per esempio 27 su BTC nel pezzo di ricerca;
+2. le **barre candidate** sono quelle dove la strategia potrebbe entrare: fuori dalla quarantena, con lo stop (e il
+   target, se acceso) noto alla barra d'ingresso, con l'ATR giornaliero noto al segnale, e con i filtri della strategia
+   veri (G1, §16.8);
+3. si pescano a caso tanti segnali quanti quelli della strategia, fra le candidate, senza ripetere una barra;
+4. il motore fa i trade come per la strategia (un trade alla volta per moneta: un segnale che cade dentro un trade
+   aperto si salta); EV in ATR su tutte le monete insieme, come per la strategia.
+
+**Quante estrazioni:** 50 (G2). **Seme fisso:** dall'id della strategia e dal seme della ricerca; la stessa strategia
+ha sempre gli stessi gemelli, con 1 o 3 processi.
+
+**Cosa si vede:** dove cade la strategia nella distribuzione dei suoi 50 gemelli: l'EV mediano dei gemelli e **quanti
+gemelli fanno meglio** (EV ≥ quello della strategia).
+- **Cella 4**, una riga per strategia (anche fra le scartate, nella sezione chiusa), quattro colonne in più: «EV
+  gemello ricerca (mediana)», «gemelli meglio ricerca (su 50)», le stesse per la selezione. Con la strategia 1 di
+  §16.6: «EV ricerca 0,078 · gemello −0,007 · 0 su 50 | EV selezione 0,097 · gemello −0,019 · 0 su 50».
+- **Scheda:** una riga per pezzo, per esempio «Gemello a ingresso casuale (50 estrazioni; i filtri restano, il
+  trigger a caso): EV 0,097 ATR contro una mediana di −0,019; 0 gemelli su 50 fanno meglio (meno del 2%)».
+- **Cella 5:** per le strategie entrate in cassaforte, le stesse due colonne sul pezzo della cassaforte, calcolate dopo
+  il sigillo, solo da leggere.
+
+**Come leggerlo, onestamente.** Sul pezzo di ricerca il gemello dice poco: la strategia è stata scelta lì fra migliaia
+di teorie, e batte quasi sempre il suo gemello per costruzione. Sulla selezione dice di più (lì si è scelto fra 108);
+in cassaforte è pulito. Nella misura di §16.6 l'EV mediano dei gemelli è circa −0,02 ATR, cioè il costo di andata e
+ritorno (§15.2): con queste uscite entrare a caso vale circa zero prima dei costi, e il gemello dice quello che dice già
+il t. Dice qualcosa in più quando entrare a caso, con le stesse uscite e lo stesso lato, non vale circa zero: un long
+tenuto giorni in un mercato che sale (con A su H4 le uscite durano da 16 ore a 5,3 giorni), o uscite asimmetriche (la
+strategia 1 ha stop al 95° e target al 90°). È il vantaggio concreto di B.
+
+### §16.6 · B · La misura sulla strategia 1
+
+Sola lettura, script e risultati fuori dal repo
+(`Analisi_fabbrica_fuori_repo/20261128_gemello/`: `gemello.py`, `risultati.json`, `log.txt`). Pezzi letti con
+`dati.carica_pezzi`, la strada della cella 2: le barre della cassaforte si buttano alla lettura, nessun numero calcolato
+su di esse. Nessuna ricerca, nessuna riga nel conto, nessun file scritto nella cartella della ricerca.
+
+**La strategia 1** (la scelta della cella 4): L | G0072_ZERO_SU | VWAP_GAP_WIDENING | X3, durata 2 barre, stop al 95°
+percentile, target al 90°. **Collaudo:** con i segnali della strategia stessa il «gemello» dà i numeri della strategia
+al bit, su ricerca e su selezione, e sono quelli di `selezione.json` (91 trade, EV 0,0974 ATR, t 2,19).
+
+| | ricerca | selezione |
+|---|---|---|
+| trade della strategia / EV (ATR) | 143 / **0,078** | 91 / **0,097** |
+| segnali per moneta (BTC, ETH, XRP, SOL, ADA) | 27, 32, 28, 32, 26 | 11, 15, 8, 30, 27 |
+| barre candidate con i filtri veri (G1 = B) | 3.880, 3.886, 3.781, 2.953, 3.667 | 2.230, 2.204, 2.199, 2.206, 2.174 |
+| **gemello, filtri veri, 50 estrazioni: EV mediano** (10°–90° percentile) | **−0,007** (−0,041 … 0,019) | **−0,019** (−0,058 … 0,021) |
+| **gemelli che fanno meglio** | **0 su 50** | **0 su 50** |
+| riferimento, 1.000 estrazioni | mediana −0,013; 0 su 1.000 | mediana −0,020; 0 su 1.000 |
+| gemello, tutte le barre (G1 = A), 50 estrazioni | mediana −0,024; 0 su 50 | mediana −0,011; 0 su 50 |
+| riferimento, 1.000 estrazioni | mediana −0,019; 0 su 1.000 | mediana −0,016; 0 su 1.000 |
+| trade mediani di un gemello | 144 | 91 |
+
+Il gemello fa quasi lo stesso numero di trade della strategia (144 contro 143, 91 contro 91). Con 50 estrazioni la
+mediana si sposta di qualche millesimo rispetto alle 1.000 (−0,007 contro −0,013), e «0 su 50» vuol dire «meno di 1 su
+50». Tempo: circa 1 ms per estrazione (0,9–1,0 s per 1.000, un processo). I numeri sono collaudo della regola, non un
+verdetto (`docs/00`).
+
+### §16.7 · B · Notebook, file, tempo, collaudi
+
+**Tempo in più**, nella cella 2 (dopo la selezione): 108 strategie × 2 pezzi × 50 estrazioni = 10.800 estrazioni, circa
+**10–11 secondi su H4** (misurato: 1 ms ciascuna). Su M15 la stima è circa 3 minuti (16 volte le barre), su M5 circa
+9: non misurati. In cassaforte, 50 estrazioni per strategia entrata: meno di un secondo su H4.
+
+**Notebook** (solo markdown): glossario, voce nuova *Gemello a ingresso casuale* («la stessa strategia con ingressi a
+caso al posto del trigger, 50 volte: se molti gemelli fanno meglio, la strategia non entra meglio del caso; si legge
+soltanto»); celle 4 e 5, «Come leggere» con l'esempio di §16.5.
+
+**File** (additivi):
+- `engine/fabbrica/gemello.py`, nuovo: `gemello(valutatore_lista, strategia, estrazioni, seme) -> dict` con EV
+  mediano, 10° e 90° percentile, gemelli che fanno meglio, trade mediani; stessa strada di `Valutatore.trade` e
+  `netti`, con il segnale dato.
+- `engine/fabbrica/ricerca.py`: dopo la selezione, il gemello di ogni strategia su ricerca e selezione, scritto in
+  `gemello.json` nella cartella della ricerca (alla ripresa si rilegge); nessuna riga nel file delle prove.
+- `engine/fabbrica/cassaforte.py`: il gemello delle strategie entrate, dopo il sigillo, scritto con l'esito.
+- `engine/vetrina_fabbrica.py` (celle 4 e 5), `engine/fabbrica/schede.py` (la riga), il notebook (markdown), `docs/00`,
+  `docs/81_FABBRICA_STRATEGIE.md` (§2, §3), `docs/82`.
+
+**Collaudi:** con i segnali della strategia il gemello = la strategia, al bit; stesso seme = stessi numeri, 1 processo
+= 3; per ogni moneta i segnali pescati sono quanti quelli della strategia e cadono solo su barre candidate (con i
+filtri veri); su un trigger casuale costruito, i gemelli che fanno meglio sono circa la metà; su un vantaggio piantato,
+quasi nessuno; il file delle prove e il conto sono identici con e senza gemello; il gemello della cassaforte solo dopo
+il sigillo (test del veleno); fermata e ripresa; il notebook intero; la suite completa prima della PR.
+
+### §16.8 · Le scelte aperte
+
+**Per A.**
+- **D1 · La durata dell'uscita.**
+  - A: l'orizzonte della rosa a cui il trigger è entrato; se più d'uno, tutti (1–3 punti per teoria). *Pro:* il trade
+    dura quanto la finestra in cui il trigger è stato misurato e ha passato il costo; è la regola del Lab («barre =
+    H»); nessun numero in più. *Contro:* un trigger nella rosa a più orizzonti dà fino a 3 strategie per teoria (una
+    piccola scelta, contata); su H4 16 e 32 barre sono 2,7 e 5,3 giorni, fuori dalle 1–8 ore di `docs/77` (ma la rosa
+    su H4 misura già quegli orizzonti dal 20/11).
+  - B: una durata fissa, 16 barre su ogni timeframe. *Pro:* un punto per teoria, un numero solo (prove al massimo
+    14.760, tetto 20.000). *Contro:* un trigger entrato solo a 4 o solo a 32 barre si tiene per un tempo in cui non è
+    stato misurato: la stessa distanza fra rosa e uscita di oggi, più piccola.
+  - C: le tre durate della rosa per ogni trigger (sempre 3 punti). *Pro:* non dipende da chi è entrato dove. *Contro:*
+    prova un trigger anche dove la rosa lo ha lasciato fuori, con il triplo delle prove.
+  - *Consiglio:* **A**. Si dice in una frase («l'uscita dura quanto l'orizzonte a cui il trigger è nella rosa») e
+    chiude la distanza fra rosa e uscite di §16.1.
+- **D2 · I vicini dello stop nell'altopiano.**
+  - A: 90 → 80 e 95, i valori vicini della griglia di oggi, come §12.3. *Pro:* nessun parametro nuovo, lo stop resta un
+    percentile. *Contro:* non è proprio ±15% (fra il 90° e l'80° percentile lo stop può accorciarsi più del 15%; non
+    l'ho misurato).
+  - B: lo stop × 0,85 e × 1,15 (la distanza dello stop). *Pro:* ±15% come tutto il resto. *Contro:* un numero nuovo
+    nell'uscita (un moltiplicatore), e lo stop dei vicini non è più un percentile.
+  - *Consiglio:* **A**, la versione più semplice: è la regola di §12 per lo stop, già scritta.
+- **D3 · Lo zoom.**
+  - A: tolto dalla pipeline e dalla config (versione 7): dopo i due turni, l'altopiano. *Pro:* un passo che non fa
+    niente non resta nell'imbuto e nel notebook. *Contro:* modifica non additiva di `ricerca.py`; una config scritta a
+    mano con le griglie delle uscite non ha più lo zoom (il passo 1 con griglia o genetico resta).
+  - B: resta nel codice e, con un punto solo, non fa niente da sé (0 prove). *Pro:* nessuna riga di codice. *Contro:*
+    l'imbuto mostra una riga «zoom» vuota e la config tiene campi che non servono.
+  - *Consiglio:* **A**: ogni passo si deve poter dire in una frase.
+- **D4 · La finestra dello stop.**
+  - A: 500 barre su ogni timeframe, come il Lab. *Pro:* un percentile stabile anche su H4 (oggi 31 barre); su M15
+    identica a oggi. *Contro:* su H4 le prime 500 barre (circa 83 giorni) di ogni moneta restano senza stop e senza
+    trade: circa il 6% del pezzo di ricerca; selezione e cassaforte no (si attaccano al pezzo prima).
+  - B: 125 ore come oggi. *Pro:* nessun cambio. *Contro:* l'unico numero dell'uscita ancora in ore; su H4 il 90°
+    percentile di 31 escursioni è il terzo valore più alto.
+  - *Consiglio:* **A**.
+
+**Per B.**
+- **G1 · Dove si pescano gli ingressi.**
+  - A: fra tutte le barre usabili (il caso al posto di trigger **e** filtri). *Pro:* chiede se l'ingresso intero batte
+    il caso. *Contro:* mescola l'effetto dei filtri (per esempio un filtro di tendenza su un periodo che sale) con
+    quello del trigger.
+  - B: fra le barre usabili dove i filtri sono veri (il caso al posto del solo trigger). *Pro:* è l'incarico alla
+    lettera, e chiede una cosa precisa: dati i filtri, il trigger sceglie momenti migliori del caso? Senza filtri è
+    uguale ad A. *Contro:* se un filtro scelto dalla ricerca prende da solo un periodo fortunato, il gemello lo eredita
+    e la strategia non spicca: è un'informazione, non un errore.
+  - *Consiglio:* **B**. Su questa strategia le due danno lo stesso quadro (§16.6).
+- **G2 · Quante estrazioni.** 50, 100 o 1.000. *Pro di 50:* «qualche decina», 10 secondi su H4; *contro:* si legge al
+  2% («0 su 50» = meno del 2%), la mediana si muove di qualche millesimo. 1.000 costa 20 volte tanto. *Consiglio:*
+  **50**.
+- **G3 · Per quali strategie.** A: tutte quelle della cella 4 (le sopravvissute dell'altopiano, al massimo 150). B:
+  solo quelle che passano la selezione. *Pro di A:* si vede anche fra le scartate (dove sta la correlazione −0,38);
+  *contro:* su M5 circa 9 minuti in più. *Consiglio:* **A**.
+
+**L'ordine.** Un ramo per parte; consiglio prima A, poi B: con le uscite lunghe di A il gemello conta di più (§16.5).
+
+### §16.9 · Visto a parte (non entra nella proposta, si decide insieme)
+
+- A toglie l'adattamento delle uscite, non quello dei filtri: il turno 2 sceglie ancora un secondo filtro fra circa
+  3.700 teorie per il t del pezzo di ricerca. Se Mattia vuole, se ne parla a parte, dopo aver visto il gemello sulle
+  scartate.
