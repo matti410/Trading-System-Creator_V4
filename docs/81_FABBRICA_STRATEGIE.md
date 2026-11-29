@@ -47,12 +47,15 @@ e indicatore TradingView sono fuori da questo incarico.
 - **Modello:** lo schema di una teoria, es. «1 trigger + fino a 2 filtri + 1 uscita», per lato.
 - **Teoria:** un modello riempito con blocchi, senza valori.
 - **Strategia:** una teoria con tutti i valori.
-- **Valore standard (15/11):** il valore d'uso comune, in barre, dei parametri di RSI, Donchian, ADX e ATR relativo (RSI 14
-  e 30, Donchian 20, ADX 14 e 25, ATR relativo 14, 100 e 1,0). Non si ottimizza: si sposta del 15% solo nell'altopiano
-  (`docs/82` §12).
-- **Giro:** una passata dell'ottimizzatore su una teoria, con intervalli e passo dati (la *SubTheory* del libro).
+- **Valore standard (15/11, allargato alle uscite il 29/11):** il valore d'uso comune, in barre, dei parametri di RSI,
+  Donchian, ADX e ATR relativo (RSI 14 e 30, Donchian 20, ADX 14 e 25, ATR relativo 14, 100 e 1,0), e i numeri delle
+  uscite: durata = l'orizzonte della rosa a cui il trigger è entrato (4, 16 o 32 barre; se più d'uno, tutti), stop al 90°
+  percentile delle escursioni delle ultime 500 barre, target spento. Non si ottimizza: si sposta del 15% solo
+  nell'altopiano, lo stop da 90 a 80 e 95 (`docs/82` §12 e §16).
+- **Giro:** una passata dell'ottimizzatore su una teoria, con intervalli e passo dati (la *SubTheory* del libro). Con la
+  config standard non serve più (tutti i numeri sono fermi); resta per una config scritta a mano.
 - **Turno:** una delle due ricerche del passo 1 (C2, 14/11). Il turno 1 prova le teorie con al massimo un filtro; il turno 2
-  aggiunge un secondo filtro alle 150 migliori teorie con un filtro. «Giro» resta solo dell'ottimizzatore e dello zoom.
+  aggiunge un secondo filtro alle 150 migliori teorie con un filtro. «Giro» resta solo dell'ottimizzatore.
 - **Condizione di qualità:** regole sì/no che una strategia deve passare (trade minimi, drawdown, peso massimo di un
   singolo trade, costi inclusi).
 - **Budget:** il numero massimo di strategie provate. Ogni strategia provata è una **prova**.
@@ -66,6 +69,10 @@ e indicatore TradingView sono fuori da questo incarico.
   segnale): nella fabbrica ogni trade e ogni evento della rosa si contano in ATR; i bp accanto, da leggere.
 - **Trade sovrapposti (20/11):** due trade, o due eventi della rosa, di qualunque moneta a meno di H barre sull'orologio
   comune contano per intero nell'incertezza del t.
+- **Gemello a ingresso casuale (29/11, `docs/82` §16):** la stessa strategia con il trigger sostituito da ingressi a caso,
+  50 volte: stesse uscite, lato, costi, funding, monete e pezzo; i filtri restano (gli ingressi si pescano dove i filtri
+  sono veri), tanti segnali quanti quelli della strategia. Si legge quanti gemelli fanno meglio (EV almeno quello della
+  strategia). Non decide niente e non è una prova: niente nel conto.
 
 ## §3 · La pipeline
 
@@ -85,23 +92,28 @@ e indicatore TradingView sono fuori da questo incarico.
    nelle due metà, poi famiglie e rho come prima (il BH non c'è più). Le prove della rosa vanno nel conto già alla
    cella 1, anche quando nessun trigger entra e la cella si ferma.
    ADX e ATR relativo, che hanno la stessa famiglia dichiarata, non stanno mai nella stessa teoria.
-4. **Passo 1, scrematura in due turni:** passo largo (circa N valori per parametro), ottimizzatore tarato in ampiezza,
-   sui soli dati di ricerca; condizione di qualità 1 → teoria tenuta o scartata. Turno 1: le teorie con al massimo un
-   filtro; turno 2: alle 150 teorie con un filtro dal t più alto si aggiunge un secondo filtro. Ogni prova dei due turni
-   entra nel conto; allo zoom vanno le migliori dei due turni insieme (`docs/82` §11.4).
-5. **Passo 2, zoom:** giri successivi, intervalli stretti attorno alle migliori, passo che cala; stop per numero di
-   giri, o forza bruta quando lo spazio è piccolo. **Altopiano:** la strategia scelta deve reggere anche con i valori
-   vicini (proporre la misura). Dal 15/11 (`docs/82` §12) RSI, Donchian, ADX e ATR relativo stanno sul valore standard
-   nei due turni del passo 1 e nello zoom, che cerca solo i valori delle uscite; si muovono di ±15% solo nell'altopiano.
+4. **Passo 1, scrematura in due turni:** sui soli dati di ricerca, ogni teoria con i suoi valori standard; condizione
+   di qualità 1 → teoria tenuta o scartata. Turno 1: le teorie con al massimo un filtro; turno 2: alle 150 teorie con un
+   filtro dal t più alto si aggiunge un secondo filtro. Ogni prova dei due turni entra nel conto; all'altopiano vanno le
+   migliori dei due turni insieme (`docs/82` §11.4). Dal 29/11 (`docs/82` §16) anche le uscite stanno sul valore
+   standard: ogni teoria prova da 1 a 3 punti, uno per orizzonte a cui il suo trigger è nella rosa (la durata), con stop
+   al 90° percentile e target spento; griglia completa, mai l'ottimizzatore (che resta per una config scritta a mano).
+5. **Passo 2, altopiano:** la strategia scelta deve reggere anche con i valori vicini, mossi uno alla volta: i quattro
+   blocchi con parametri di ±15% (`docs/82` §12), la durata dell'uscita di ±15% alla barra più vicina, lo stop da 90 a
+   80 e 95, il target senza vicini. Lo zoom (giri successivi attorno alle migliori) non c'è più dal 29/11
+   (`docs/82` §16, D3 = A): con tutti i numeri fermi non aveva niente da cercare.
 6. **Selezione:** sui dati di selezione, parametri congelati, condizione di qualità 2 e test individuale; famiglie fra
-   le sopravvissute. Dal 20/11 (`docs/82` §14.3) la condizione 2 non ha più P(EV<0): decide già il t.
+   le sopravvissute. Dal 20/11 (`docs/82` §14.3) la condizione 2 non ha più P(EV<0): decide già il t. Dal 29/11
+   (`docs/82` §16, parte B) dopo la selezione ogni strategia della tabella (scartate comprese) ha il suo gemello a
+   ingresso casuale su ricerca e su selezione, solo da leggere, salvato nella cartella della ricerca.
 7. **Conto delle prove, da leggere:** ogni strategia valutata è contata; la scheda mostra il totale e la soglia che
    corrisponderebbe a quel totale, accanto al test individuale. Il conto **non decide**.
 8. **Cassaforte:** le strategie scelte si congelano e si scrivono nel registro **prima** di leggere una barra; poi si
    valutano sulla cassaforte con il test individuale. Il registro (data, strategie, esito) è un file di annotazioni,
    solo in aggiunta, che non ferma niente (10/11), e tiene il numero di strategie entrate in quella cassaforte (da
    leggere). Una strategia può rientrare quante volte si
-   vuole (10/11); un parametro cambiato è una strategia nuova.
+   vuole (10/11); un parametro cambiato è una strategia nuova. Dal 29/11 le strategie entrate hanno anche il gemello sul
+   pezzo di cassaforte, calcolato dopo il sigillo, solo da leggere.
 9. **MM, stress test, verifica dei trade:** riuso di quanto fa il Lab alle schermate 7, 9 e 8. Dal 20/11 (`docs/82`
    §14.4) MM e stress test su tutte le monete insieme (trade in ordine d'ingresso, leva sulle posizioni aperte, Monte
    Carlo a giorni interi); la verifica moneta per moneta.
@@ -122,7 +134,9 @@ e indicatore TradingView sono fuori da questo incarico.
 - Nessun valore legato a un timeframe: i parametri si scrivono in ore e diventano barre, arrotondate alla barra più
   vicina (minimo 1; minimo 5 per periodo di RSI, periodo di ADX e ATR lungo); il calcolo è tutto in barre, al passo di 1 barra.
   Eccezione dal 15/11 (Mattia, `docs/82` §12, D5 = A): i valori standard di RSI, Donchian, ADX e ATR relativo sono in
-  barre, gli stessi su ogni timeframe da M1 a D1, come i blocchi del catalogo; le uscite restano in ore.
+  barre, gli stessi su ogni timeframe da M1 a D1, come i blocchi del catalogo. Dal 29/11 (`docs/82` §16) anche le uscite
+  sono in barre: la durata è l'orizzonte della rosa (4, 16 o 32 barre), la finestra dello stop 500 barre su ogni
+  timeframe.
 - Ogni strategia valutata è una prova, anche se scartata subito.
 - La cassaforte non si legge prima del passo 8: un test lo garantisce.
 - Seed fisso → stessi risultati. Una ricerca interrotta deve poter riprendere.
@@ -139,8 +153,8 @@ e indicatore TradingView sono fuori da questo incarico.
   rimaste · 5 La cassaforte · 6 MM, stress test e verifica dei trade · 7 Le schede (versione approvata in `docs/82` §7).
 - **1 Configura:** timeframe da M1 a D1; i blocchi tolti su quel timeframe si mostrano con il motivo e la cella
   prosegue; si ferma solo se mancano i dati o se non resta un trigger o un'uscita.
-- **L'imbuto è la figura principale:** teorie del turno 1 → tenute → teorie del turno 2 → tenute → zoom → altopiano →
-  selezione → scelte → cassaforte, con il numero a ogni passo.
+- **L'imbuto è la figura principale:** teorie del turno 1 → tenute → teorie del turno 2 → tenute → altopiano (teorie →
+  reggono) → selezione → scelte → cassaforte, con il numero a ogni passo.
 - **Testi per un novizio del trading:**
   - in testa un glossario di circa 10 righe (§2, più long/short, bp, costo, funding, drawdown, t, MM);
   - ogni cella di codice è preceduta da una cella di massimo 6 righe: **Cosa fa** (una frase), **Come leggere**

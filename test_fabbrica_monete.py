@@ -468,8 +468,7 @@ def _cfg(processi=1):
                       if k in ("E47", "E5", "DONCHIAN", "RSI_RIENTRO", "F3_VOLUME_ABOVE_AVG", "ADX", "X0")}
     cfg["rosa"]["min_eventi"] = 60
     cfg["qualita_1"]["trade_min"] = 30
-    cfg["budget"].update({"per_teoria_passo_1": 6, "teorie_turno_2": 2, "teorie_passo_2": 3, "giri_zoom": 2,
-                          "prove_per_giro": 10, "totale": 100_000})
+    cfg["budget"].update({"teorie_turno_2": 2, "teorie_passo_2": 3, "totale": 100_000})
     cfg["altopiano"]["prove_max"] = 10
     return cfg
 
@@ -508,7 +507,7 @@ def collaudi_ricerca():
         a = lancia(cfg, R, ferma_dopo=2, verbose=False, data=DATA)      # §15: al netto 4 + 3 teorie in tutto
         b = lancia(cfg, R, ferma_dopo=2, verbose=False, data=DATA)
         c = lancia(cfg, R, verbose=False, data=DATA)
-        check("L4. fermata e ripresa = corsa unica, bit per bit (rosa salvata, turni, zoom, selezione, prove)",
+        check("L4. fermata e ripresa = corsa unica, bit per bit (rosa salvata, turni, altopiano, selezione, prove)",
               not a.finita and not b.finita and c.finita and _file(c) == _file(e),
               f"finite {a.finita}, {b.finita}, {c.finita}; file diversi "
               f"{sorted(n for n in set(_file(c)) | set(_file(e)) if _file(c).get(n) != _file(e).get(n))}")

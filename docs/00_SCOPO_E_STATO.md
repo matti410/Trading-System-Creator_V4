@@ -48,6 +48,18 @@ fabbrica** (nel Lab resta tutto com'è). Le prove della rosa vanno nel conto gi�
 cella dice perché in una riga (misurati, costi, il t netto più alto) e si ferma. Config versione 6 (il campo `rosa`
 senza `q`); le ricerche della 5 restano su disco e nel conto. Dopo, ultimo in scaletta: la rosa nelle 8 situazioni
 dell'atlante (`82` §15.7), prima una misura in sola lettura.
+Dal 29/11 (`82` §16, decisa da Mattia il 29/11, ramo `uscite-standard-gemello`, PR #126), parte A: **le uscite sul valore
+standard**. Ogni uscita dura quanto l'orizzonte della rosa a cui il trigger è entrato (4, 16 o 32 barre; se più d'uno,
+tutti: da 1 a 3 punti per teoria, sempre griglia completa), stop al 90° percentile delle escursioni delle ultime 500
+barre (su ogni timeframe, come il Lab), target spento; l'altopiano muove la durata di ±15% e lo stop da 90 a 80 e 95.
+Lo zoom non c'è più: dopo i due turni le 150 teorie migliori vanno all'altopiano. Config versione 7 (budget senza
+`giri_zoom` e `prove_per_giro`, 3 prove per teoria); le ricerche della 6 restano su disco e nel conto, le celle 4–7 su
+una di esse dicono di rilanciare la 2. Su H4 con 5 monete il massimo scende da 268.200 a 25.680 prove (`82` §16.3).
+Parte B, stesso ramo: **il gemello a ingresso casuale**, solo da leggere. Ogni strategia della cella 4 (scartate
+comprese) ha accanto la stessa strategia con il trigger sostituito da ingressi a caso, 50 volte (i filtri, le uscite e i
+costi restano; `engine/fabbrica/gemello.py`): la 4 mostra l'EV mediano dei gemelli e quanti fanno meglio, su ricerca e
+su selezione (`gemello.json` nella cartella della ricerca), la 5 lo stesso sulla cassaforte per le strategie entrate,
+dopo il sigillo; la scheda una riga per pezzo. Non decide niente e non scrive niente nel conto delle prove (`82` §16.10).
 **Incarico 83 (15/11/2026): il generatore di indicatori e trigger prezzo + volume** (`83_PROPOSTA_GENERATORE_INDICATORI.md`,
 PR #117): `engine/generatore/`, si lancia con `python -m engine.generatore --n N`; tetto N = 112 scelto da Mattia il 16/11
 (`dati_catalogo/generati_v1.json`, 2.984 trigger). Il collegamento al ML e alla fabbrica sono lavori a parte.
@@ -194,7 +206,7 @@ Regole complete di ogni passo: `00_ARCHIVIO.md`, «Il metodo».
 - **Versioni bloccate:** `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`.
 - **Test:** `python suite_rapida.py` durante il lavoro (le suite del codice
   cambiato, 2–3 minuti); **prima di ogni Pull request** `python suite_rapida.py
-  --tutte`, 65 suite (dal 17/11 anche `test_lab_trigger_generati`, dal 20/11 `test_fabbrica_monete`), 3 alla volta, circa 28 minuti; alla fine deve stampare
+  --tutte`, 66 suite (dal 17/11 anche `test_lab_trigger_generati`, dal 20/11 `test_fabbrica_monete`, dal 29/11 `test_fabbrica_gemello`), 3 alla volta, circa 28 minuti; alla fine deve stampare
   «SUITE COMPLETA: n/n» con n = totale.
 - **Catalogo:** 143 condizioni (85 entry, 38 filtri, 10 uscite, 10
   entry-metro); dalle fonti testuali 65 prove (+12 dei trigger intraday E46–E52, 02/11, `79`), dalla mappa 2 (E45,

@@ -88,7 +88,7 @@ def _cfg(timeframe="M15", confini=CONFINI, blocchi=BLOCCHI):
     cfg["confini"] = dict(confini)
     cfg["blocchi"] = {k: v for k, v in cfg["blocchi"].items() if k in blocchi}
     cfg["qualita_1"]["trade_min"] = 30
-    cfg["budget"].update({"teorie_turno_2": 4, "teorie_passo_2": 4, "prove_per_giro": 60})
+    cfg["budget"].update({"teorie_turno_2": 4, "teorie_passo_2": 4})
     return cfg
 
 
@@ -380,7 +380,7 @@ def _sessione(radice, A, e, c, cfg):
           fermata and pulito_1 and errore(dentro_e_rompi, KeyError) and stato_registro() == prima)
 
     # ------------------------------------------------------------------ un timeframe diverso
-    print("\nLa stessa verifica su H1 (125 ore = 125 barre)")
+    print("\nLa stessa verifica su H1 (finestra delle soglie di 500 barre, docs/82 §16)")
     confini_h1 = {"inizio": "2024-01-01 00:00", "ricerca_ore": 12000, "selezione_ore": 8000, "cassaforte_ore": 2000}
     H = os.path.join(radice, "H1")
     sintetici.scrivi_storico(H, SPOT, "H1", _mercato(60, confini_h1))
@@ -395,12 +395,12 @@ def _sessione(radice, A, e, c, cfg):
             ver_h = _zitto(ses.verifica_trade, ssh)
             lab_h = _zitto(vetrina_verifica.verifica_trade, sh)
             mm_h = _zitto(ses.money_management, ssh, simulazioni=300)
-            ok_h = (sh.fabbrica["finestra"] == 125 and (ver_h["regole"]["Esito"] == "OK").all()
+            ok_h = (sh.fabbrica["finestra"] == 500 and (ver_h["regole"]["Esito"] == "OK").all()
                     and ver_h["per_moneta"][SPOT]["regole"].equals(lab_h["regole"]) and len(sh.trades_oos) > 0
                     and {"rischio"} <= set(mm_h))
             dettaglio = (f"{ch.tabella['teoria'].iloc[0]}, {len(sh.trades_oos)} trade in cassaforte; segnali non "
                          f"tradati uguali alle 500 barre del Lab: {ver_h['per_moneta'][SPOT]['segnali'].equals(lab_h['segnali'])}")
-    check("31. H1: finestra di 125 barre; ogni regola OK; le regole non dipendono dalla finestra; money management gira",
+    check("31. H1: finestra di 500 barre, come su ogni timeframe; ogni regola OK; le regole non dipendono dalla finestra; money management gira",
           ok_h, dettaglio)
     check("32. alla fine il catalogo è identico a prima della Sessione", stato_registro() == prima)
 

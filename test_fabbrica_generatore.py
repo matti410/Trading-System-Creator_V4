@@ -189,10 +189,9 @@ def esegui() -> int:
           "si ferma", [t.id for t in teorie_turno_2(dato, cfg, blocchi, tenuti)] == [t.id for t in t2]
           and teorie_turno_2(dato, _config(PERP, piccola, modelli=((0, 1),)), blocchi, tenuti) == []
           and errore(lambda: teorie_turno_2([Teoria(1, "E47", (), "X0")], cfg, blocchi, tenuti)))
-    check("7. il budget massimo con la formula nuova: turno 1 × 40 + min(150, T+F) × (filtri del lato più largo − 1) × 40 "
-          "+ zoom, altopiano, selezione e cassaforte (docs/82 §11.5)",
-          budget_massimo(32, cfg, 24, 3) == (32 + 24 * 2) * 40 + 80 * 270 + 80 * 60 + 2 * 80
-          and budget_massimo(4860, config_standard([PERP], "M15"), 4644, 22) == 370_200)
+    check("7. il budget massimo senza zoom (docs/82 §16.3): (turno 1 + min(150, T+F) × (filtri del lato più largo − 1)) × 3 "
+          "+ altopiano, selezione e cassaforte", budget_massimo(32, cfg, 24, 3) == (32 + 24 * 2) * 3 + 80 * 60 + 2 * 80
+          and budget_massimo(4860, config_standard([PERP], "M15"), 4644, 22) == 33_330)
 
     # ------------------------------------------------------------------ la config standard, tutto il catalogo
     print("\nLa config standard (C2: tutto il catalogo, senza i generati) sulle barre sintetiche M15")
@@ -366,28 +365,33 @@ def esegui() -> int:
     check("34. una combinazione già misurata non si rimisura", n_prima >= 1 and len(chiamate) == n_prima, f"{n_prima} misure, poi nessuna")
 
     # ------------------------------------------------------------------ lo spazio del passo 1
-    print("\nLo spazio del passo 1, sui valori larghi")
+    print("\nLo spazio del passo 1, sui valori standard (docs/82 §16)")
     st1 = spazio_teoria(Teoria(1, "E47", (), "X0"), b_std, r_std)
     nomi = [p.nome for p in st1.spazio.parametri]
     punti = st1.punti_ammessi()
     valori = [st1.valori(p)["X0"] for p in punti]
-    check("35. E47 + X0: durata, stop e target; 4 × 4 × 2 = 32 punti, i valori della griglia larga",
-          nomi == ["X0.durata_barre", "X0.perc_stop", "X0.target"] and len(punti) == 32
+    st1b = spazio_teoria(Teoria(1, "E47", (), "X0"), b_std, r_std, {("E47", 1): (16,), ("E47", -1): (4, 32)})
+    st1c = spazio_teoria(Teoria(-1, "E47", (), "X0"), b_std, r_std, {("E47", 1): (16,), ("E47", -1): (4, 32)})
+    check("35. E47 + X0: durata, stop e target; senza la rosa le 3 durate (4, 16, 32), stop 90, target spento; con la "
+          "rosa solo gli orizzonti a cui il trigger è entrato, lato per lato (16; 4 e 32)",
+          nomi == ["X0.durata_barre", "X0.perc_stop", "X0.target"] and len(punti) == 3
           and isinstance(st1.spazio.parametri[0], Intero) and isinstance(st1.spazio.parametri[2], Categoria)
-          and sorted({v["durata_barre"] for v in valori}) == [4, 8, 16, 32] and {v["target"] for v in valori} == {None, 90}
-          and st1.valori(punti[0]) == {"E47": {}, "X0": {"durata_barre": 4, "perc_stop": 70, "target": None}})
+          and sorted(v["durata_barre"] for v in valori) == [4, 16, 32] and {v["target"] for v in valori} == {None}
+          and st1.valori(punti[0]) == {"E47": {}, "X0": {"durata_barre": 4, "perc_stop": 90, "target": None}}
+          and [st1b.valori(p)["X0"]["durata_barre"] for p in st1b.punti_ammessi()] == [16]
+          and [st1c.valori(p)["X0"]["durata_barre"] for p in st1c.punti_ammessi()] == [4, 32])
     st2 = spazio_teoria(Teoria(-1, "RSI_RIENTRO", ("ATR_RELATIVO",), "X3"), b_std, r_std)
-    check("36. RSI + ATR relativo + X3 sui valori standard (docs/82 §12): 1 × 1 × 1 × 1 × 1 × 4 × 4 × 2 = 32 punti, "
-          "tutti ammessi senza valori degeneri", st2.spazio.totale == 4 * 4 * 2 and len(st2.punti_ammessi()) == 32
+    check("36. RSI + ATR relativo + X3 sui valori standard (docs/82 §12 e §16): 1 × 1 × 1 × 1 × 1 × 3 × 1 × 1 = 3 punti, "
+          "tutti ammessi senza valori degeneri", st2.spazio.totale == 3 and len(st2.punti_ammessi()) == 3
           and all(st2.valori(p)["RSI_RIENTRO"] == {"periodo_barre": 14, "soglia": 30}
                   and st2.valori(p)["ATR_RELATIVO"] == {"breve_barre": 14, "lungo_barre": 100, "soglia": 1.0}
                   for p in st2.punti_ammessi()))
     st3 = spazio_teoria(Teoria(1, "E47", ("ADX",), "X0"), b_d, r_d)
     check("37. con una combinazione tolta lo spazio la rifiuta: ammesso dice no", st3.ammesso(
           {"E47": {}, "ADX": {"periodo_barre": 5, "soglia": 30}, "X0": {}}) and not st3.ammesso(
-          {"E47": {}, "ADX": {"periodo_barre": 5, "soglia": 15}, "X0": {}}) and len(st3.punti_ammessi()) == 32)
+          {"E47": {}, "ADX": {"periodo_barre": 5, "soglia": 15}, "X0": {}}) and len(st3.punti_ammessi()) == 3)
     st4 = spazio_teoria(Teoria(1, "E47", ("ADX",), "X0"), b_d, {})
-    check("38. senza valori degeneri: tutti i punti ammessi", len(st4.punti_ammessi()) == 2 * 32)
+    check("38. senza valori degeneri: tutti i punti ammessi", len(st4.punti_ammessi()) == 2 * 3)
 
     # ------------------------------------------------------------------ §12: un valore standard degenere su un lato
     print("\n§12 · Un valore standard degenere su un lato (docs/82 §12.8)")

@@ -60,7 +60,7 @@ ATTESI = {
 }
 CAMPI_SCHEDA = ("id_strategia", "id_ricerca", "impronta_config", "impronte_dati", "monete", "timeframe", "lato",
                 "blocchi", "uscita", "regole", "esiti", "altopiano", "test_individuale", "prove", "cassaforte", "mm",
-                "stress", "software", "blocchi_esclusi", "verifica", "turno", "rosa_trigger", "per_moneta")
+                "stress", "software", "blocchi_esclusi", "verifica", "turno", "rosa_trigger", "per_moneta", "gemello")
 
 
 def check(nome: str, ok: bool, dettaglio: str = "") -> None:
@@ -86,7 +86,7 @@ def _cfg(symbol, timeframe="M15", confini=CONFINI, blocchi=BLOCCHI):
     cfg["confini"] = dict(confini)
     cfg["blocchi"] = {k: v for k, v in cfg["blocchi"].items() if k in blocchi}
     cfg["qualita_1"]["trade_min"] = 30
-    cfg["budget"].update({"teorie_turno_2": 4, "teorie_passo_2": 4, "prove_per_giro": 60})
+    cfg["budget"].update({"teorie_turno_2": 4, "teorie_passo_2": 4})
     return cfg
 
 
@@ -156,9 +156,9 @@ def _testi():
         "Entra long all'apertura della barra dopo quella in cui il Close supera il massimo degli High delle 48 barre "
         "(12 ore) precedenti.",
         "Solo se il volume della barra è sopra la sua media delle ultime 5 ore (20 barre).",
-        "Esce dopo 4 ore (16 barre), oppure quando il MACD scende sotto la sua signal, oppure allo stop: la distanza "
-        "che contiene il 90% delle escursioni contrarie dei trade di 4 ore (16 barre) delle ultime 125 ore (500 barre), "
-        "quello che arriva prima; target spento."]
+        "Esce dopo 16 barre (4 ore), oppure quando il MACD scende sotto la sua signal, oppure allo stop del 90° "
+        "percentile: la distanza che contiene il 90% delle escursioni contrarie dei trade di 16 barre delle ultime 500 "
+        "barre (5,2 giorni), quello che arriva prima; target spento (valori standard dell'uscita)."]
     check("3. una strategia nota in parole, frase per frase (Donchian long, filtro sul volume, uscita MACD)",
           righe == attese, f"{righe}")
     st_s = Strategia(-1, "RSI_RIENTRO", ("ADX", "TREND_CONTEXT"), "X0",
@@ -187,7 +187,8 @@ def _testi():
           and sch.nome_breve("DONCHIAN", {"canale_barre": 20}, "M15") == "Donchian 20 barre (5 ore)"
           and sch.nome_breve("RSI_RIENTRO", {"periodo_barre": 14, "soglia": 30}, "H1") == "RSI 14 barre (14 ore), soglia 30"
           and sch.nome_breve("ATR_RELATIVO", {"breve_barre": 14, "lungo_barre": 100, "soglia": 1.0}, "D1")
-          == "ATR 14 barre (336 ore) / 100 barre (2400 ore) sopra 1", f"{r_std}")
+          == "ATR 14 barre (14 giorni) / 100 barre (100 giorni) sopra 1"
+          and sch.nome_breve("DONCHIAN", {"canale_barre": 20}, "H4") == "Donchian 20 barre (3,3 giorni)", f"{r_std}")
 
     rotti = []
     for tf in MINUTI_TIMEFRAME:
@@ -280,21 +281,24 @@ def _giro(radice, symbol, timeframe, confini):
           all(k in letta for k in CAMPI_SCHEDA) and letta == json.loads(json.dumps(sc)) and letta["mm"] is None
           and letta["verifica"] is None and letta["impronte_dati"][symbol]["cassaforte"] and letta["monete"] == [symbol]
           and {r["pezzo"] for r in letta["per_moneta"]} == {"selezione", "cassaforte"}
-          and [x["passo"] for x in letta["esiti"]] == [f"passo 1, turno {letta['turno']}", "zoom e altopiano",
+          and [x["passo"] for x in letta["esiti"]] == [f"passo 1, turno {letta['turno']}", "altopiano",
                                                        "selezione", "cassaforte"]
           and letta["turno"] in (1, 2) and letta["rosa_trigger"]["prove"] == len(e.rosa) > 0
           and letta["rosa_trigger"]["entrano"] == json.loads(json.dumps([r for r in e.rosa if r["nella_rosa"]]))
-          and letta["rosa_trigger"]["entrano"])
+          and letta["rosa_trigger"]["entrano"]
+          and letta["gemello"] == json.loads(json.dumps({**e.gemello[id0], "cassaforte": c.gemello[id0]}))
+          and letta["gemello"]["cassaforte"]["estrazioni"] == 50)
     with open(md, encoding="utf-8") as f:
         testo = f.read()
     sezioni = ("## Regole", "## Da dove viene", "## Il cammino", "## Da leggere", "## Verifica dei trade",
                "## Money management e stress test", "## Blocchi tolti su questo timeframe",
-               "## La rosa dei trigger")
+               "## La rosa dei trigger", "## Il gemello a ingresso casuale")
     check(f"{n + 2}. il .md ha le sezioni, le regole in parole, «non calcolati» senza la 6, e finisce con la frase "
           f"«{sch.FRASE_FINALE}»", all(x in testo for x in sezioni) and testo.rstrip().endswith(sch.FRASE_FINALE)
           and all(r in testo for r in letta["regole"]) and "esegui la 6" in testo
           and f"- Turno {letta['turno']} del passo 1" in testo and "trigger misurati sul pezzo di ricerca" in testo
           and "Moneta per moneta" in testo and "ev_atr" in testo
+          and all(f"- {p.capitalize()}: EV " in testo for p in ("ricerca", "selezione", "cassaforte"))
           and sch.leggi_scheda(md) == letta)
     altra = json.loads(json.dumps(letta))
     chiave = next(iter(altra["strategia"]["valori"][altra["strategia"]["trigger"]]), None)

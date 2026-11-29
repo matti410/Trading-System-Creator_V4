@@ -69,7 +69,7 @@ def _cfg(timeframe="M15", confini=CONFINI, blocchi=BLOCCHI):
     cfg["confini"] = dict(confini)
     cfg["blocchi"] = {k: v for k, v in cfg["blocchi"].items() if k in blocchi}
     cfg["qualita_1"]["trade_min"] = 30
-    cfg["budget"].update({"teorie_turno_2": 4, "teorie_passo_2": 4, "prove_per_giro": 60})
+    cfg["budget"].update({"teorie_turno_2": 4, "teorie_passo_2": 4})
     return cfg
 
 
@@ -212,10 +212,10 @@ def _celle(radice):
         vf._stampa_avanzamento = vero
     with open(os.path.join(r.cartella, vf.FILE_RIEPILOGO), encoding="utf-8") as f:
         riep = json.load(f)
-    check("7. la ricerca finisce; l'avanzamento arriva teoria per teoria (turno 1, turno 2, zoom, prove che crescono)",
+    check("7. la ricerca finisce; l'avanzamento arriva teoria per teoria (turno 1, turno 2, altopiano, prove che crescono)",
           r.finita and righe and [x["fase"] for x in righe] == (["turno 1"] * r.imbuto["turno_1"]
                                                                 + ["turno 2"] * r.imbuto["turno_2"]
-                                                                + ["zoom"] * r.imbuto["passo_2"])
+                                                                + ["altopiano"] * r.imbuto["passo_2"])
           and r.imbuto["turno_2"] > 0
           and [x["prove"] for x in righe] == sorted(x["prove"] for x in righe)
           and righe[-1]["prove"] + r.imbuto["altopiano"] == r.prove
@@ -285,6 +285,15 @@ def _celle(radice):
     check("12. le strategie rimaste numerate da 1, prima le scelte; ogni riga ha la regola in parole",
           list(tab["numero"]) == list(range(1, len(tab) + 1)) and ordine == sorted(ordine)
           and all(x.startswith("Entra ") for x in tab["regola"]))
+    colonne_g = ["EV gemello ricerca (mediana)", "gemelli meglio ricerca (su 50)", "EV gemello selezione (mediana)",
+                 "gemelli meglio selezione (su 50)"]
+    gem_ok = all(c in tab.columns for c in colonne_g) and all(
+        tab.loc[tab["id_strategia"] == i, "gemelli meglio selezione (su 50)"].iloc[0] == r.gemello[i]["selezione"]["meglio"]
+        and tab.loc[tab["id_strategia"] == i, "EV gemello ricerca (mediana)"].iloc[0] == r.gemello[i]["ricerca"]["ev_mediana"]
+        for i in tab["id_strategia"])
+    check("12b. (docs/82 §16, parte B) la 4 ha quattro colonne del gemello, una riga per strategia, scartate comprese: EV "
+          "mediano dei gemelli e quanti gemelli fanno meglio, su ricerca e su selezione (da gemello.json)",
+          gem_ok and set(r.gemello) == set(tab["id_strategia"]), str([c for c in colonne_g if c not in tab.columns]))
 
     print("\n5 · La cassaforte")
     prima = _registro_bytes(d)
@@ -301,8 +310,11 @@ def _celle(radice):
     c = _zitto(vf.cassaforte, r, "tutte le scelte")
     scelte = list(tab[tab["esito"] == "scelta"]["id_strategia"])
     n_ingressi = len(_eventi(d, INGRESSO))
-    check("16. «tutte le scelte»: entrano le scelte, un ingresso e un esito nel registro",
-          c is not None and sorted(c.trade) == sorted(scelte) and n_ingressi == 1 and len(_eventi(d, ESITO)) == 1)
+    check("16. «tutte le scelte»: entrano le scelte, un ingresso e un esito nel registro; il gemello in cassaforte per "
+          "ognuna (docs/82 §16), nella tabella e nell'esito",
+          c is not None and sorted(c.trade) == sorted(scelte) and n_ingressi == 1 and len(_eventi(d, ESITO)) == 1
+          and sorted(c.gemello) == sorted(scelte) and {"ev_gemello", "gemelli_meglio"} <= set(c.tabella.columns)
+          and all("gemelli_meglio" in x for x in _eventi(d, ESITO)[0]["risultati"]))
     c2 = _zitto(vf.cassaforte, r, "tutte le scelte")
     dopo = _registro_bytes(d)
     c3 = _zitto(vf.cassaforte, r, "")
@@ -578,7 +590,7 @@ def _c2(radice, r, conf):
     r1 = dataclasses.replace(r, cartella=vecchia, id_ricerca="20261109_versione1")
     # docs/82 §12, D4 = A (15/11) e §13 (20/11): anche le ricerche delle versioni 2 e 3 si fermano
     vecchie = [r1]
-    for v in (2, 3, 4, 5):
+    for v in (2, 3, 4, 5, 6):
         cartella_v = os.path.join(cartella_asset(d, [SPOT], "M15"), f"2026111{v}_versione{v}")
         os.makedirs(cartella_v)
         with open(os.path.join(cartella_v, "config.json"), "w", encoding="utf-8") as f:
@@ -587,19 +599,20 @@ def _c2(radice, r, conf):
     cfg_v2 = dict(cfg_v1, versione=2)
     ferme = [errore(lambda f=f, rr=rr: _zitto(f, rr, *a), ValueError, vf.VERSIONE_VECCHIA) for rr in vecchie
              for f, a in ((vf.strategie_rimaste, ()), (vf.cassaforte, ("1",)), (vf.mm_e_stress, (1,)), (vf.schede, ()))]
-    check("34. una ricerca della versione da 1 a 5 aperta dalle celle 4–7 si ferma con «ricerca non trovata: è una "
+    check("34. una ricerca della versione da 1 a 6 aperta dalle celle 4–7 si ferma con «ricerca non trovata: è una "
           "ricerca di una versione precedente della fabbrica, rilancia la cella 2 per una ricerca nuova» (D4 = A, §13, "
-          "§14, §15)", all(ferme) and len(ferme) == 20
+          "§14, §15, §16)", all(ferme) and len(ferme) == 24
           and vf.VERSIONE_VECCHIA == "ricerca non trovata: è una ricerca di una versione precedente della fabbrica, "
                                      "rilancia la cella 2 per una ricerca nuova", str(ferme))
     from engine.fabbrica.config import controlla_config
-    check("35. le config dalla versione 1 alla 5 non si rilanciano: la ricerca ha una strada sola, la versione 6 (§15)",
+    check("35. le config dalla versione 1 alla 6 non si rilanciano: la ricerca ha una strada sola, la versione 7 (§16)",
           errore(lambda: controlla_config(cfg_v1), ValueError, "versione 1")
           and errore(lambda: controlla_config(cfg_v2), ValueError, "versione 2")
           and errore(lambda: controlla_config(dict(cfg_v1, versione=3)), ValueError, "versione 3")
           and errore(lambda: controlla_config(dict(cfg_v1, versione=4)), ValueError, "versione 4")
           and errore(lambda: controlla_config(dict(cfg_v1, versione=5)), ValueError, "versione 5")
-          and controlla_config(dict(cfg_v1, versione=6)) is not None)
+          and errore(lambda: controlla_config(dict(cfg_v1, versione=6)), ValueError, "versione 6")
+          and controlla_config(dict(cfg_v1, versione=7)) is not None)
 
     print("\n1 · Configura: un symbol con i dati che partono dopo il 02/01/2020 (14/11, scelta B)")
     tardi = os.path.join(radice, "H4_tardi")

@@ -11,7 +11,8 @@ Il generatore della fabbrica (docs/82 P3, lavoro L3a; C2, docs/82 §11.3–§11.
     teorie = teorie_turno_1(config, blocchi, tenuti)             # T+U e T+F+U
     resoconto = resoconto_teorie(config, blocchi, tenuti, rimaste, teorie)   # quante teorie e perché
     teorie_2 = teorie_turno_2(scelte, config, blocchi, tenuti)   # alle T+F scelte si aggiunge un secondo filtro
-    st = spazio_teoria(teorie[0], blocchi, rimaste)              # lo spazio del passo 1, sui valori larghi
+    orizzonti = orizzonti_rosa(rosa)                             # {(trigger, lato): gli orizzonti a cui è nella rosa}
+    st = spazio_teoria(teorie[0], blocchi, rimaste, orizzonti)   # lo spazio del passo 1: da 1 a 3 punti (docs/82 §16)
 
 - Una teoria è un lato, un trigger, da 0 a 2 filtri e un'uscita, senza numeri; il suo id è stabile e leggibile, per
   esempio «L|E47|ADX+F3_VOLUME_ABOVE_AVG|X3». I filtri stanno nell'ordine della config.
@@ -31,6 +32,9 @@ Il generatore della fabbrica (docs/82 P3, lavoro L3a; C2, docs/82 §11.3–§11.
   nel generatore: mai nella stessa teoria.
 - Le misure registrano condizioni temporanee in un registro isolato e poi lo rimettono com'era, identico.
 - Sullo spot solo long, anche se la config dicesse altro. Un blocco senza lato short (E19) sta solo sul long.
+- Dal 29/11 (docs/82 §16, parte A): la durata dell'uscita di una teoria è l'orizzonte della rosa a cui il suo trigger è
+  entrato; se è entrato a più orizzonti, tutti (orizzonti_rosa, SpazioTeoria): da 1 a 3 punti per teoria, griglia
+  completa.
 """
 from __future__ import annotations
 
@@ -313,6 +317,16 @@ def rosa_dei_trigger(blocchi, lati, rimaste: dict, basi: dict, segnali: dict, re
     return entrano, tabella
 
 
+def orizzonti_rosa(rosa: list) -> dict:
+    """(docs/82 §16, D1 = A) {(trigger, lato): orizzonti in barre, in ordine}: gli orizzonti a cui ogni trigger è nella
+    rosa (le righe con nella_rosa). Sono le durate delle uscite delle sue teorie."""
+    out: dict = {}
+    for r in rosa:
+        if r["nella_rosa"]:
+            out.setdefault((r["blocco"], 1 if r["lato"] == "long" else -1), set()).add(int(r["orizzonte"]))
+    return {k: tuple(sorted(v)) for k, v in out.items()}
+
+
 def filtri_rimasti(blocchi, lati, rimaste: dict) -> dict:
     """{lato: [filtri]}: tutti i filtri rimasti dopo i valori degeneri (docs/82 §13, scelta A di Mattia del 20/11)."""
     return {lato: [b.nome for b in blocchi if b.tipo == "filtro" and lato in b.lati and disponibile(b.nome, lato, rimaste)]
@@ -411,13 +425,15 @@ def resoconto_teorie(config: dict, blocchi, tenuti: dict, rimaste: dict, teorie)
 # ------------------------------------------------------------------ lo spazio del passo 1
 class SpazioTeoria:
     """
-    Lo spazio del passo 1 di una teoria, sui valori larghi della griglia (docs/82 P4): un parametro dell'ottimizzatore
-    per ogni parametro di ogni blocco, chiamato «BLOCCO.parametro». I numeri sono indici sulla lista dei valori larghi
-    (in ordine), il target è una Categoria. Dopo i valori degeneri ogni parametro tiene solo i valori che compaiono in
-    almeno una combinazione rimasta; una combinazione tolta resta nello spazio ma `ammesso` la rifiuta.
+    Lo spazio del passo 1 di una teoria, sui valori della griglia (docs/82 P4): un parametro dell'ottimizzatore per ogni
+    parametro di ogni blocco, chiamato «BLOCCO.parametro». I numeri sono indici sulla lista dei valori (in ordine), il
+    target è una Categoria. Dopo i valori degeneri ogni parametro tiene solo i valori che compaiono in almeno una
+    combinazione rimasta; una combinazione tolta resta nello spazio ma `ammesso` la rifiuta.
+    `orizzonti` (docs/82 §16) = orizzonti_rosa: la durata dell'uscita tiene solo gli orizzonti a cui il trigger della
+    teoria è nella rosa. None (fuori dalla ricerca, per i collaudi) = tutti gli orizzonti dell'uscita.
     """
 
-    def __init__(self, teoria: Teoria, blocchi, rimaste: dict):
+    def __init__(self, teoria: Teoria, blocchi, rimaste: dict, orizzonti: dict | None = None):
         per_nome = {b.nome: b for b in blocchi}
         self.teoria = teoria
         self._valori, self._ammesse, self._categorie, parametri = {}, {}, set(), []
@@ -431,6 +447,12 @@ class SpazioTeoria:
                 if combinazioni is not None:
                     usati = {c[p.nome] for c in combinazioni}
                     valori = tuple(v for v in valori if v in usati)
+                if b.tipo == "uscita" and p.nome == "durata_barre" and orizzonti is not None:
+                    suoi = orizzonti.get((teoria.trigger, teoria.lato), ())
+                    valori = tuple(v for v in valori if v in suoi)
+                    if not valori:
+                        raise ValueError(f"{teoria.id}: il trigger non è nella rosa a nessun orizzonte dell'uscita "
+                                         f"({b.griglia[p.nome]}): la teoria non ha una durata.")
                 chiave = f"{nome}.{p.nome}"
                 self._valori[chiave] = tuple(valori)
                 if isinstance(p, Categoria):
@@ -442,7 +464,7 @@ class SpazioTeoria:
 
     @property
     def griglie(self) -> dict:
-        """«BLOCCO.parametro» -> i valori larghi rimasti dopo i valori degeneri, in ordine (i confini dello zoom)."""
+        """«BLOCCO.parametro» -> i valori rimasti dopo i valori degeneri (e, per la durata, gli orizzonti), in ordine."""
         return dict(self._valori)
 
     def quanti_ammessi(self) -> int:
@@ -479,5 +501,5 @@ class SpazioTeoria:
         return punti
 
 
-def spazio_teoria(teoria: Teoria, blocchi, rimaste: dict) -> SpazioTeoria:
-    return SpazioTeoria(teoria, blocchi, rimaste)
+def spazio_teoria(teoria: Teoria, blocchi, rimaste: dict, orizzonti: dict | None = None) -> SpazioTeoria:
+    return SpazioTeoria(teoria, blocchi, rimaste, orizzonti)

@@ -107,10 +107,11 @@ def _file(nb):
     check("3. sopra ogni cella di codice una cella di testo di al massimo 6 righe: Cosa fa, Come leggere con un esempio "
           "numerico, Poi", not lunghi, f"da rivedere: {lunghi}")
     glossario = next(c.source for c in nb.cells if c.cell_type == "markdown" and c.source.startswith("## Glossario"))
-    sigle = ("**bp", "**EV:**", "**MM", "**t:**", "**Drawdown:**", "**Funding:**", "**Zoom:**", "**In-sample",
+    sigle = ("**bp", "**EV:**", "**MM", "**t:**", "**Drawdown:**", "**Funding:**", "**In-sample",
              "**Asset:**", "**Cassaforte:**", "**Famiglia:**", "**Altopiano:**", "**Imbuto:**", "**Turno:**",
              "**Valore standard:**", "**Lista di monete:**", "**ATR:**", "**Trade sovrapposti:**")
-    check("4. il glossario in testa spiega le sigle e le parole usate nelle celle", all(s in glossario for s in sigle),
+    check("4. il glossario in testa spiega le sigle e le parole usate nelle celle; lo zoom non c'è più (docs/82 §16)",
+          all(s in glossario for s in sigle) and "**Zoom:**" not in glossario and "zoom" not in glossario.lower(),
           f"mancano: {[s for s in sigle if s not in glossario]}")
     chiamate = []
     for c in codice[1:]:
@@ -154,7 +155,7 @@ def _copia_di_collaudo(nb, dati: str):
     cfg["confini"] = dict(CONFINI)
     cfg["blocchi"] = {k: v for k, v in cfg["blocchi"].items() if k in BLOCCHI}
     cfg["qualita_1"]["trade_min"] = 30
-    cfg["budget"].update({"teorie_turno_2": 4, "teorie_passo_2": 4, "prove_per_giro": 60})
+    cfg["budget"].update({"teorie_turno_2": 4, "teorie_passo_2": 4})
     nb = copy.deepcopy(nb)
     per = {_titolo(c): c for c in nb.cells if c.cell_type == "code"}
     a = per["Avvio"]
@@ -233,9 +234,11 @@ def _esecuzione(nb):
         check("10. 2 · La ricerca: finita, con le prove e i valori degeneri", "finita" in t["2 · La ricerca"]
               and "prove in questa ricerca" in t["2 · La ricerca"])
         immagine = any("image/png" in o.get("data", {}) for o in uscite["3 · L'imbuto"].get("outputs", []))
-        check("11. 3 · L'imbuto: la figura e la tabella dei passi, con la rosa e i due turni", immagine
+        check("11. 3 · L'imbuto: la figura e la tabella dei passi, con la rosa e i due turni; «altopiano: teorie» al posto "
+              "dello zoom (docs/82 §16)", immagine
               and "cassaforte: entrate" in t["3 · L'imbuto"] and "turno 2: tenute" in t["3 · L'imbuto"]
-              and "rosa: trigger nella ricerca" in t["3 · L'imbuto"])
+              and "rosa: trigger nella ricerca" in t["3 · L'imbuto"] and "altopiano: teorie" in t["3 · L'imbuto"]
+              and "zoom" not in t["3 · L'imbuto"])
         check("12. 4 · Le strategie rimaste: la tabella con le regole in parole",
               "Le strategie rimaste" in t["4 · Le strategie rimaste"] and "Entra long" in t["4 · Le strategie rimaste"])
         check("13. 5 · La cassaforte: le scelte entrano e si vede l'esito", "La cassaforte · tratto" in t["5 · La cassaforte"]
