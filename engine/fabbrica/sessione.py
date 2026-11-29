@@ -25,9 +25,9 @@ cambiarle.
 - La verifica dei trade del Lab cerca trigger e filtri per nome nel catalogo (engine.registry). I blocchi della fabbrica
   si registrano per il tempo della Sessione con nomi FAB_SES_<n>_<blocco>: ogni nome restituisce la maschera già
   calcolata dalla fabbrica, letta per data, così non riparte da zero all'inizio della cassaforte. chiudi(s) li toglie.
-- Le finestre in ore della fabbrica: la finestra delle soglie adattive (125 ore) diventa barre del timeframe e va al
-  money management (money_management_trade, finestra) e alla verifica (verifica_trade, finestra). Le schermate del Lab
-  hanno 500 barre fisse, che sono 125 ore solo su M15.
+- La finestra delle soglie adattive della fabbrica va al money management (money_management_trade, finestra) e alla
+  verifica (verifica_trade, finestra). Dal 29/11 (docs/82 §16, D4 = A) è di 500 barre su ogni timeframe, come le
+  schermate del Lab (prima 125 ore, che sono 500 barre solo su M15).
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ from engine.exchange import solo_long
 from engine.indicatori import aggiungi_indicatori
 
 from .blocchi import MINUTI_TIMEFRAME, blocchi_da_config
-from .cache import LAG_SOGLIE, ORE_FINESTRA_SOGLIE, Cache, barre_da_ore
+from .cache import BARRE_FINESTRA_SOGLIE, LAG_SOGLIE, Cache
 from .dati import imposta_mercato_crypto
 from .selezione import strategia_da_riga
 from .valutatore import Costi, Valutatore, trade_completi
@@ -147,7 +147,7 @@ def apri_sessione(esito, id_strategia: str, moneta: str):
 
     s = Sessione()
     prefisso = f"{PREFISSO}{next(_CONTATORE)}_"
-    finestra = barre_da_ore(ORE_FINESTRA_SOGLIE, MINUTI_TIMEFRAME[timeframe])
+    finestra = BARRE_FINESTRA_SOGLIE                # docs/82 §16, D4 = A: 500 barre su ogni timeframe
     s.fabbrica = {"prefisso": prefisso, "finestra": finestra, "lag": LAG_SOGLIE, "strategia": st,
                   "id_strategia": id_strategia, "id_ricerca": esito.ingressi[0]["id_ricerca"], "tratto": esito.tratto,
                   "moneta": moneta}

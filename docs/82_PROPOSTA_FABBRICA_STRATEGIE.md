@@ -1,13 +1,13 @@
 # 82 · Proposta: la fabbrica di strategie
 
 **Data:** 5 novembre 2026, aggiornata l'8 novembre. **Risponde a:** `81_FABBRICA_STRATEGIE.md`, versione del 06/11 (qui «l'incarico»).
-**Stato:** L1–L5b scritti (L5b, il notebook, il 09/11); collaudati solo su dati sintetici. Revisione chiusa con Mattia il 05/11, il 06/11, il 07/11 e l'08/11 (§8). Il codice parte con il via di Mattia, lavoro per lavoro. **11/11:** proposta nuova in §11 (catalogo intero e ricerca in due turni), solo testo, rivista la sera dell'11/11, in attesa del via. **14/11 sera:** proposta nuova in §12 (i quattro blocchi con parametri sul valore standard). **15/11:** §12 decisa da Mattia e scritta (PR #115), con le due ricerche vere della D6 (§12, «Stato»). **18/11:** proposta nuova in §13 (i trigger generati nella fabbrica), solo testo. **20/11:** §13 riscritta, più semplice (regola di Mattia del 20/11): tutti i trigger dalla rosa del Lab. **20/11:** §13 fatta (ramo `fabbrica-rosa`), filtri: scelta A. **20/11 sera:** proposta nuova in §14 (la fabbrica su più monete), solo testo; corretta la sera stessa con le decisioni di Mattia (orologio comune, misura rifatta, S1 = A, S2 = B). **20/11 notte:** §14 fatta (ramo `fabbrica-piu-monete`, §14.9). **22/11:** proposta nuova in §15 (la rosa al netto del costo di andata e ritorno), solo testo, con la misura. **28/11:** proposta nuova in §16 (uscite sui valori standard; gemello a ingresso casuale, solo da leggere), solo testo, con la misura del gemello sulla strategia 1 della prima ricerca H4.
+**Stato:** L1–L5b scritti (L5b, il notebook, il 09/11); collaudati solo su dati sintetici. Revisione chiusa con Mattia il 05/11, il 06/11, il 07/11 e l'08/11 (§8). Il codice parte con il via di Mattia, lavoro per lavoro. **11/11:** proposta nuova in §11 (catalogo intero e ricerca in due turni), solo testo, rivista la sera dell'11/11, in attesa del via. **14/11 sera:** proposta nuova in §12 (i quattro blocchi con parametri sul valore standard). **15/11:** §12 decisa da Mattia e scritta (PR #115), con le due ricerche vere della D6 (§12, «Stato»). **18/11:** proposta nuova in §13 (i trigger generati nella fabbrica), solo testo. **20/11:** §13 riscritta, più semplice (regola di Mattia del 20/11): tutti i trigger dalla rosa del Lab. **20/11:** §13 fatta (ramo `fabbrica-rosa`), filtri: scelta A. **20/11 sera:** proposta nuova in §14 (la fabbrica su più monete), solo testo; corretta la sera stessa con le decisioni di Mattia (orologio comune, misura rifatta, S1 = A, S2 = B). **20/11 notte:** §14 fatta (ramo `fabbrica-piu-monete`, §14.9). **22/11:** proposta nuova in §15 (la rosa al netto del costo di andata e ritorno), solo testo, con la misura. **28/11:** proposta nuova in §16 (uscite sui valori standard; gemello a ingresso casuale, solo da leggere), solo testo, con la misura del gemello sulla strategia 1 della prima ricerca H4. **29/11:** §16 decisa da Mattia (i consigli di §16.8) e scritta in un ramo solo (`uscite-standard-gemello`, PR #126), due commit: A le uscite sul valore standard senza zoom (config versione 7), B il gemello a ingresso casuale (§16.10).
 
 **Indice:** §0 In breve · §1 Le regole del progetto toccate · §2 I file nuovi · §3 La pipeline, punto per punto ·
 §4 L'ottimizzatore · §5 La velocità · §6 Config e scheda · §7 Il notebook · §8 Decisioni di Mattia (05/11) · §9 I lavori e i tempi ·
 §10 Cosa ho letto · §11 Catalogo intero e ricerca in due turni (proposta dell'11/11) · §12 I quattro blocchi con parametri sul valore standard (proposta del 14/11 sera) ·
 §13 I trigger generati nella fabbrica (proposta del 18/11, riscritta il 20/11) · §14 La fabbrica su più monete (proposta del 20/11, fatta il 20/11) · §15 La rosa al netto del costo di andata e ritorno (proposta del 22/11) ·
-§16 Uscite sui valori standard e gemello a ingresso casuale (proposta del 28/11)
+§16 Uscite sui valori standard e gemello a ingresso casuale (proposta del 28/11, fatta il 29/11)
 
 ---
 
@@ -1994,13 +1994,15 @@ più veloce in `_gruppo`, stessi numeri): è un lavoro a parte, da decidere.
 
 ## §16 · Uscite sui valori standard e gemello a ingresso casuale (proposta del 28/11)
 
-**Stato:** proposta, solo testo, nessun codice. Due parti separate, che si decidono una per una: **A** (le uscite sul
-valore standard) cambia la ricerca; **B** (il gemello a ingresso casuale) si legge soltanto, non decide niente e non
-entra nel conto delle prove. Le scelte aperte, con il mio consiglio, sono in §16.8.
+**Stato:** decisa da Mattia il 29/11 (§16.8: D1 = A, D2 = A, D3 = A, D4 = A, G1 = B, G2 = 50, G3 = A, i consigli).
+Un ramo solo per A e B (`uscite-standard-gemello`, PR #126), con due commit separati: prima A, poi B. Cosa c'è nel
+codice, i collaudi e i tempi misurati sui collaudi sono in §16.10. Due parti: **A** (le uscite sul valore standard)
+cambia la ricerca; **B** (il gemello a ingresso casuale) si legge soltanto, non decide niente e non entra nel conto
+delle prove. Il testo della proposta (§16.1–§16.7) resta com'era.
 
 **Indice:** §16.1 Da dove si parte · §16.2 A · La regola · §16.3 A · Teorie, prove e tempi su H4 · §16.4 A · Notebook,
 file, collaudi · §16.5 B · La regola · §16.6 B · La misura sulla strategia 1 · §16.7 B · Notebook, file, tempo, collaudi
-· §16.8 Le scelte aperte · §16.9 Visto a parte
+· §16.8 Le scelte (decise il 29/11) · §16.9 Visto a parte · §16.10 Fatta
 
 **In due frasi.**
 - **A:** ogni uscita sta sul valore standard delle uscite consigliate del Lab: dura quanto l'orizzonte a cui il suo
@@ -2259,7 +2261,9 @@ filtri veri); su un trigger casuale costruito, i gemelli che fanno meglio sono c
 quasi nessuno; il file delle prove e il conto sono identici con e senza gemello; il gemello della cassaforte solo dopo
 il sigillo (test del veleno); fermata e ripresa; il notebook intero; la suite completa prima della PR.
 
-### §16.8 · Le scelte aperte
+### §16.8 · Le scelte (decise da Mattia il 29/11)
+
+**D1 = A, D2 = A, D3 = A, D4 = A; G1 = B, G2 = 50, G3 = A**, i consigli qui sotto. Il testo delle opzioni resta com'era.
 
 **Per A.**
 - **D1 · La durata dell'uscita.**
@@ -2314,7 +2318,8 @@ il sigillo (test del veleno); fermata e ripresa; il notebook intero; la suite co
   solo quelle che passano la selezione. *Pro di A:* si vede anche fra le scartate (dove sta la correlazione −0,38);
   *contro:* su M5 circa 9 minuti in più. *Consiglio:* **A**.
 
-**L'ordine.** Un ramo per parte; consiglio prima A, poi B: con le uscite lunghe di A il gemello conta di più (§16.5).
+**L'ordine (Mattia, 29/11).** Un ramo solo per A e B, due commit separati: prima A, poi B (con le uscite lunghe di A il
+gemello conta di più, §16.5).
 
 ### §16.9 · Visto a parte (non entra nella proposta, si decide insieme)
 

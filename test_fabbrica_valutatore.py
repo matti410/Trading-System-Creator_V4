@@ -26,7 +26,7 @@ from engine import registry as reg
 from engine.exit_search_bt import run_exit_search_bt
 from engine.fabbrica import sintetici
 from engine.fabbrica.blocchi import blocchi_da_config
-from engine.fabbrica.cache import ORE_FINESTRA_SOGLIE, Cache, barre_da_ore
+from engine.fabbrica.cache import BARRE_FINESTRA_SOGLIE, Cache
 from engine.fabbrica.config import BLOCCHI_P_L2, config_standard
 from engine.fabbrica.dati import Confini, carica_pezzi
 from engine.fabbrica.generatore import (ControlloDegenerazione, Teoria, disponibile, lati_config, teorie_turno_1,
@@ -61,6 +61,8 @@ def _prepara(cartella, symbol, prezzo, seme):
     cfg = config_standard([symbol], "M15")
     cfg["confini"] = dict(CONFINI)
     cfg["blocchi"] = {k: v for k, v in cfg["blocchi"].items() if k in BLOCCHI_P_L2}   # i blocchi di P-L2, come prima
+    # il valutatore si collauda anche su stop e target diversi da quelli standard (docs/82 §16: una config a mano li dà)
+    cfg["blocchi"].update({u: {"perc_stop": [70, 80, 90, 95], "target": [None, 90]} for u in ("X0", "X3", "X1")})
     pezzi = carica_pezzi([symbol], "M15", Confini.da_config(cfg["confini"]), cartella)[symbol]
     costi = pezzi.costi("ricerca")
     dfi = aggiungi_indicatori(pezzi.ricerca)
@@ -77,7 +79,7 @@ def _prepara(cartella, symbol, prezzo, seme):
 
 
 def _casuale(teoria: Teoria, blocchi: dict, rng) -> Strategia:
-    """Valori a caso: metà dalla griglia del passo 1, metà dallo spazio fine dello zoom."""
+    """Valori a caso: metà dalla griglia del passo 1, metà dallo spazio fine del parametro."""
     valori = {}
     for nome in teoria.blocchi:
         b = blocchi[nome]
@@ -137,7 +139,7 @@ def _dal_lab(prep, s: Strategia) -> np.ndarray:
         lungo, corto = (nome, None) if s.lato == 1 else (None, nome)
         es = run_exit_search_bt(prep["df"], entry_cols_long=[lungo], entry_cols_short=[corto], n_barre=vu["durata_barre"],
                                 exit_rule_pairs=[coppia], perc_sl=vu["perc_stop"] or 0, perc_tp=vu["target"] or 0,
-                                finestra=barre_da_ore(ORE_FINESTRA_SOGLIE, 15), lag=1, min_trades=1, verbose=False,
+                                finestra=BARRE_FINESTRA_SOGLIE, lag=1, min_trades=1, verbose=False,
                                 unita="bp", **costi)
         etichetta = f"L={lungo or '—'} · S={corto or '—'} | X={coppia or '—'}"
         return bp_per_trade(es.trades(etichetta), costi["pip_size"], costi["commission"])[1].to_numpy()

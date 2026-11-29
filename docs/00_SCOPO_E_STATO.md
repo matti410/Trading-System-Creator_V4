@@ -48,6 +48,13 @@ fabbrica** (nel Lab resta tutto com'è). Le prove della rosa vanno nel conto gi�
 cella dice perché in una riga (misurati, costi, il t netto più alto) e si ferma. Config versione 6 (il campo `rosa`
 senza `q`); le ricerche della 5 restano su disco e nel conto. Dopo, ultimo in scaletta: la rosa nelle 8 situazioni
 dell'atlante (`82` §15.7), prima una misura in sola lettura.
+Dal 29/11 (`82` §16, decisa da Mattia il 29/11, ramo `uscite-standard-gemello`, PR #126), parte A: **le uscite sul valore
+standard**. Ogni uscita dura quanto l'orizzonte della rosa a cui il trigger è entrato (4, 16 o 32 barre; se più d'uno,
+tutti: da 1 a 3 punti per teoria, sempre griglia completa), stop al 90° percentile delle escursioni delle ultime 500
+barre (su ogni timeframe, come il Lab), target spento; l'altopiano muove la durata di ±15% e lo stop da 90 a 80 e 95.
+Lo zoom non c'è più: dopo i due turni le 150 teorie migliori vanno all'altopiano. Config versione 7 (budget senza
+`giri_zoom` e `prove_per_giro`, 3 prove per teoria); le ricerche della 6 restano su disco e nel conto, le celle 4–7 su
+una di esse dicono di rilanciare la 2. Su H4 con 5 monete il massimo scende da 268.200 a 25.680 prove (`82` §16.3).
 **Incarico 83 (15/11/2026): il generatore di indicatori e trigger prezzo + volume** (`83_PROPOSTA_GENERATORE_INDICATORI.md`,
 PR #117): `engine/generatore/`, si lancia con `python -m engine.generatore --n N`; tetto N = 112 scelto da Mattia il 16/11
 (`dati_catalogo/generati_v1.json`, 2.984 trigger). Il collegamento al ML e alla fabbrica sono lavori a parte.

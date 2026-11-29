@@ -29,6 +29,10 @@ La config della fabbrica (docs/82 P2 e §6, lavoro L3a).
   della versione 4 di quella moneta restano nel suo conto.
 - Dal 22/11 (docs/82 §15) solo la versione 6: la rosa dei trigger è al netto del costo di andata e ritorno e decide il
   test individuale (t netto >= la soglia di `test_individuale.alfa`, 1,96), niente BH: il campo `rosa` perde `q`.
+- Dal 29/11 (docs/82 §16, parte A) solo la versione 7: le uscite sul valore standard (durata = gli orizzonti della rosa
+  del trigger, stop 90, target spento), lo zoom non c'è più: nel `budget` escono `giri_zoom` e `prove_per_giro`,
+  `per_teoria_passo_1` vale 3 (al massimo tre orizzonti per teoria). budget_massimo = (turno 1 + turno 2 al massimo) ×
+  prove per teoria + teorie all'altopiano × (prove dell'altopiano + 2).
 """
 from __future__ import annotations
 
@@ -41,17 +45,18 @@ import os
 
 from engine.exchange import simboli_exchange, solo_long
 
-from .blocchi import (GRIGLIE_USCITA, MINUTI_TIMEFRAME, MOTIVI_ESCLUSIONE, USCITE_CATALOGO, VALORI_STANDARD,
-                      blocchi_da_config, trigger_generati)
+from .blocchi import (MINUTI_TIMEFRAME, MOTIVI_ESCLUSIONE, ORIZZONTI_STANDARD, USCITE_CATALOGO, VALORI_STANDARD,
+                      VALORI_STANDARD_USCITA, blocchi_da_config, trigger_generati)
 from .dati import Confini
 
 # 3 dal 15/11 (docs/82 §12, D4 = A): i quattro blocchi con parametri sul valore standard. 4 dal 20/11 (docs/82 §13):
 # tutti i trigger, del catalogo e generati, passano dalla rosa del Lab (campo «rosa»). 5 dal 20/11 (docs/82 §14): una
 # lista di monete, l'ATR che decide, la condizione 2 senza P(EV<0). 6 dal 22/11 (docs/82 §15): la rosa al netto del
-# costo di andata e ritorno, decide il test individuale (niente BH, il campo «rosa» senza «q»). Una strada sola: le
-# ricerche delle versioni precedenti restano su disco e nel conto, le celle 4–7 su una di esse si fermano con «rilancia
-# la cella 2».
-VERSIONE = 6
+# costo di andata e ritorno, decide il test individuale (niente BH, il campo «rosa» senza «q»). 7 dal 29/11 (docs/82
+# §16): le uscite sul valore standard e niente zoom (il budget senza «giri_zoom» e «prove_per_giro»). Una strada sola:
+# le ricerche delle versioni precedenti restano su disco e nel conto, le celle 4–7 su una di esse si fermano con
+# «rilancia la cella 2».
+VERSIONE = 7
 CAMPI = ("versione", "monete", "timeframe", "confini", "lati", "blocchi", "rosa", "modelli", "qualita_1", "qualita_2",
          "altopiano", "test_individuale", "budget", "seme", "processi")
 SOTTOCAMPI = {
@@ -60,13 +65,14 @@ SOTTOCAMPI = {
     "altopiano": ("variazione_ore", "spostamento_min_barre", "mediana_min", "peggiore_min", "candidati_max",
                   "prove_max"),
     "test_individuale": ("alfa",),
-    "budget": ("totale", "per_teoria_passo_1", "teorie_turno_2", "teorie_passo_2", "giri_zoom", "prove_per_giro"),
+    "budget": ("totale", "per_teoria_passo_1", "teorie_turno_2", "teorie_passo_2"),
     "rosa": ("orizzonti_barre", "soglia_famiglia", "rho_max", "min_eventi", "catalogo_generato"),
 }
 # La rosa dei trigger (docs/82 §13, 20/11): la regola della rosa del Lab (engine/rosa.py), scritta per intero nella
 # config, così se un giorno cambia un valore cambia anche l'impronta. Gli orizzonti sono in barre, su ogni timeframe.
 # Dal 22/11 (§15) la soglia è quella del test individuale (`test_individuale.alfa`): il BH e il suo «q» non ci sono più.
-ROSA_STANDARD = {"orizzonti_barre": [4, 16, 32], "soglia_famiglia": 0.6, "rho_max": 0.3, "min_eventi": 200,
+# Dal 29/11 (§16) gli orizzonti sono anche le durate delle uscite: ogni teoria ha quelli a cui il suo trigger è entrato.
+ROSA_STANDARD = {"orizzonti_barre": list(ORIZZONTI_STANDARD), "soglia_famiglia": 0.6, "rho_max": 0.3, "min_eventi": 200,
                  "catalogo_generato": 1}
 FILTRI_MAX = 2                         # i modelli di docs/82 P3: T+U, T+F+U, T+F+F+U
 # docs/82 §14.1: la lista di base, Binance perp. «BTC» = una moneta sola.
@@ -157,7 +163,7 @@ def solo_long_lista(monete) -> bool:
 def controlla_config(config: dict) -> dict:
     """Controlla campi e intervalli; si ferma con un errore che dice cosa manca o cosa è fuori posto."""
     if isinstance(config, dict) and "versione" in config and config["versione"] != VERSIONE:
-        _errore(f"versione {config['versione']!r}: questa fabbrica legge solo la versione {VERSIONE} (docs/82 §15): "
+        _errore(f"versione {config['versione']!r}: questa fabbrica legge solo la versione {VERSIONE} (docs/82 §16): "
                 "una ricerca di una versione precedente resta su disco e nel conto, rilancia la cella 2 per una "
                 "ricerca nuova")
     _campi(config, CAMPI, "la config")
@@ -228,17 +234,17 @@ def _controlla_rosa(rosa: dict) -> None:
 
 def budget_massimo(n_teorie: int, config: dict, teorie_tf: int = 0, filtri_lato_max: int = 0) -> int:
     """
-    Il conto dei massimi per teoria (docs/82 §5 e §11.5): turno 1 (`n_teorie` × prove per teoria), turno 2
+    Il conto dei massimi per teoria (docs/82 §5, §11.5 e §16.3): turno 1 (`n_teorie` × prove per teoria), turno 2
     (min(`teorie_turno_2`, `teorie_tf`) × (`filtri_lato_max` − 1) × prove per teoria, se i modelli ammettono due
-    filtri), poi zoom, altopiano, selezione e cassaforte sulle `teorie_passo_2` (non più delle teorie dei due turni).
-    `teorie_tf` = le teorie T+F del turno 1; `filtri_lato_max` = i filtri tenuti del lato che ne ha di più.
+    filtri), poi altopiano, selezione e cassaforte sulle `teorie_passo_2` (non più delle teorie dei due turni). Dal
+    29/11 niente zoom. `teorie_tf` = le teorie T+F del turno 1; `filtri_lato_max` = i filtri tenuti del lato che ne ha
+    di più. Con la config standard su H4 (§16.3): (1.260 + 4.200) × 3 + 150 × 60 + 2 × 150 = 25.680.
     """
     b, alt = config["budget"], config["altopiano"]
     due = any(m["filtri"][1] >= 2 for m in config["modelli"])
     turno_2 = min(b["teorie_turno_2"], teorie_tf) * max(filtri_lato_max - 1, 0) if due else 0
     t2 = min(b["teorie_passo_2"], n_teorie + turno_2)
-    return ((n_teorie + turno_2) * b["per_teoria_passo_1"] + t2 * b["giri_zoom"] * b["prove_per_giro"]
-            + t2 * alt["prove_max"] + 2 * t2)
+    return (n_teorie + turno_2) * b["per_teoria_passo_1"] + t2 * alt["prove_max"] + 2 * t2
 
 
 def tetto_budget(massimo: int) -> int:
@@ -385,10 +391,10 @@ def confini_standard(timeframe: str, ultima_barra, prima_barra=None) -> dict:
 def config_standard(monete, timeframe: str = "M15", seme: int = 0, processi: int = 3,
                     confini: dict | None = None, totale: int | None = None) -> dict:
     """
-    La config di §6, versione 6 (docs/82 §14 e §15), sulla lista `monete` (symbol interi, stesso exchange e mercato), con
-    tutti i blocchi di BLOCCHI_STANDARD ammessi sul timeframe e le loro
-    griglie (per RSI_RIENTRO, DONCHIAN, ADX e ATR_RELATIVO un valore solo per parametro, in barre), più tutti i trigger
-    generati dopo DONCHIAN, e la regola della rosa (ROSA_STANDARD). I
+    La config di §6, versione 7 (docs/82 §14, §15 e §16), sulla lista `monete` (symbol interi, stesso exchange e
+    mercato), con tutti i blocchi di BLOCCHI_STANDARD ammessi sul timeframe e i loro valori standard (RSI_RIENTRO,
+    DONCHIAN, ADX e ATR_RELATIVO un valore solo per parametro, in barre; le uscite stop 90 e target spento, la durata
+    dagli orizzonti della rosa), più tutti i trigger generati dopo DONCHIAN, e la regola della rosa (ROSA_STANDARD). I
     blocchi del catalogo che su quel timeframe non scattano restano fuori (blocchi.py li fermerebbe). `confini` (09/11):
     quelli calcolati da confini_standard sui dati; senza, la prima finestra (CONFINI_STANDARD). `totale`: il tetto del
     budget calcolato dalla cella 1 sui blocchi tenuti (D6); senza, il tetto del massimo con tutti i blocchi.
@@ -399,9 +405,10 @@ def config_standard(monete, timeframe: str = "M15", seme: int = 0, processi: int
             blocchi_da_config({"timeframe": timeframe, "blocchi": {nome: {}}})
         except ValueError:
             continue
-        # griglie scritte per intero: se un giorno cambia una griglia nel codice, cambia anche l'impronta. I quattro
-        # blocchi con parametri hanno il loro valore standard, in barre (docs/82 §12)
-        griglie = VALORI_STANDARD.get(nome, GRIGLIE_USCITA if nome in USCITE_CATALOGO else {})
+        # valori scritti per intero: se un giorno cambia un valore nel codice, cambia anche l'impronta. I quattro blocchi
+        # con parametri hanno il loro valore standard, in barre (docs/82 §12); le uscite stop e target standard, la
+        # durata dalla rosa (docs/82 §16)
+        griglie = VALORI_STANDARD.get(nome, VALORI_STANDARD_USCITA if nome in USCITE_CATALOGO else {})
         blocchi[nome] = copy.deepcopy({k: list(v) for k, v in griglie.items()})
         if nome == "DONCHIAN":                   # docs/82 §13: i trigger generati, dopo quelli del catalogo
             blocchi.update({g: {} for g in trigger_generati()})
@@ -418,8 +425,7 @@ def config_standard(monete, timeframe: str = "M15", seme: int = 0, processi: int
         "altopiano": {"variazione_ore": 0.15, "spostamento_min_barre": 1, "mediana_min": 0.7, "peggiore_min": 0.4,
                       "candidati_max": 3, "prove_max": 60},
         "test_individuale": {"alfa": 0.05},
-        "budget": {"totale": 0, "per_teoria_passo_1": 40, "teorie_turno_2": 150, "teorie_passo_2": 150,
-                   "giri_zoom": 3, "prove_per_giro": 90},
+        "budget": {"totale": 0, "per_teoria_passo_1": 3, "teorie_turno_2": 150, "teorie_passo_2": 150},
         "seme": seme, "processi": processi,
     }
     config["budget"]["totale"] = int(totale) if totale is not None else tetto_budget(massimo_senza_dati(config))

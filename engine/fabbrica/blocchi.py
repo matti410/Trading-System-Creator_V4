@@ -3,7 +3,7 @@ I blocchi della fabbrica (docs/82 P-L2, lavoro L2): i mattoncini con cui il gene
 
     blocchi = blocchi_da_config({"timeframe": "M15", "blocchi": {"E47": {}, "RSI_RIENTRO": {}, "X3": {}}})
     b = blocchi[1]
-    b.parametri                                     # gli spazi dello zoom, al passo più fine (Intero, Reale, Categoria)
+    b.parametri                                     # gli spazi dei parametri, al passo più fine (Intero, Reale, Categoria)
     b.griglia                                       # i valori larghi del passo 1 (P-L2), in barre
     b.maschera(cache, 1, {"periodo_barre": 24, "soglia": 25})
     b.ore_effettive({"periodo_barre": 24, "soglia": 25})    # {"periodo_barre": 6.0}: barre × durata della barra
@@ -14,8 +14,13 @@ I blocchi della fabbrica (docs/82 P-L2, lavoro L2): i mattoncini con cui il gene
   minimo 1 (2 dove il calcolo la chiede). Nella griglia i valori doppi dopo l'arrotondamento si tolgono. Solo prezzo
   e volume.
 - Dal 15/11 (docs/82 §12): RSI_RIENTRO, DONCHIAN, ADX e ATR_RELATIVO hanno un valore solo per parametro, il valore
-  standard (VALORI_STANDARD), con i periodi in BARRE, gli stessi su ogni timeframe. Le uscite restano in ore. Una
-  config scritta a mano può ancora dare i periodi dei quattro blocchi in ore (convertiti come sopra) o in barre.
+  standard (VALORI_STANDARD), con i periodi in BARRE, gli stessi su ogni timeframe. Una config scritta a mano può
+  ancora dare i periodi dei quattro blocchi in ore (convertiti come sopra) o in barre.
+- Dal 29/11 (docs/82 §16, parte A): anche le uscite stanno sul valore standard, in BARRE su ogni timeframe: la durata è
+  l'orizzonte della rosa a cui il trigger è entrato (gli orizzonti della config, `rosa.orizzonti_barre`; la teoria tiene
+  quelli del suo trigger, generatore.SpazioTeoria), stop al 90° percentile (VALORI_STANDARD_USCITA), target spento,
+  finestra dello stop di 500 barre (cache.BARRE_FINESTRA_SOGLIE). La durata non si scrive nell'uscita: viene dalla
+  rosa. Una config scritta a mano può dare altri percentili dello stop e il target.
 - Spazio di un parametro: stesso minimo e massimo della griglia, passo più fine (1 barra, 1 per le soglie intere, 0,1 per
   la soglia di ATR relativo).
 - I blocchi del catalogo prendono la condizione dal registro (engine.registry): i dizionari non cambiano. Il loro
@@ -43,7 +48,7 @@ import pandas as pd
 
 from engine import registry as reg
 
-from .cache import ORE_FINESTRA_SOGLIE, barre_da_ore
+from .cache import BARRE_FINESTRA_SOGLIE, barre_da_ore
 from .ottimizzatore import Categoria, Intero, Reale
 
 MINUTI_TIMEFRAME = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440}
@@ -240,11 +245,16 @@ USCITE_CATALOGO = {
     "X3": ("X3_MACD_BEARISH", "X3_SHORT_MACD_BULLISH", "MACD sotto la signal (stato)"),
     "X1": ("X1_CYCLE_TURN_DOWN", "X1_SHORT_CYCLE_TURN_UP", "svolta del ciclo"),
 }
-# I valori del passo 1 (docs/82 P-L2). Le chiavi che finiscono in _ore si convertono in barre.
-GRIGLIE_USCITA = {"durata_ore": (1, 2, 4, 8), "perc_stop": (70, 80, 90, 95), "target": (None, 90)}
+# Le uscite sul valore standard (docs/82 §16, decisioni di Mattia del 29/11, D1 = A e D4 = A): stop al 90° percentile,
+# target spento; la durata è l'orizzonte della rosa del trigger (ORIZZONTI_STANDARD nella config standard, in barre su
+# ogni timeframe). Prima erano le griglie di P-L2 (durata 1, 2, 4, 8 ore; stop 70, 80, 90, 95; target spento o 90).
+ORIZZONTI_STANDARD = (4, 16, 32)
+VALORI_STANDARD_USCITA = {"perc_stop": (90,), "target": (None,)}
+# I percentili dello stop da cui l'altopiano prende i vicini (docs/82 §16.2, D2 = A): i valori adiacenti, 90 → 80 e 95.
+PERCENTILI_STOP = (70, 80, 90, 95)
 # I quattro blocchi con parametri sul valore standard (docs/82 §12, decisioni di Mattia del 15/11, D1 e D5 = A): un
-# valore per parametro, periodi in BARRE, gli stessi su ogni timeframe da M1 a D1, senza conversione. Nel passo 1 e nello
-# zoom restano fermi (un valore solo dà un asse di un punto); si muovono solo nell'altopiano (ricerca.vicini).
+# valore per parametro, periodi in BARRE, gli stessi su ogni timeframe da M1 a D1, senza conversione. Nel passo 1 restano
+# fermi (un valore solo dà un asse di un punto); si muovono solo nell'altopiano (ricerca.vicini).
 # Una config scritta a mano può ancora dare le chiavi in ore (periodo_ore, canale_ore, breve_ore, lungo_ore): si
 # convertono in barre come prima (P-L2).
 VALORI_STANDARD = {
@@ -367,7 +377,7 @@ class Blocco:
     """
     nome, tipo (trigger, filtro, uscita), famiglia.
     minuti_barra    la durata di una barra del timeframe della config.
-    parametri       Intero, Reale, Categoria dell'ottimizzatore: lo spazio dello zoom, al passo più fine, periodi in barre.
+    parametri       Intero, Reale, Categoria dell'ottimizzatore: lo spazio del parametro, al passo più fine, in barre.
     griglia         nome del parametro -> i valori larghi del passo 1, in barre.
     neutro          un filtro che non dipende dal lato.
     finestre_barre  le finestre fisse del blocco: quelle del catalogo per i filtri, quella delle soglie per le uscite.
@@ -449,7 +459,7 @@ class Blocco:
         if self.tipo != "uscita":
             raise ValueError(f"{self.nome} non è un'uscita")
         valori = self._controlla(lato, valori)
-        s = cache.soglie_uscita(cache.ore(valori["durata_barre"]), valori["perc_stop"], valori["target"])
+        s = cache.soglie_uscita(int(valori["durata_barre"]), valori["perc_stop"], valori["target"])
         verso = "long" if lato == 1 else "short"
         return {"barre": int(valori["durata_barre"]), "sl": s[f"sl_{verso}"], "tp": s[f"tp_{verso}"]}
 
@@ -457,7 +467,7 @@ class Blocco:
 # ------------------------------------------------------------------ dalla config ai blocchi
 def _parametro(blocco: str, chiave: str, valori, minuti: int):
     """
-    Da una riga di griglia allo spazio dello zoom e ai valori del passo 1. Lo spazio ha minimo e massimo della griglia e
+    Da una riga di griglia allo spazio del parametro e ai valori del passo 1. Lo spazio ha minimo e massimo della griglia e
     il passo più fine: 1 barra, 1 per le soglie intere, PASSI_REALI per le altre. I valori doppi si tolgono.
     """
     valori = list(valori)
@@ -520,7 +530,7 @@ def _non_scatta(nome: str, timeframe: str, di_base: str) -> ValueError:
                       "config standard, che lo lascia fuori da sola con il suo motivo.")
 
 
-def _blocco(nome: str, config_blocco: dict, timeframe: str) -> Blocco:
+def _blocco(nome: str, config_blocco: dict, timeframe: str, orizzonti=ORIZZONTI_STANDARD) -> Blocco:
     minuti = MINUTI_TIMEFRAME[timeframe]
     if nome in TRIGGER_CATALOGO or nome in FILTRI_CATALOGO:
         if config_blocco:
@@ -542,8 +552,13 @@ def _blocco(nome: str, config_blocco: dict, timeframe: str) -> Blocco:
         return Blocco(nome, "filtro", famiglia, minuti, neutro=lungo == corto, finestre_barre=dict(finestre), _catalogo=(lungo, corto))
     if nome in USCITE_CATALOGO:
         lungo, corto, famiglia = USCITE_CATALOGO[nome]
-        parametri, griglia = _parametri(nome, GRIGLIE_USCITA, config_blocco, minuti)
-        finestre = {"soglie_adattive": barre_da_ore(ORE_FINESTRA_SOGLIE, minuti)}
+        durata = [k for k in config_blocco if k.startswith("durata")]
+        if durata:
+            raise ValueError(f"{nome}: {durata[0]} non si scrive nell'uscita: la durata è l'orizzonte della rosa a cui il "
+                             "trigger è entrato (rosa.orizzonti_barre, docs/82 §16).")
+        griglie = {"durata_barre": tuple(orizzonti), **VALORI_STANDARD_USCITA}
+        parametri, griglia = _parametri(nome, griglie, config_blocco, minuti)
+        finestre = {"soglie_adattive": BARRE_FINESTRA_SOGLIE}
         return Blocco(nome, "uscita", famiglia, minuti, parametri, griglia, finestre_barre=finestre, _catalogo=(lungo, corto))
     if nome in CALCOLI_NUOVI:
         tipo, famiglia, calcola = CALCOLI_NUOVI[nome]
@@ -555,10 +570,14 @@ def _blocco(nome: str, config_blocco: dict, timeframe: str) -> Blocco:
 
 def blocchi_da_config(config: dict) -> list[Blocco]:
     """
-    I blocchi di config["blocchi"] ({nome: griglie}), sul timeframe di config["timeframe"]. {} = per le uscite le
-    griglie di P-L2, per RSI_RIENTRO, DONCHIAN, ADX e ATR_RELATIVO i valori standard (VALORI_STANDARD, docs/82 §12).
+    I blocchi di config["blocchi"] ({nome: griglie}), sul timeframe di config["timeframe"]. {} = per le uscite i valori
+    standard (docs/82 §16: durata = gli orizzonti di config["rosa"]["orizzonti_barre"], ORIZZONTI_STANDARD se la config
+    non ha la rosa; stop 90, target spento), per RSI_RIENTRO, DONCHIAN, ADX e ATR_RELATIVO i valori standard
+    (VALORI_STANDARD, docs/82 §12).
     """
     timeframe = config["timeframe"]
     if timeframe not in MINUTI_TIMEFRAME:
         raise ValueError(f"timeframe {timeframe!r} non previsto: {sorted(MINUTI_TIMEFRAME)}")
-    return [_blocco(nome, config_blocco or {}, timeframe) for nome, config_blocco in config["blocchi"].items()]
+    orizzonti = tuple((config.get("rosa") or {}).get("orizzonti_barre") or ORIZZONTI_STANDARD)
+    return [_blocco(nome, config_blocco or {}, timeframe, orizzonti)
+            for nome, config_blocco in config["blocchi"].items()]

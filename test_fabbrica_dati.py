@@ -222,11 +222,13 @@ def esegui() -> int:
         print("\nLa config (docs/82 P2 e §6)")
         cfg = config_standard([PERP], "M15")
         check("28. la config standard ha i campi di §6 e passa i controlli", tuple(cfg) == CAMPI and controlla_config(cfg) is cfg
-              and len(cfg["blocchi"]) == 78 + N_GENERATI and cfg["versione"] == 6 and cfg["lati"] == ["long", "short"]
+              and len(cfg["blocchi"]) == 78 + N_GENERATI and cfg["versione"] == 7 and cfg["lati"] == ["long", "short"]
               and cfg["monete"] == [PERP] and "ev_min" in cfg["qualita_1"] and "p_ev_neg_max" not in cfg["qualita_2"]
               and cfg["rosa"] == {"orizzonti_barre": [4, 16, 32], "soglia_famiglia": 0.6, "rho_max": 0.3,
                                   "min_eventi": 200, "catalogo_generato": 1}
-              and cfg["confini"] == STANDARD and cfg["budget"]["teorie_turno_2"] == 150)
+              and cfg["confini"] == STANDARD and cfg["budget"] == {"totale": cfg["budget"]["totale"], "per_teoria_passo_1": 3,
+                                                                   "teorie_turno_2": 150, "teorie_passo_2": 150}
+              and all(cfg["blocchi"][u] == {"perc_stop": [90], "target": [None]} for u in ("X0", "X3", "X1")))
         rovesciata = json.loads(json.dumps(cfg, sort_keys=True))
         rovesciata = {k: rovesciata[k] for k in reversed(list(rovesciata))}
         check("29. stesso contenuto con le chiavi in altro ordine: stessa impronta", impronta_config(rovesciata) == impronta_config(cfg))
@@ -261,6 +263,10 @@ def esegui() -> int:
             "versione 3": {**cfg, "versione": 3},
             "versione 4": {**cfg, "versione": 4},
             "versione 5": {**cfg, "versione": 5},
+            "versione 6 (con lo zoom)": {**cfg, "versione": 6, "budget": {**cfg["budget"], "giri_zoom": 3, "prove_per_giro": 90}},
+            "lo zoom nel budget": {**cfg, "budget": {**cfg["budget"], "giri_zoom": 3, "prove_per_giro": 90}},
+            "la durata scritta nell'uscita": {**cfg, "blocchi": {**cfg["blocchi"], "X0": {"durata_barre": [16], "perc_stop": [90],
+                                                                                         "target": [None]}}},
             "senza la rosa": {k: v for k, v in cfg.items() if k != "rosa"},
             "rosa senza orizzonti": {**cfg, "rosa": {**cfg["rosa"], "orizzonti_barre": []}},
             "rosa con il q del BH (tolto dal 22/11)": {**cfg, "rosa": {**cfg["rosa"], "q": 0.2}},
@@ -283,11 +289,13 @@ def esegui() -> int:
         check("33. da M1 a D1 la config standard tiene solo i blocchi che scattano sul timeframe",
               dict(ammessi)["M15"] == 78 + N_GENERATI and "F20_SESSION_OVERLAP" not in d1["blocchi"] and "E36" not in d1["blocchi"]
               and "E5" in d1["blocchi"], str(ammessi))
-        tetto = {**cfg, "budget": {**cfg["budget"], "totale": tetto_budget(370_200)}}
-        check("34. budget (C2, docs/82 §11.5): turno 1 di 4.860 teorie, 4.644 T+F, 22 filtri sul lato più largo fanno "
-              "370.200 prove; il tetto è 380.000 (D6)", budget_massimo(4860, cfg, 4644, 22) == 370_200
-              and tetto_budget(370_200) == 380_000 and tetto_budget(380_000) == 380_000
-              and controlla_budget(4860, tetto, 4644, 22) == 370_200)
+        tetto = {**cfg, "budget": {**cfg["budget"], "totale": tetto_budget(33_330)}}
+        check("34. budget (docs/82 §11.5 e §16.3): turno 1 di 4.860 teorie, 4.644 T+F, 22 filtri sul lato più largo fanno "
+              "(4.860 + 150 × 21) × 3 + 150 × 60 + 2 × 150 = 33.330 prove; il tetto è 40.000 (D6); su H4 con 1.260 teorie e "
+              "29 filtri 25.680, tetto 30.000 (§16.3)", budget_massimo(4860, cfg, 4644, 22) == 33_330
+              and tetto_budget(33_330) == 40_000 and tetto_budget(40_000) == 40_000
+              and controlla_budget(4860, tetto, 4644, 22) == 33_330
+              and budget_massimo(1260, config_standard([PERP], "H4"), 1200, 29) == 25_680 and tetto_budget(25_680) == 30_000)
         largo = {**tetto, "budget": {**tetto["budget"], "per_teoria_passo_1": 80}}
         check("35. massimi oltre il totale: si ferma prima di partire", errore(lambda: controlla_budget(4860, largo, 4644, 22)))
 

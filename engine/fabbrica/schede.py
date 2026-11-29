@@ -33,7 +33,7 @@ import subprocess
 
 from . import registro
 from .blocchi import MINUTI_TIMEFRAME, MOTIVI_ESCLUSIONE
-from .cache import ORE_FINESTRA_SOGLIE, barre_da_ore
+from .cache import BARRE_FINESTRA_SOGLIE
 from .valutatore import Strategia, id_strategia
 
 FRASE_FINALE = "La scheda descrive cosa è successo sui dati; la decisione è tua."
@@ -68,9 +68,12 @@ def durata(barre: int, minuti: int) -> str:
 
 
 def in_barre(barre: int, minuti: int) -> str:
-    """(docs/82 §12) Un periodo dei quattro blocchi con parametri, in barre con le ore fra parentesi: «20 barre (5 ore)»."""
+    """
+    (docs/82 §12 e §16) Un periodo dei quattro blocchi con parametri o una durata dell'uscita, in barre con il tempo fra
+    parentesi: «20 barre (5 ore)», «16 barre (2,7 giorni)» (da 48 ore in su il tempo è in giorni).
+    """
     barre = int(barre)
-    return f"{barre} {'barra' if barre == 1 else 'barre'} ({_ore(barre, minuti)})"
+    return f"{barre} {'barra' if barre == 1 else 'barre'} ({_tempo(barre, minuti)})"
 
 
 def _standard(nome: str, valori: dict) -> str:
@@ -322,6 +325,15 @@ def _ore(barre: int, minuti: int) -> str:
                                                                              else f"{_numero(tot / 60)} ore")
 
 
+def _tempo(barre: int, minuti: int) -> str:
+    """Come _ore, ma da 48 ore in su in giorni, a un decimale: 64 ore → «2,7 giorni» (docs/82 §16.2)."""
+    tot = int(barre) * int(minuti)
+    if tot < 48 * 60:
+        return _ore(barre, minuti)
+    giorni = round(tot / 1440, 1)
+    return f"{_numero(giorni)} giorni"
+
+
 def nome_breve(blocco: str, valori: dict, timeframe: str) -> str:
     """
     Il nome di un blocco con i suoi valori principali, per le tabelle e la lente (L5b, 08/11): «Donchian 20 barre
@@ -370,20 +382,24 @@ def regole_in_parole(strategia: Strategia, timeframe: str) -> dict:
                 + _standard(strategia.trigger, strategia.valori_di(strategia.trigger)))
     filtri = [TESTI_FILTRI[f](strategia.valori_di(f), d, lato) + _standard(f, strategia.valori_di(f))
               for f in strategia.filtri]
+    # docs/82 §16: l'uscita in barre, con il tempo fra parentesi; stop e finestra del valore standard
     u = strategia.valori_di(strategia.uscita)
     n = int(u["durata_barre"])
-    finestra = d(barre_da_ore(ORE_FINESTRA_SOGLIE, minuti))
-    modi = [f"dopo {d(n)}"]
+    barre_n = f"{n} {'barra' if n == 1 else 'barre'}"
+    finestra = in_barre(BARRE_FINESTRA_SOGLIE, minuti)
+    modi = [f"dopo {in_barre(n, minuti)}"]
     regola = TESTI_USCITE[strategia.uscita](lato)
     if regola:
         modi.append(f"quando {regola}")
     if u.get("perc_stop"):
-        modi.append(f"allo stop: la distanza che contiene {_il(u['perc_stop'])} delle escursioni contrarie dei "
-                    f"trade di {d(n)} delle ultime {finestra}")
+        modi.append(f"allo stop del {_numero(u['perc_stop'])}° percentile: la distanza che contiene {_il(u['perc_stop'])} "
+                    f"delle escursioni contrarie dei trade di {barre_n} delle ultime {finestra}")
     if u.get("target"):
         modi.append(f"al target: la distanza che contiene {_il(u['target'])} delle escursioni favorevoli dei "
-                    f"trade di {d(n)} delle ultime {finestra}")
-    uscita = ", oppure ".join(modi) + ", quello che arriva prima" + ("" if u.get("target") else "; target spento")
+                    f"trade di {barre_n} delle ultime {finestra}")
+    standard = u.get("perc_stop") == 90 and not u.get("target")
+    uscita = (", oppure ".join(modi) + ", quello che arriva prima" + ("" if u.get("target") else "; target spento")
+              + (" (valori standard dell'uscita)" if standard else ""))
     righe = [f"Entra {nome_lato} all'apertura della barra dopo quella in cui {ingresso}."]
     righe += ([f"Solo se {' e se '.join(filtri)}."] if filtri else ["Nessun filtro."])
     righe.append(f"Esce {uscita}.")
@@ -488,10 +504,9 @@ def componi_scheda(esito_ricerca, esito_cas, id_strat: str, mm: dict | None = No
         {"passo": f"passo 1, turno {turno}", "pezzo": "ricerca", "trade": None, "ev_atr": None, "ev_bp": None,
          "t": p1.get("t"), "dd_atr": None, "condizione": "qualità 1", "esito": "tenuta" if p1.get("tenuta") else "fuori",
          "motivo": f"la migliore della teoria al turno {turno} ({p1.get('prove')} prove)"},
-        {"passo": "zoom e altopiano", "pezzo": "ricerca", "trade": p2.get("trade"), "ev_atr": p2.get("ev_atr"),
+        {"passo": "altopiano", "pezzo": "ricerca", "trade": p2.get("trade"), "ev_atr": p2.get("ev_atr"),
          "ev_bp": p2.get("ev_bp"), "t": p2.get("t"), "dd_atr": None, "condizione": "qualità 1 e altopiano",
-         "esito": p2.get("esito"),
-         "motivo": p2.get("motivo") or f"{p2.get('prove_zoom')} prove di zoom, {p2.get('prove_altopiano')} di altopiano"},
+         "esito": p2.get("esito"), "motivo": p2.get("motivo") or f"{p2.get('prove_altopiano')} prove di altopiano"},
         {"passo": "selezione", "pezzo": "selezione", "trade": sel.get("trade"), "ev_atr": sel.get("ev_atr"),
          "ev_bp": sel.get("ev_bp"), "t": sel.get("t"), "dd_atr": sel.get("dd_atr"),
          "condizione": "qualità 2 e test individuale", "esito": sel.get("esito"),

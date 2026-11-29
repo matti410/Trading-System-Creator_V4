@@ -9,7 +9,7 @@ Il registro della fabbrica (docs/82 P7 e §6, lavoro L3b).
     leggi_registro(cartella_asset)                      # gli eventi di tutte le macchine
 
 - Una prova è una strategia valutata su un pezzo di dati. La chiave è (id_ricerca, pezzo, id_strategia): la stessa
-  strategia in due giri dello zoom, in una ripresa o sulla stessa ricerca lanciata su due macchine si conta una volta;
+  strategia vista due volte nella stessa teoria, in una ripresa o sulla stessa ricerca lanciata su due macchine si conta una volta;
   due ricerche diverse si sommano (P2). Il conto non decide nulla: si legge, con giudizio.soglia_rumore(k) accanto.
 - Il registro dell'asset ha una riga JSON per evento: un file di annotazioni, solo in aggiunta (10/11, scelta B). Non
   ferma niente: una riga cambiata o tolta si legge com'è, una riga che non è JSON (a metà, rovinata) si salta. Niente

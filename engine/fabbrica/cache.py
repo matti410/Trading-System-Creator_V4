@@ -3,7 +3,7 @@ La cache della fabbrica (docs/82 P-L2, lavoro L2): indicatori, maschere e soglie
 
     cache = Cache(df, limite_mb=500)
     cache.indicatore("rsi", barre=24)
-    cache.soglie_uscita(ore=4, perc_sl=90, perc_tp=None)
+    cache.soglie_uscita(barre=16, perc_sl=90, perc_tp=None)
     comune = MemoriaComune(limite_mb=1500)            # docs/82 §14.7: una cache sola per la lista, col tetto di oggi
     caches = {m: Cache(df_m, 1500, comune) for m, df_m in ...}
 
@@ -12,7 +12,8 @@ nuovo, si ricalcolano. Il risultato non cambia. Gli array restituiti sono in sol
 sporcherebbe tutte le strategie dopo.
 
 La durata di una barra si legge dall'indice del df, quindi qui non c'è nessuna costante da M15. Le ore diventano barre
-arrotondando alla barra più vicina, da M1 a D1: anche la finestra delle soglie (125 ore: 31 barre su H4, 5 su D1).
+arrotondando alla barra più vicina, da M1 a D1. Dal 29/11 (docs/82 §16, D4 = A) la finestra delle soglie adattive delle
+uscite è in barre: 500 su ogni timeframe, come il Lab (prima 125 ore: su M15 le stesse 500 barre).
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ from engine.exit_search_bt import soglie_adattive
 from engine.indicatori import atr_relativo, donchian_massimo, donchian_minimo
 from engine.quarantena import passo_barre
 
-ORE_FINESTRA_SOGLIE = 125      # la finestra di soglie_adattive: le 500 barre su M15
+BARRE_FINESTRA_SOGLIE = 500    # la finestra di soglie_adattive, in barre su ogni timeframe (docs/82 §16, D4 = A)
 LAG_SOGLIE = 1                 # lo stop del motore veloce vale dall'Open della barra d'ingresso: serve lag >= 1
 
 
@@ -167,18 +168,20 @@ class Cache:
         if all(v is not None for v in valori.values()):
             return valori
         self.calcoli += 1
-        s = soglie_adattive(self.df, barre, finestra=self.barre(ORE_FINESTRA_SOGLIE), perc_sl=perc if tipo == "sl" else 0,
+        s = soglie_adattive(self.df, barre, finestra=BARRE_FINESTRA_SOGLIE, perc_sl=perc if tipo == "sl" else 0,
                             perc_tp=perc if tipo == "tp" else 0, lag=lag)
         return {lato: self._metti(chiavi[lato], s[f"{tipo}_{lato}"].to_numpy(dtype=float)) for lato in chiavi}
 
-    def soglie_uscita(self, ore: float, perc_sl, perc_tp, lag: int = LAG_SOGLIE) -> dict:
+    def soglie_uscita(self, barre: int, perc_sl, perc_tp, lag: int = LAG_SOGLIE) -> dict:
         """
-        Le soglie di exit_search_bt.soglie_adattive, finestra di ORE_FINESTRA_SOGLIE ore: un dizionario con sl_long,
-        tp_long, sl_short, tp_short (array, frazioni del prezzo). Stop e target si tengono separati: una combinazione
-        nuova ricalcola solo la parte che manca. Con lag < 1 si ferma.
+        Le soglie di exit_search_bt.soglie_adattive per trade di `barre` barre, finestra di BARRE_FINESTRA_SOGLIE barre:
+        un dizionario con sl_long, tp_long, sl_short, tp_short (array, frazioni del prezzo). Stop e target si tengono
+        separati: una combinazione nuova ricalcola solo la parte che manca. Con lag < 1 si ferma.
         """
         if int(lag) < 1:
             raise ValueError(f"lag={lag}: stop e target valgono dall'Open della barra d'ingresso, serve lag >= 1.")
-        barre = self.barre(ore)
+        if int(barre) != barre or barre < 1:
+            raise ValueError(f"barre={barre}: la durata del trade è un numero intero di barre, almeno 1.")
+        barre = int(barre)
         sl, tp = self._coppia("sl", barre, perc_sl, int(lag)), self._coppia("tp", barre, perc_tp, int(lag))
         return {"sl_long": sl["long"], "tp_long": tp["long"], "sl_short": sl["short"], "tp_short": tp["short"]}

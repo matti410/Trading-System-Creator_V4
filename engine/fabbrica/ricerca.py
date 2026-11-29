@@ -1,9 +1,9 @@
 """
-La ricerca della fabbrica (docs/82 P4, P5, P6, P7, lavori L3b e L4a; C2, docs/82 §11; §13): la rosa dei trigger,
-passo 1 in due turni, zoom, altopiano, selezione, ripresa.
+La ricerca della fabbrica (docs/82 P4, P5, P6, P7, lavori L3b e L4a; C2, docs/82 §11; §13; §16): la rosa dei trigger,
+passo 1 in due turni, altopiano, selezione, ripresa.
 
     esito = lancia(config, cartella_dati)     # salva la config, legge i pezzi, prova, scrive; se interrotta riprende
-    esito.imbuto                              # turno 1 → turno 2 → passo 2 → altopiano → selezione → scelte
+    esito.imbuto                              # turno 1 → turno 2 → altopiano → selezione → scelte
     esito.rosa                                # la rosa dei trigger: una riga per trigger misurato e orizzonte
     esito.sopravvissute                       # una riga per teoria che regge l'altopiano
     esito.selezione.tabella                   # una riga per sopravvissuta sul pezzo di selezione (selezione.py)
@@ -22,40 +22,40 @@ prove della rosa le scrive scrivi_rosa, cioè già la cella 1, una volta sola (l
 entra, prepara si ferma con NessunTrigger, che porta la rosa misurata, e chi la chiama scrive le prove prima di
 fermarsi (scrivi_prove_rosa).
 
-Passo 1 (P4). Sul solo pezzo di ricerca, una teoria alla volta, al massimo `per_teoria_passo_1` prove sui valori larghi:
-griglia completa se i punti ammessi ci stanno, altrimenti il genetico tarato in ampiezza (AMPIEZZA). L'obiettivo è il t
-netto di ogni strategia calcolabile; la condizione di qualità 1 decide solo alla fine (07/11): la teoria è tenuta se
-almeno una strategia passa e vale il t della migliore fra quelle che passano. C2 (docs/82 §11.4): il passo 1 si fa in
-due turni. Turno 1: le teorie T+U e T+F+U (passo_1.jsonl, fase «passo_1»). Turno 2: alle `teorie_turno_2` teorie T+F
-tenute con quel t più alto (i due lati insieme, a parità l'id più piccolo) si aggiunge un secondo filtro, tutti quelli
-compatibili (turno_2.jsonl, fase «passo_1_turno_2»); stesso passo 1. Al passo 2 vanno le `teorie_passo_2` teorie
-tenute dei due turni insieme con quel t più alto (a parità, l'id più piccolo).
+Le uscite sul valore standard (docs/82 §16, parte A, decisioni di Mattia del 29/11). Ogni uscita dura quanto
+l'orizzonte della rosa a cui il trigger della teoria è entrato (se è entrato a più orizzonti, tutti: da 1 a 3 punti
+per teoria, generatore.orizzonti_rosa), stop al 90° percentile delle escursioni di 500 barre, target spento. Lo zoom non
+c'è più: dopo i due turni le teorie migliori vanno direttamente all'altopiano.
 
-Passo 2, lo zoom (P5). `giri_zoom` giri da `prove_per_giro` prove. Ogni giro riparte dalle 5 strategie con il t più
-alto fra tutte quelle calcolabili della teoria provate fin lì, passo 1 compreso (07/11). Per ogni parametro l'intervallo
-va dal minimo al massimo delle 5, allargato del passo del giro prima da ogni lato (al primo giro il buco più largo della
-griglia), dentro lo spazio; il passo nuovo è la metà del buco più largo, poi la media geometrica fra quella e il passo
-fine, poi il passo fine (passi_zoom). Il reticolo parte dal minimo delle 5. Il target è una scelta, non un numero: nel
-giro restano i valori che hanno le 5. Uno spazio che ci sta nel giro si prova tutto; se no, il genetico (PREDEFINITE).
+Passo 1 (P4). Sul solo pezzo di ricerca, una teoria alla volta, al massimo `per_teoria_passo_1` prove: griglia
+completa se i punti ammessi ci stanno (con la config standard sempre: 1–3 punti, 3 prove al massimo), altrimenti il
+genetico tarato in ampiezza (AMPIEZZA, solo per una config scritta a mano con più valori). L'obiettivo è il t netto di
+ogni strategia calcolabile; la condizione di qualità 1 decide solo alla fine (07/11): la teoria è tenuta se almeno una
+strategia passa e vale il t della migliore fra quelle che passano. C2 (docs/82 §11.4): il passo 1 si fa in due turni.
+Turno 1: le teorie T+U e T+F+U (passo_1.jsonl, fase «passo_1»). Turno 2: alle `teorie_turno_2` teorie T+F tenute con
+quel t più alto (i due lati insieme, a parità l'id più piccolo) si aggiunge un secondo filtro, tutti quelli compatibili
+(turno_2.jsonl, fase «passo_1_turno_2»); stesso passo 1. All'altopiano vanno le `teorie_passo_2` teorie tenute dei due
+turni insieme con quel t più alto (a parità, l'id più piccolo).
 
-L'altopiano (P5). Le candidate sono le strategie della teoria che passano la condizione 1, dalla migliore, fino a
-`candidati_max`. Per ognuna si provano i vicini (vicini) e si giudica (giudica_altopiano): la prima che regge è la
-scelta; se nessuna regge, la teoria esce.
+Passo 2, l'altopiano (P5, docs/82 §16.2). Le candidate sono le strategie della teoria che passano la condizione 1, dalla
+migliore, fino a `candidati_max`. Per ognuna si provano i vicini, un numero alla volta (vicini: durata ±15% alla barra
+più vicina, stop 90 → 80 e 95, i quattro blocchi come §12, il target senza vicini) e si giudica (giudica_altopiano): la
+prima che regge è la scelta; se nessuna regge, la teoria esce (passo_2.jsonl).
 
 Le prove (P7). Ogni strategia valutata è una riga nel file delle prove. Una strategia già vista nella stessa teoria
-(stessa impronta, id_strategia) non si rivaluta e non si conta. Una combinazione proposta dallo zoom o dall'altopiano
-passa prima da verifica_degenerazione: se è degenere si scarta, si annota e non conta. Né l'una né l'altra consumano
-una prova del budget, che non si supera mai.
+(stessa impronta, id_strategia) non si rivaluta e non si conta. Una combinazione proposta dall'altopiano passa prima da
+verifica_degenerazione: se è degenere si scarta, si annota e non conta. Né l'una né l'altra consumano una prova del
+budget, che non si supera mai.
 
-La selezione (P6, L4a). Finito il passo 2, le sopravvissute vanno sul pezzo di selezione (selezione.seleziona) e
+La selezione (P6, L4a). Finito l'altopiano, le sopravvissute vanno sul pezzo di selezione (selezione.seleziona) e
 l'esito si scrive in selezione.json; alla ripresa si rilegge. Il conto delle prove dell'asset e la soglia che gli
 corrisponde stanno accanto al test individuale, solo da leggere (P7).
 
-Ripresa e processi. Il seme di una teoria nasce da seme della ricerca + id della teoria (e del giro): il risultato non
-dipende dall'ordine né dal numero di processi. Ogni teoria finita si scrive su disco, nell'ordine delle teorie; alla
-ripresa si saltano quelle già scritte, e il risultato è identico bit per bit. Le teorie del turno 2 nascono solo dai
-risultati del turno 1, che sono su disco: alla ripresa si ricalcolano uguali. Ogni processo imposta da sé il mercato
-crypto (dati.imposta_mercato_crypto). Nessuna lettura o scrittura fuori da dati/fabbrica/<LISTA>_<TIMEFRAME>/.
+Ripresa e processi. Il seme di una teoria nasce da seme della ricerca + id della teoria: il risultato non dipende
+dall'ordine né dal numero di processi. Ogni teoria finita si scrive su disco, nell'ordine delle teorie; alla ripresa si
+saltano quelle già scritte, e il risultato è identico bit per bit. Le teorie del turno 2 nascono solo dai risultati del
+turno 1, che sono su disco: alla ripresa si ricalcolano uguali. Ogni processo imposta da sé il mercato crypto
+(dati.imposta_mercato_crypto). Nessuna lettura o scrittura fuori da dati/fabbrica/<LISTA>_<TIMEFRAME>/.
 
 Più monete (docs/82 §14): ogni processo tiene le monete della lista e una cache sola per la lista (cache.MemoriaComune)
 col tetto di oggi; una strategia è valutata su tutte le monete insieme (valutatore.ValutatoreLista): è una prova sola.
@@ -81,20 +81,19 @@ from engine.stagionalita import barre_settimana
 
 from . import registro
 from . import selezione as sel_mod
-from .blocchi import BARRE_MINIME, CALCOLI_NUOVI, MINUTI_TIMEFRAME, blocchi_da_config
+from .blocchi import BARRE_MINIME, CALCOLI_NUOVI, MINUTI_TIMEFRAME, PERCENTILI_STOP, blocchi_da_config
 from .cache import Cache, MemoriaComune
 from .config import (budget_massimo, cartella_asset, controlla_budget, controlla_config, impronta_config,
                      salva_config)
 from .dati import Confini, carica_pezzi, imposta_mercato_crypto, orologio
 from .generatore import (NOME_LATO, ControlloDegenerazione, ControlloLista, SpazioTeoria, Teoria, filtri_rimasti,
                          lati_config, resoconto_teorie, richieste_degeneri, rosa_dei_trigger, seme_teoria,
-                         segnali_trigger, teorie_turno_1, teorie_turno_2, togli_degeneri)
-from .ottimizzatore import AMPIEZZA, PREDEFINITE, Categoria, Intero, Reale, Spazio, genetico
+                         orizzonti_rosa, segnali_trigger, teorie_turno_1, teorie_turno_2, togli_degeneri)
+from .ottimizzatore import AMPIEZZA, Categoria, Spazio, genetico
 from .rosa_lista import base_moneta
 from .valutatore import Costi, Strategia, ValutatoreLista, id_strategia, obiettivo, qualita_1
 
 LIMITE_CACHE_MB = 1500          # per processo: indicatori, maschere e soglie già calcolati
-MIGLIORI_ZOOM = 5               # le strategie da cui riparte ogni giro (P5)
 PEZZO = "ricerca"
 FILE_PASSO_1, FILE_PASSO_2, FILE_STATO = "passo_1.jsonl", "passo_2.jsonl", "stato.json"
 FILE_TURNO_2 = "turno_2.jsonl"                 # C2: il turno 2 del passo 1, una teoria alla volta come il turno 1
@@ -127,116 +126,7 @@ def _finito(x) -> bool:
     return x is not None and isinstance(x, (int, float)) and math.isfinite(x)
 
 
-# ------------------------------------------------------------------ gli assi dello zoom
-@dataclass(frozen=True)
-class Asse:
-    """
-    Un parametro della teoria per lo zoom. `griglia` sono i valori larghi rimasti dopo i valori degeneri (P3): ne
-    danno minimo e massimo. `fine` è il passo più fine (1, o 0,1 per la soglia di ATR relativo); None = una scelta.
-    Dentro lo zoom un valore è un numero di passi fini dal minimo («unità»): niente errori di arrotondamento.
-    """
-    chiave: str
-    griglia: tuple
-    fine: float | None
-    reale: bool = False
-
-    @property
-    def scelta(self) -> bool:
-        return self.fine is None
-
-    def unita(self, v) -> int:
-        return _arrotonda((float(v) - float(self.griglia[0])) / float(self.fine))
-
-    def valore(self, u: int):
-        if self.reale:
-            return round(float(self.griglia[0]) + int(u) * float(self.fine), 10)
-        return int(self.griglia[0]) + int(u) * int(self.fine)
-
-    @property
-    def massimo(self) -> int:
-        return self.unita(self.griglia[-1])
-
-    @property
-    def buco(self) -> int:
-        """Il buco più largo fra due valori della griglia, in passi fini; 0 se la griglia ha un valore solo."""
-        if self.scelta or len(self.griglia) < 2:
-            return 0
-        u = [self.unita(v) for v in self.griglia]
-        return max(b - a for a, b in zip(u, u[1:]))
-
-
-def assi_teoria(st: SpazioTeoria, blocchi) -> list[Asse]:
-    per_nome = {b.nome: b for b in blocchi}
-    out = []
-    for chiave, griglia in st.griglie.items():
-        nome, par = chiave.split(".", 1)
-        p = next(q for q in per_nome[nome].parametri if q.nome == par)
-        if isinstance(p, Categoria):
-            out.append(Asse(chiave, tuple(griglia), None))
-        elif isinstance(p, Reale):
-            out.append(Asse(chiave, tuple(griglia), float(p.passo), True))
-        else:
-            out.append(Asse(chiave, tuple(griglia), int(p.passo)))
-    return out
-
-
-def passi_zoom(buco: int, giri: int) -> list[int]:
-    """
-    Il passo di ogni giro, in passi fini (P5, 07/11): la metà del buco più largo, poi la media geometrica fra quella e
-    il passo fine, poi il passo fine; con più giri, una scala geometrica dalla metà al passo fine. Arrotondati a metà
-    strada verso l'alto, mai sotto il passo fine. Un buco di 8 dà 4, 2, 1; uno di 96 dà 48, 7, 1.
-    """
-    if giri < 1:
-        raise ValueError("serve almeno un giro di zoom")
-    if buco <= 0 or giri == 1:
-        return [1] * giri
-    meta = max(1, _arrotonda(buco / 2))
-    return [max(1, _arrotonda(meta ** ((giri - g) / (giri - 1)))) for g in range(1, giri + 1)]
-
-
-def spazio_giro(assi, partenza: list[dict], giro: int, giri: int) -> Spazio:
-    """
-    Lo spazio del giro `giro` (da 1): per ogni asse dal minimo al massimo dei valori di `partenza` ({chiave: valore}),
-    allargato del passo del giro prima (al primo giro: il buco più largo), dentro i confini, al passo nuovo, con il
-    reticolo che parte dal minimo. Per una scelta, i valori presenti in `partenza`, nell'ordine della griglia.
-    """
-    if not partenza:
-        raise ValueError("lo zoom riparte da almeno una strategia calcolabile")
-    parametri = []
-    for a in assi:
-        valori = [p[a.chiave] for p in partenza]
-        if a.scelta:
-            parametri.append(Categoria(a.chiave, tuple(v for v in a.griglia if v in valori)))
-            continue
-        passi = passi_zoom(a.buco, giri)
-        passo = passi[giro - 1]
-        largo = a.buco if giro == 1 else passi[giro - 2]
-        u = [a.unita(v) for v in valori]
-        m, mm = min(u), max(u)
-        basso, alto = max(0, m - largo), min(a.massimo, mm + largo)
-        lo = m - ((m - basso) // passo) * passo
-        hi = lo + ((alto - lo) // passo) * passo
-        parametri.append(Intero(a.chiave, lo, hi, passo))
-    return Spazio(parametri)
-
-
-def valori_punto(assi, punto: dict) -> dict:
-    """Da un punto dello spazio del giro (unità, o valori per le scelte) a {chiave: valore}."""
-    return {a.chiave: (punto[a.chiave] if a.scelta else a.valore(punto[a.chiave])) for a in assi}
-
-
-def descrivi_giro(assi, spazio: Spazio) -> list[dict]:
-    """Per il registro: per ogni parametro da, a e passo in valori veri (o i valori di una scelta)."""
-    out = []
-    for a, p in zip(assi, spazio.parametri):
-        if a.scelta:
-            out.append({"parametro": a.chiave, "valori": list(p.valori)})
-        else:
-            out.append({"parametro": a.chiave, "da": a.valore(p.minimo), "a": a.valore(p.massimo),
-                        "passo": round(p.passo * a.fine, 10) if a.reale else int(p.passo * a.fine)})
-    return out
-
-
+# ------------------------------------------------------------------ il genetico con le prove contate
 def cerca(funzione: Callable[[dict], tuple], spazio: Spazio, prove: int, seme: int, opzioni) -> None:
     """
     Il genetico di L1 con `prove` valutazioni CONTATE. `funzione(punto) -> (valore, contata)`: un punto degenere o già
@@ -256,30 +146,6 @@ def cerca(funzione: Callable[[dict], tuple], spazio: Spazio, prove: int, seme: i
         if esito.valutazioni == chiamate or esito.esaurito:
             break
         chiamate, stato = esito.valutazioni, esito.stato
-
-
-def zoom(assi, migliori: Callable[[], list[dict]], funzione: Callable[[dict, int], tuple], giri: int, per_giro: int,
-         semi: list[int]) -> list[dict]:
-    """
-    I giri dello zoom. `migliori()` dà i {chiave: valore} delle strategie da cui ripartire; `funzione(valori, giro)`
-    -> (t, contata). Uno spazio con al massimo `per_giro` punti si prova tutto (forza bruta), se no il genetico.
-    """
-    out = []
-    for g in range(1, giri + 1):
-        spazio = spazio_giro(assi, migliori(), g, giri)
-
-        def f(punto, _g=g):
-            return funzione(valori_punto(assi, punto), _g)
-
-        if spazio.totale <= per_giro:
-            modo = "forza bruta"
-            for indici in itertools.product(*(range(k) for k in spazio.dimensioni)):
-                f(spazio.punto(indici))
-        else:
-            modo = "genetico"
-            cerca(f, spazio, per_giro, semi[g - 1], PREDEFINITE)
-        out.append({"giro": g, "punti": int(spazio.totale), "modo": modo, "spazio": descrivi_giro(assi, spazio)})
-    return out
 
 
 # ------------------------------------------------------------------ l'altopiano
@@ -304,8 +170,8 @@ def vicini(strategia: Strategia, blocchi: dict, variazione_ore: float = 0.15, sp
       barre; sotto il minimo del parametro (1 barra; 5 per periodo di RSI e ADX e ATR lungo) il vicino non c'è.
     - Soglie di RSI_RIENTRO, ADX e ATR_RELATIVO (docs/82 §12, 15/11): ±`variazione_ore` (15%) al passo della soglia,
       a metà lontano dal valore (soglia_vicina). Modifica non additiva: prima erano i valori adiacenti della griglia.
-    - Altri numeri (percentile dello stop): il valore adiacente nella griglia di P-L2, sopra e sotto; fra due valori
-      della griglia, quei due; al bordo uno solo.
+    - Percentile dello stop (docs/82 §16.2, D2 = A): il valore adiacente in blocchi.PERCENTILI_STOP (70, 80, 90, 95),
+      sopra e sotto: 90 → 80 e 95; fra due valori, quei due; al bordo uno solo.
     - Il target è un interruttore: niente vicini.
     """
     out = []
@@ -323,11 +189,12 @@ def vicini(strategia: Strategia, blocchi: dict, variazione_ore: float = 0.15, sp
                 coppia = (giu if giu >= BARRE_MINIME.get(p.nome, 1) else None, su)
             elif nome in CALCOLI_NUOVI:
                 coppia = (soglia_vicina(v, p.passo, variazione_ore, -1), soglia_vicina(v, p.passo, variazione_ore, 1))
-            else:
-                griglia = sorted(b.griglia[p.nome])
-                sotto = [g for g in griglia if g < v]
-                sopra = [g for g in griglia if g > v]
+            elif p.nome == "perc_stop":
+                sotto = [g for g in PERCENTILI_STOP if g < v]
+                sopra = [g for g in PERCENTILI_STOP if g > v]
                 coppia = (sotto[-1] if sotto else None, sopra[0] if sopra else None)
+            else:
+                raise ValueError(f"{nome}.{p.nome}: l'altopiano non sa come muovere questo parametro.")
             for verso, x in zip(("giu", "su"), coppia):
                 if x is None:
                     continue
@@ -361,18 +228,6 @@ def giudica_altopiano(t_centro: float, vicini_t_ev: list[tuple], soglie: dict) -
 
 
 # ------------------------------------------------------------------ il lavoro di un processo
-def _annida(teoria: Teoria, piatti: dict) -> dict:
-    out = {n: {} for n in teoria.blocchi}
-    for chiave, v in piatti.items():
-        nome, par = chiave.split(".", 1)
-        out[nome][par] = v
-    return out
-
-
-def _appiattisci(valori: dict) -> dict:
-    return {f"{n}.{p}": v for n, d in valori.items() for p, v in d.items()}
-
-
 def _in_ordine_di_t(righe, quante: int, solo_passano: bool = False) -> list[dict]:
     """Le righe calcolabili dal t più alto, a parità la più vecchia; con solo_passano, quelle della condizione 1."""
     scelte = [(i, r) for i, r in enumerate(righe) if _finito(r["t"]) and (r["passa"] or not solo_passano)]
@@ -440,11 +295,12 @@ class _Lavoro:
     """
     Quello che serve a un processo per lavorare sulle teorie (docs/82 §14): le monete della lista con una cache sola
     (MemoriaComune, col tetto di oggi), il controllo dei valori degeneri sulla lista, il valutatore della lista.
-    `dfs` e `costi` = {symbol: …}, nell'ordine della lista.
+    `dfs` e `costi` = {symbol: …}, nell'ordine della lista. `orizzonti` (docs/82 §16) = generatore.orizzonti_rosa: le
+    durate delle uscite di ogni trigger.
     """
 
     def __init__(self, config: dict, dfs: dict, costi: dict, rimaste: dict, esiti: dict | None = None,
-                 caches: dict | None = None, controllo: ControlloLista | None = None):
+                 caches: dict | None = None, controllo: ControlloLista | None = None, orizzonti: dict | None = None):
         self.config = config
         self.monete, self.timeframe = list(config["monete"]), config["timeframe"]
         self.due_lati = len(lati_config(config)) > 1
@@ -460,11 +316,12 @@ class _Lavoro:
             self.controllo.aggiorna(esiti)
         self.valutatore = ValutatoreLista(self.blocchi, caches, {m: Costi(caches[m].df, costi[m]) for m in self.monete})
         self.rimaste = rimaste
+        self.orizzonti = orizzonti
 
     # -------------------------------------------------------------- passo 1
     def passo_1(self, teoria: Teoria, fase: str = FASE_TURNO_1) -> dict:
         """Il passo 1 di una teoria; `fase` è quella scritta su ogni prova (C2: «passo_1» o «passo_1_turno_2»)."""
-        st = SpazioTeoria(teoria, self.blocchi, self.rimaste)
+        st = SpazioTeoria(teoria, self.blocchi, self.rimaste, self.orizzonti)
         pt = _ProveTeoria(self, teoria)
         seme = seme_teoria(self.config["seme"], teoria.id)
         budget = self.config["budget"]["per_teoria_passo_1"]
@@ -490,43 +347,11 @@ class _Lavoro:
                 "degeneri_proposti": degeneri[0], "prove": pt.nuove,
                 "migliore": migliore[0]["id"] if migliore else None, "t": migliore[0]["t"] if migliore else None}
 
-    # -------------------------------------------------------------- passo 2: zoom e altopiano
+    # -------------------------------------------------------------- passo 2: l'altopiano (docs/82 §16, senza zoom)
     def passo_2(self, compito: tuple) -> dict:
         teoria, righe_1 = compito
-        cfg_b, alt = self.config["budget"], self.config["altopiano"]
-        st = SpazioTeoria(teoria, self.blocchi, self.rimaste)
-        assi = assi_teoria(st, self.blocchi)
+        alt = self.config["altopiano"]
         pt = _ProveTeoria(self, teoria, righe_1)
-        giri_n = cfg_b["giri_zoom"]
-        semi = [seme_teoria(self.config["seme"], f"{teoria.id}|zoom_{g}") for g in range(1, giri_n + 1)]
-        conti = {g: [0, 0, 0] for g in range(1, giri_n + 1)}     # contate, già viste, degeneri
-
-        def migliori():
-            return [_appiattisci(r["valori"]) for r in _in_ordine_di_t(pt.ordine, MIGLIORI_ZOOM)]
-
-        def funzione(piatti, g):
-            prima = (pt.gia_viste, pt.scartate_degeneri)
-            t, contata = pt.valuta(_annida(teoria, piatti), f"zoom_{g}")
-            conti[g][0] += contata
-            conti[g][1] += pt.gia_viste - prima[0]
-            conti[g][2] += pt.scartate_degeneri - prima[1]
-            return t, contata
-
-        partenze = []
-
-        def migliori_annotati():
-            m = migliori()
-            partenze.append([id_strategia(Strategia.da_teoria(teoria, _annida(teoria, x)), self.monete,
-                                          self.timeframe) for x in m])
-            return m
-
-        giri = zoom(assi, migliori_annotati, funzione, giri_n, cfg_b["prove_per_giro"], semi)
-        for g in giri:
-            n = g["giro"]
-            g.update({"partenza": partenze[n - 1], "prove": conti[n][0], "gia_viste": conti[n][1],
-                      "degeneri": conti[n][2]})
-
-        # l'altopiano
         prove_alt, giudizi, scelta, motivo = 0, [], None, ""
         for c in _in_ordine_di_t(pt.ordine, alt["candidati_max"], solo_passano=True):
             s = Strategia.da_teoria(teoria, c["valori"])
@@ -557,8 +382,7 @@ class _Lavoro:
         if scelta is None and not motivo:
             motivo = (f"nessuna delle {len(giudizi)} candidate regge l'altopiano" if giudizi
                       else "nessuna strategia passa la condizione 1")
-        return {"teoria": teoria.id, "giri": giri, "altopiano": giudizi,
-                "prove_zoom": sum(c[0] for c in conti.values()), "prove_altopiano": prove_alt,
+        return {"teoria": teoria.id, "altopiano": giudizi, "prove_altopiano": prove_alt,
                 "esito": "regge" if scelta is not None else "esce", "motivo": "" if scelta is not None else motivo,
                 "scelta": scelta, "prove": pt.nuove, "degeneri": list(pt.degeneri.values())}
 
@@ -567,10 +391,10 @@ class _Lavoro:
 _LAVORO: _Lavoro | None = None
 
 
-def _inizia(config, dfs, costi, rimaste, esiti) -> None:
+def _inizia(config, dfs, costi, rimaste, esiti, orizzonti) -> None:
     global _LAVORO
     imposta_mercato_crypto()
-    _LAVORO = _Lavoro(config, dfs, costi, rimaste, esiti)
+    _LAVORO = _Lavoro(config, dfs, costi, rimaste, esiti, orizzonti=orizzonti)
 
 
 def _fai_passo_1(teoria):
@@ -607,7 +431,8 @@ class Preparazione:
     trigger nella rosa e i filtri rimasti}; `rosa` = una riga per trigger misurato e orizzonte; `teorie` = quelle del
     turno 1; `turno_2_massimo` = le teorie del turno 2 al massimo; `rosa_letta` = True se rosa e valori degeneri vengono
     dal file salvato dalla cella 1 (S2). `costo_rosa` = {symbol: {"atr", "bp"}}: il costo medio di andata e ritorno di un
-    evento della rosa (§15), vuoto se la rosa è riletta.
+    evento della rosa (§15), vuoto se la rosa è riletta. `orizzonti` (§16) = {(trigger, lato): orizzonti a cui è nella
+    rosa}: le durate delle uscite.
     """
     config: dict
     dfs: dict
@@ -626,9 +451,10 @@ class Preparazione:
     turno_2_massimo: int = 0
     rosa_letta: bool = False
     costo_rosa: dict = field(default_factory=dict)
+    orizzonti: dict = field(default_factory=dict)
 
     def per_processi(self) -> tuple:
-        return (self.config, self.dfs, self.costi, self.rimaste, self.lavoro.controllo.stato())
+        return (self.config, self.dfs, self.costi, self.rimaste, self.lavoro.controllo.stato(), self.orizzonti)
 
 
 def massimo_turno_2(config: dict, teorie_tf: int, filtri_lato_max: int) -> int:
@@ -738,10 +564,11 @@ def prepara(config: dict, pezzi, controlla: bool = True, cartella_ricerca: str |
     teorie_tf = sum(1 for t in teorie if len(t.filtri) == 1)
     filtri_max = max(sum(1 for n in tenuti[lato] if per_nome[n].tipo == "filtro") for lato in lati)
     massimo = (controlla_budget if controlla else budget_massimo)(len(teorie), config, teorie_tf, filtri_max)
-    lavoro = _Lavoro(config, dfs, costi, rimaste, caches=caches, controllo=controllo)
+    orizzonti = orizzonti_rosa(rosa)               # docs/82 §16: le durate delle uscite di ogni trigger
+    lavoro = _Lavoro(config, dfs, costi, rimaste, caches=caches, controllo=controllo, orizzonti=orizzonti)
     return Preparazione(config, dfs, costi, blocchi, lati, rimaste, tolte, teorie, resoconto, massimo, lavoro,
                         time.perf_counter() - t0, tenuti, rosa, massimo_turno_2(config, teorie_tf, filtri_max),
-                        salvata is not None, costo_rosa)
+                        salvata is not None, costo_rosa, orizzonti)
 
 
 # ------------------------------------------------------------------ i file della ricerca
@@ -822,7 +649,7 @@ class EsitoRicerca:
     prove: int                       # le righe di questa ricerca nel file delle prove di questa macchina
     budget_massimo: int
     degeneri_avvio: list
-    degeneri_zoom: list
+    degeneri_altopiano: list
     resoconto: dict
     durata_s: float
     tempi: dict = field(default_factory=dict)
@@ -844,19 +671,19 @@ def _tabelle(ris_1: list[dict], ris_2: list[dict], al_passo_2: list[str], ris_t2
     righe = []
     for r in ris_2:
         s = r["scelta"] or {}
-        righe.append({"teoria": r["teoria"], "prove_zoom": r["prove_zoom"], "prove_altopiano": r["prove_altopiano"],
+        righe.append({"teoria": r["teoria"], "prove_altopiano": r["prove_altopiano"],
                       "esito": r["esito"], "motivo": r["motivo"], "id_strategia": s.get("id"),
                       "t": s.get("t", math.nan), "ev_atr": s.get("ev_atr", math.nan),
                       "ev_bp": s.get("ev_bp", math.nan), "trade": s.get("trade", 0),
                       "valori": json.dumps(s.get("valori"), ensure_ascii=False, sort_keys=True) if s else None})
-    p2 = pd.DataFrame(righe, columns=["teoria", "prove_zoom", "prove_altopiano", "esito", "motivo", "id_strategia", "t",
-                                      "ev_atr", "ev_bp", "trade", "valori"])
+    p2 = pd.DataFrame(righe, columns=["teoria", "prove_altopiano", "esito", "motivo", "id_strategia", "t", "ev_atr",
+                                      "ev_bp", "trade", "valori"])
     vive = p2[p2["esito"] == "regge"].sort_values(["t", "teoria"], ascending=[False, True]).reset_index(drop=True)
     return p1, p2, vive
 
 
-def _degeneri_zoom(ris_2: list[dict], tolte: list[dict]) -> list[dict]:
-    """Le combinazioni nuove trovate degeneri durante zoom e altopiano, una volta ciascuna, con quante teorie."""
+def _degeneri_altopiano(ris_2: list[dict], tolte: list[dict]) -> list[dict]:
+    """Le combinazioni nuove trovate degeneri durante l'altopiano, una volta ciascuna, con quante teorie."""
     gia = {(t["blocco"], t["lato"], json.dumps(t["valori"], sort_keys=True)) for t in tolte}
     out: dict = {}
     for r in ris_2:
@@ -876,10 +703,10 @@ def _degeneri_zoom(ris_2: list[dict], tolte: list[dict]) -> list[dict]:
 def lancia(config: dict, cartella_dati, *, ferma_dopo: int | None = None, verbose: bool = True,
            data: str | None = None, avanzamento: Callable[[dict], None] | None = None) -> EsitoRicerca:
     """
-    La ricerca: turno 1, turno 2, zoom e altopiano, selezione (vedi la testa del file). Se la stessa config è già stata
+    La ricerca: turno 1, turno 2, altopiano, selezione (vedi la testa del file). Se la stessa config è già stata
     lanciata, riprende da dove era. `ferma_dopo` = fermati dopo tante teorie, contate su turni e passo 2 (per i
     collaudi della ripresa). `avanzamento` (L5a, 08/11): chiamata dopo ogni teoria scritta con {fase («turno 1»,
-    «turno 2», «zoom»), numero, totale, prove, prove_ora, secondi, budget_massimo}; prove_ora = le prove di questa
+    «turno 2», «altopiano»), numero, totale, prove, prove_ora, secondi, budget_massimo}; prove_ora = le prove di questa
     chiamata, secondi = da quando è partita. Non cambia nulla della ricerca.
     """
     t_inizio = time.perf_counter()
@@ -959,7 +786,7 @@ def lancia(config: dict, cartella_dati, *, ferma_dopo: int | None = None, verbos
         return _esito(id_ricerca, cartella, False, prep, ris_1, [], [], prove, t_inizio, tempi, ris_t2=ris_t2,
                       n_turno_2=len(teorie_2))
 
-    # ---------------------------------------------------------- passo 2: zoom e altopiano, dalle teorie dei due turni
+    # ---------------------------------------------------------- passo 2: l'altopiano, dalle teorie dei due turni
     tenute = sorted((r for r in ris_1 + ris_t2 if r["migliore"] is not None), key=lambda r: (-r["t"], r["teoria"]))
     al_passo_2 = [r["teoria"] for r in tenute[: config["budget"]["teorie_passo_2"]]]
     stato("passo_2", fatte_turno_1=len(ris_1), fatte_turno_2=len(ris_t2), al_passo_2=len(al_passo_2))
@@ -971,7 +798,7 @@ def lancia(config: dict, cartella_dati, *, ferma_dopo: int | None = None, verbos
     p2 = os.path.join(cartella, FILE_PASSO_2)
     if compiti[len(gia):] and not basta():
         for numero, ris in enumerate(_in_ordine(_fai_passo_2, compiti[len(gia):], prep, processi), start=len(gia) + 1):
-            scrivi(p2, ris, "zoom", numero, len(al_passo_2))
+            scrivi(p2, ris, "altopiano", numero, len(al_passo_2))
             if basta():
                 break
     tempi["passo_2_s"] = time.perf_counter() - t0
@@ -999,7 +826,7 @@ def lancia(config: dict, cartella_dati, *, ferma_dopo: int | None = None, verbos
                and e.get("macchina") == registro.macchina() for e in registro.leggi_registro(base)):
         registro.scrivi_evento(base, {
             "tipo": "fine_ricerca", "id_ricerca": id_ricerca, "impronta_config": impronta_config(config),
-            "imbuto": esito.imbuto, "degeneri_zoom": esito.degeneri_zoom, "prove": conto,
+            "imbuto": esito.imbuto, "degeneri_altopiano": esito.degeneri_altopiano, "prove": conto,
             "sopravvissute": esito.sopravvissute[["teoria", "id_strategia", "t"]].to_dict("records"),
             "selezione": selezione.tabella[["teoria", "id_strategia", "t", "esito", "motivo"]].to_dict("records")})
     stato("finita", fatte_turno_1=len(ris_1), fatte_turno_2=len(ris_t2), al_passo_2=len(al_passo_2),
@@ -1029,8 +856,8 @@ def _selezione(cartella, vive, pezzi, config, id_ricerca, prove) -> "sel_mod.Sel
 def _esito(id_ricerca, cartella, finita, prep, ris_1, ris_2, al_passo_2, prove, t_inizio, tempi, selezione=None,
            conto=None, ris_t2=(), n_turno_2: int | None = None) -> EsitoRicerca:
     """L'esito, anche a metà. imbuto (C2, §13): rosa_misurati e rosa_entrano (trigger), turno_1 (teorie),
-    turno_1_tenute, turno_2 (teorie; 0 finché il turno 1 non è finito), turno_2_tenute, passo_2 (teorie fatte allo
-    zoom), altopiano, e a ricerca finita selezione e scelte."""
+    turno_1_tenute, turno_2 (teorie; 0 finché il turno 1 non è finito), turno_2_tenute, passo_2 (teorie fatte
+    all'altopiano, docs/82 §16), altopiano (quelle che reggono), e a ricerca finita selezione e scelte."""
     p1, p2, vive = _tabelle(ris_1, ris_2, al_passo_2, ris_t2)
     tenute = p1.groupby("turno")["tenuta"].sum() if len(p1) else {}
     imbuto = {"rosa_misurati": len({(r["lato"], r["blocco"]) for r in prep.rosa}),
@@ -1044,5 +871,5 @@ def _esito(id_ricerca, cartella, finita, prep, ris_1, ris_2, al_passo_2, prove, 
         imbuto["scelte"] = int((t["esito"] == "scelta").sum())
     return EsitoRicerca(id_ricerca, cartella, finita, imbuto, p1, p2, vive,
                         sum(1 for k in prove.chiavi if k[0] == id_ricerca), prep.budget_massimo, prep.tolte,
-                        _degeneri_zoom(ris_2, prep.tolte), prep.resoconto, time.perf_counter() - t_inizio, tempi,
+                        _degeneri_altopiano(ris_2, prep.tolte), prep.resoconto, time.perf_counter() - t_inizio, tempi,
                         selezione, dict(conto or {}), list(prep.rosa))

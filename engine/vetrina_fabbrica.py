@@ -43,6 +43,9 @@ sessione_da_strategia (docs/82 §2 e P9); le altre in L5a (08/11), una per cella
   individuale (t netto >= 1,96). La cella 1 dice il costo di ogni moneta e scrive già lei le prove della rosa nel conto
   (S4); se nessun trigger entra, prima di fermarsi dice perché in una riga (S3): misurati, costi, il t netto più alto.
   Le celle 4–7 su una ricerca della versione 5 si fermano con «ricerca non trovata».
+- Dal 29/11 (docs/82 §16, parte A) la config è la versione 7: le uscite sul valore standard (durata = l'orizzonte della
+  rosa del trigger, stop 90, target spento), niente zoom: la 2 dice turno 1, turno 2, altopiano; nella 3 la riga «zoom:
+  teorie» diventa «altopiano: teorie». Le celle 4–7 su una ricerca della versione 6 si fermano con «ricerca non trovata».
 """
 from __future__ import annotations
 
@@ -543,7 +546,7 @@ def _stampa_avanzamento():
 
 def ricerca(conf: Configurazione, data: str | None = None):
     """
-    Cella 2. Lancia la ricerca (turno 1, turno 2, zoom, altopiano, selezione) o la riprende da dove era. Alla fine il
+    Cella 2. Lancia la ricerca (turno 1, turno 2, altopiano, selezione) o la riprende da dove era. Alla fine il
     riepilogo, che si scrive anche in <ricerca>/riepilogo.json con i blocchi tolti sul timeframe. Interrotta (■),
     dice di rilanciare la cella e ritorna None.
     """
@@ -560,14 +563,15 @@ def ricerca(conf: Configurazione, data: str | None = None):
                  "finita": r.finita, "durata_s": r.durata_s, "prove": r.prove, "budget_massimo": r.budget_massimo,
                  "imbuto": r.imbuto, "conto": r.conto, "blocchi_esclusi": conf.esclusi,
                  "rosa_entrano": [x for x in r.rosa if x["nella_rosa"]], "rosa_prove": len(r.rosa),
-                 "valori_degeneri_avvio": len(r.degeneri_avvio), "valori_degeneri_zoom": len(r.degeneri_zoom)}
+                 "valori_degeneri_avvio": len(r.degeneri_avvio),
+                 "valori_degeneri_altopiano": len(r.degeneri_altopiano)}
     with open(os.path.join(r.cartella, FILE_RIEPILOGO + ".tmp"), "w", encoding="utf-8") as f:
         f.write(registro.json_riga(riepilogo) + "\n")
     os.replace(os.path.join(r.cartella, FILE_RIEPILOGO + ".tmp"), os.path.join(r.cartella, FILE_RIEPILOGO))
     _titolo(f"Ricerca {r.id_ricerca}: {'finita' if r.finita else 'non finita'}")
     _nota(f"{_f(r.prove)} prove in questa ricerca (massimo {_f(r.budget_massimo)}), {_f(r.durata_s / 60, 1)} minuti "
           f"in questa chiamata. Valori degeneri tolti all'avvio: {_f(len(r.degeneri_avvio))}; combinazioni degeneri "
-          f"scartate da zoom e altopiano: {_f(len(r.degeneri_zoom))}.")
+          f"scartate dall'altopiano: {_f(len(r.degeneri_altopiano))}.")
     if r.degeneri_avvio:
         _dettaglio("Valori degeneri tolti all'avvio", ("", pd.DataFrame(r.degeneri_avvio).astype(str)))
     _blocchi_esclusi(conf.esclusi, conf.config["timeframe"])
@@ -597,7 +601,7 @@ def imbuto(r) -> pd.DataFrame:
     passi = [("rosa: trigger misurati", i["rosa_misurati"]), ("rosa: trigger nella ricerca", i["rosa_entrano"]),
              ("turno 1: teorie", i["turno_1"]), ("turno 1: tenute", i["turno_1_tenute"]),
              ("turno 2: teorie", i["turno_2"]), ("turno 2: tenute", i["turno_2_tenute"]),
-             ("zoom: teorie", i["passo_2"]), ("altopiano: reggono", i["altopiano"]),
+             ("altopiano: teorie", i["passo_2"]), ("altopiano: reggono", i["altopiano"]),
              ("selezione: passano", i.get("selezione", 0)), ("scelte (una per famiglia)", i.get("scelte", 0)),
              ("cassaforte: entrate", len(c["entrate"])), ("cassaforte: passano", len(c["passano"]))]
     tab = pd.DataFrame(passi, columns=["passo", "quante"])

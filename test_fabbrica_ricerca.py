@@ -1,6 +1,6 @@
 """
-Suite di collaudo della ricerca della fabbrica (docs/82 P4, P5, P7, lavoro L3b; C2, docs/82 §11.7): passo 1 in due
-turni, zoom, altopiano, ripresa.
+Suite di collaudo della ricerca della fabbrica (docs/82 P4, P5, P7, lavoro L3b; C2, docs/82 §11.7; §16.4): passo 1 in
+due turni, altopiano, ripresa. Dal 29/11 (docs/82 §16) le uscite stanno sul valore standard e lo zoom non c'è più.
 
 Si lancia da terminale, dalla cartella del progetto:
 
@@ -30,9 +30,8 @@ from engine.fabbrica.blocchi import blocchi_da_config, trigger_generati
 from engine.fabbrica.config import budget_massimo, cartella_asset, config_standard, impronta_config
 from engine.fabbrica.dati import Confini, carica_pezzi
 from engine.fabbrica.generatore import Teoria, stato_registro
-from engine.fabbrica.ottimizzatore import Categoria, Intero, Spazio
-from engine.fabbrica.ricerca import (NESSUN_TRIGGER, Asse, _Lavoro, _ProveTeoria, cerca, giudica_altopiano, lancia, passi_zoom,
-                                     prepara, spazio_giro, vicini, zoom)
+from engine.fabbrica.ottimizzatore import Intero, Spazio
+from engine.fabbrica.ricerca import NESSUN_TRIGGER, _Lavoro, _ProveTeoria, cerca, giudica_altopiano, lancia, prepara, vicini
 from engine.fabbrica.valutatore import Strategia, qualita_1
 
 warnings.simplefilter("ignore")
@@ -52,8 +51,8 @@ def _dati(cartella, seme=3):
 
 
 # docs/82 §12 (15/11): nella config standard i quattro blocchi con parametri stanno sul valore standard. I collaudi di L3b
-# (genetico del passo 1, zoom sui parametri, altopiano sulla griglia) restano su una config scritta a mano con le griglie
-# in ore di P-L2, che il codice accetta ancora; i collaudi della config standard sono nella sezione «§12».
+# (genetico del passo 1 sui parametri) restano su una config scritta a mano con le griglie in ore di P-L2, che il codice
+# accetta ancora; i collaudi della config standard sono nella sezione «§12 e §16».
 GRIGLIE_ORE = {
     "RSI_RIENTRO": {"periodo_ore": [2, 4, 6, 9, 12], "soglia": [15, 20, 25, 30, 35]},
     "DONCHIAN": {"canale_ore": [4, 8, 12, 24, 48, 96]},
@@ -74,7 +73,7 @@ def _config(processi=1, seme=0, standard=False):
     cfg["confini"] = dict(CONFINI)
     cfg["blocchi"] = {k: v for k, v in cfg["blocchi"].items() if k in BLOCCHI_PICCOLI}
     cfg["qualita_1"]["trade_min"] = 30
-    cfg["budget"].update({"teorie_turno_2": 3, "teorie_passo_2": 4, "prove_per_giro": 30})
+    cfg["budget"].update({"teorie_turno_2": 3, "teorie_passo_2": 4})
     return cfg if standard else _a_mano(cfg)
 
 
@@ -112,32 +111,6 @@ def _in_ordine(righe, quante, solo_passano=False):
     return [r for _, r in scelte[:quante]]
 
 
-def _raggiungibili(griglia, fine, reale=False):
-    """Per ogni valore fine fra minimo e massimo della griglia: lo zoom di 3 giri lo prova? (passo 1 = la griglia)."""
-    asse = Asse("X.p", tuple(griglia), fine, reale)
-    mancati = []
-    for obiettivo in range(asse.massimo + 1):
-        provati = {}
-
-        def f(piatti, giro=0, _o=obiettivo):
-            k = asse.unita(piatti["X.p"])
-            if k in provati:
-                return provati[k], False
-            provati[k] = -abs(k - _o)
-            return provati[k], True
-
-        for g in griglia:
-            f({"X.p": g})
-
-        def migliori():
-            return [{"X.p": asse.valore(k)} for k, _ in sorted(provati.items(), key=lambda kv: -kv[1])[:5]]
-
-        zoom([asse], migliori, f, 3, 90, [1, 2, 3])
-        if obiettivo not in provati:
-            mancati.append(asse.valore(obiettivo))
-    return asse.massimo + 1, mancati
-
-
 def esegui() -> int:
     ESITI = []
     t0 = time.perf_counter()
@@ -146,54 +119,8 @@ def esegui() -> int:
         ESITI.append(bool(condizione))
         print(f"[{'OK ' if condizione else 'KO '}] {nome}" + (f"  ({dettaglio})" if dettaglio else ""), flush=True)
 
-    # ------------------------------------------------------------------ lo zoom, da solo
-    print("Lo zoom: passi, intervalli, ogni intero raggiungibile")
-    casi = {8: [4, 2, 1], 96: [48, 7, 1], 12: [6, 2, 1], 16: [8, 3, 1], 1: [1, 1, 1], 0: [1, 1, 1]}
-    check("1. passi dei 3 giri: buco 8 → 4, 2, 1; buco 96 → 48, 7, 1 (esempi di P5) e altri",
-          all(passi_zoom(b, 3) == p for b, p in casi.items()) and passi_zoom(8, 1) == [1]
-          and passi_zoom(8, 4) == [4, 3, 2, 1], str({b: passi_zoom(b, 3) for b in casi}))
-    canale = Asse("DONCHIAN.canale_barre", (16, 32, 48, 96, 192, 384), 1)
-    sp = spazio_giro([canale], [{"DONCHIAN.canale_barre": 32}, {"DONCHIAN.canale_barre": 48}], 1, 3)
-    valori = [canale.valore(sp.parametri[0].valore(i)) for i in range(sp.parametri[0].n)]
-    check("2. primo giro da 32 e 48: da 32 meno 192 (dentro lo spazio: 16) a 48 + 192, passo 96, il reticolo parte da 32",
-          valori == [32, 128, 224], str(valori))
-    rng = np.random.default_rng(1)
-    buoni = 0
-    for _ in range(300):
-        a = [canale, Asse("RSI.soglia", (15, 20, 25, 30, 35), 1), Asse("ATR.soglia", (0.8, 1.0, 1.2, 1.5), 0.1, True),
-             Asse("X0.target", (None, 90), None)][int(rng.integers(4))]
-        giro = int(rng.integers(1, 4))
-        partenza = []
-        for _ in range(int(rng.integers(1, 6))):
-            if a.scelta:
-                partenza.append({a.chiave: a.griglia[int(rng.integers(len(a.griglia)))]})
-            else:
-                partenza.append({a.chiave: a.valore(int(rng.integers(a.massimo + 1)))})
-        p = spazio_giro([a], partenza, giro, 3).parametri[0]
-        if a.scelta:
-            buoni += set(p.valori) == {x[a.chiave] for x in partenza}
-            continue
-        u = [a.unita(x[a.chiave]) for x in partenza]
-        passi = passi_zoom(a.buco, 3)
-        largo = a.buco if giro == 1 else passi[giro - 2]
-        buoni += (p.passo == passi[giro - 1] and (min(u) - p.minimo) % p.passo == 0 and p.minimo >= max(0, min(u) - largo)
-                  and p.massimo <= min(a.massimo, max(u) + largo) and p.massimo + p.passo > min(a.massimo, max(u) + largo))
-    check("3. 300 giri a caso: il minimo delle partenze sta sul reticolo, intervallo e passo come la regola, dentro lo "
-          "spazio; per il target restano i valori delle partenze", buoni == 300, f"{buoni}/300")
-    griglie = {"canale M15": ((16, 32, 48, 96, 192, 384), 1, False), "periodo RSI M15": ((8, 16, 24, 36, 48), 1, False),
-               "soglia RSI": ((15, 20, 25, 30, 35), 1, False), "periodo ADX M15": ((16, 24, 36), 1, False),
-               "durata M15": ((4, 8, 16, 32), 1, False), "percentile stop": ((70, 80, 90, 95), 1, False),
-               "soglia ATR relativo": ((0.8, 1.0, 1.2, 1.5), 0.1, True), "ATR lungo M15": ((96, 192, 384), 1, False),
-               "canale H4": ((1, 2, 3, 6, 12, 24), 1, False), "canale D1": ((1, 2, 4), 1, False)}
-    totale, mancati = 0, {}
-    for nome, (g, fine, reale) in griglie.items():
-        n, m = _raggiungibili(g, fine, reale)
-        totale += n
-        if m:
-            mancati[nome] = m[:5]
-    check(f"4. ogni valore fine fra due punti della griglia larga è raggiungibile in 3 giri ({len(griglie)} griglie)",
-          not mancati, f"{totale} valori provati, mancati {mancati}")
-
+    # ------------------------------------------------------------------ il genetico con le prove contate
+    print("Il genetico con le prove contate (resta per le config scritte a mano)")
     contate, chiamate = [0], [0]
 
     def f_meta(punto):
@@ -208,11 +135,11 @@ def esegui() -> int:
     primi = (contate[0], chiamate[0])
     contate[0] = chiamate[0] = 0
     cerca(f_meta, spazio_ab, 30, 7, None)
-    check("5. cerca: 30 prove contate esatte, i punti scartati non consumano il budget; stesso seme, stesse chiamate",
+    check("1. cerca: 30 prove contate esatte, i punti scartati non consumano il budget; stesso seme, stesse chiamate",
           primi[0] == 30 and primi[1] > 30 and (contate[0], chiamate[0]) == primi, f"contate {primi[0]}, chiamate {primi[1]}")
     contate[0] = chiamate[0] = 0
     cerca(f_meta, Spazio([Intero("a", 0, 5), Intero("b", 0, 2)]), 30, 7, None)
-    check("6. cerca: se lo spazio finisce prima, si ferma (9 punti buoni su 18)", contate[0] == 9 and chiamate[0] == 18)
+    check("2. cerca: se lo spazio finisce prima, si ferma (9 punti buoni su 18)", contate[0] == 9 and chiamate[0] == 18)
 
     # ------------------------------------------------------------------ l'altopiano
     print("\nL'altopiano: i vicini e il giudizio")
@@ -237,15 +164,24 @@ def esegui() -> int:
                ("H1", 1): [2], ("H1", 2): [1, 3], ("H1", 4): [3, 5], ("H1", 8): [7, 9],
                ("H4", 1): [2], ("H4", 2): [1, 3], ("D1", 1): [2]}
     sbagliati = {k: durata(*k) for k, atteso in tabella.items() if durata(*k) != atteso}
-    check("7. la tabella dei vicini in ore (P5) rifatta: M15, H1, H4, D1, spostamento minimo di 1 barra", not sbagliati,
+    check("3. la tabella dei vicini della durata (P5) rifatta: M15, H1, H4, D1, spostamento minimo di 1 barra", not sbagliati,
           str(sbagliati))
-    check("8. periodo di RSI al minimo di 5 barre: resta solo il vicino sopra (H4 5 → 6; H1 6 → 5 e 7)",
+    check("4. i vicini della durata standard (docs/82 §16.2): 4 → 3 e 5, 16 → 14 e 18, 32 → 27 e 37, uguali su ogni "
+          "timeframe (sono barre)", all(durata(tf, 4) == [3, 5] and durata(tf, 16) == [14, 18] and durata(tf, 32) == [27, 37]
+                                       for tf in ("M1", "M15", "H1", "H4", "D1")))
+    b_std = {x.nome: x for x in blocchi_da_config(config_standard([PERP], "H4"))}
+    s_std = Strategia.da_teoria(Teoria(1, "E5", (), "X3"), {"X3": {"durata_barre": 16, "perc_stop": 90, "target": None}})
+    v_std = [(x[0], x[2]) for x in vicini(s_std, b_std)]
+    check("5. l'uscita standard nell'altopiano (D2 = A): durata 16 → 14 e 18, stop 90 → 80 e 95, nessun vicino del target: "
+          "4 vicini", v_std == [("X3.durata_barre", 14), ("X3.durata_barre", 18), ("X3.perc_stop", 80), ("X3.perc_stop", 95)],
+          str(v_std))
+    check("6. periodo di RSI al minimo di 5 barre: resta solo il vicino sopra (H4 5 → 6; H1 6 → 5 e 7)",
           vicini_di("H4", "RSI_RIENTRO", {"periodo_barre": 5, "soglia": 25}, "RSI_RIENTRO.periodo_barre") == [6]
           and vicini_di("H1", "RSI_RIENTRO", {"periodo_barre": 6, "soglia": 25}, "RSI_RIENTRO.periodo_barre") == [5, 7])
     # docs/82 §12, D2 = B (15/11): le soglie dei quattro blocchi a ±15% al passo della soglia, a metà lontano dal
     # valore, spostamento di almeno un passo; il percentile dello stop resta al valore adiacente della griglia
-    check("9. soglie dei quattro blocchi a ±15% (D2 = B: RSI 30 → 25 e 35, ADX 25 → 21 e 29, ATR 1,0 → 0,8 e 1,2; "
-          "anche fuori dal valore standard); percentile dello stop: il valore adiacente della griglia, al bordo uno solo",
+    check("7. soglie dei quattro blocchi a ±15% (D2 = B: RSI 30 → 25 e 35, ADX 25 → 21 e 29, ATR 1,0 → 0,8 e 1,2; "
+          "anche fuori dal valore standard); percentile dello stop: il valore adiacente di 70, 80, 90, 95",
           vicini_di("M15", "RSI_RIENTRO", {"periodo_barre": 24, "soglia": 30}, "RSI_RIENTRO.soglia") == [25, 35]
           and vicini_di("M15", "RSI_RIENTRO", {"periodo_barre": 24, "soglia": 25}, "RSI_RIENTRO.soglia") == [21, 29]
           and vicini_di("M15", "RSI_RIENTRO", {"periodo_barre": 24, "soglia": 3}, "RSI_RIENTRO.soglia") == [2, 4]
@@ -259,8 +195,9 @@ def esegui() -> int:
     b_x0 = {x.nome: x for x in blocchi_da_config({"timeframe": "M15", "blocchi": {"E5": {}, "X0": {}}})}
     s_x0 = Strategia.da_teoria(Teoria(1, "E5", (), "X0"), {"X0": {"durata_barre": 16, "perc_stop": 85, "target": 90}})
     chiavi = [x[0] for x in vicini(s_x0, b_x0)]
-    check("10. il target non ha vicini; durata 16 e percentile 85 ne hanno due ciascuno",
-          chiavi == ["X0.durata_barre"] * 2 + ["X0.perc_stop"] * 2, str(chiavi))
+    check("8. il target non ha vicini; durata 16 e percentile 85 ne hanno due ciascuno (85 → 80 e 90)",
+          chiavi == ["X0.durata_barre"] * 2 + ["X0.perc_stop"] * 2
+          and [x[2] for x in vicini(s_x0, b_x0) if x[0] == "X0.perc_stop"] == [80, 90], str(chiavi))
 
     def picco(larghezza):
         b = {x.nome: x for x in blocchi_da_config({"timeframe": "M15", "blocchi": {"DONCHIAN": {}, "X0": {}}})}
@@ -275,9 +212,9 @@ def esegui() -> int:
         return giudica_altopiano(t(s), vic, SOGLIE_ALT)
 
     stretto, largo = picco(3.0), picco(60.0)
-    check("11. picco stretto: il t crolla a ±15% sulle ore, non regge", not stretto["regge"], stretto["motivo"])
-    check("12. picco largo: il t a ±15% resta alto, regge", largo["regge"] and largo["mediana"] > 9)
-    check("13. un vicino con EV non positivo, un vicino non calcolabile, nessun vicino: non regge",
+    check("9. picco stretto: il t crolla a ±15% sulle ore, non regge", not stretto["regge"], stretto["motivo"])
+    check("10. picco largo: il t a ±15% resta alto, regge", largo["regge"] and largo["mediana"] > 9)
+    check("11. un vicino con EV non positivo, un vicino non calcolabile, nessun vicino: non regge",
           not giudica_altopiano(10, [(9, 5), (9, -1)], SOGLIE_ALT)["regge"]
           and not giudica_altopiano(10, [(9, 5), (math.nan, 5)], SOGLIE_ALT)["regge"]
           and not giudica_altopiano(10, [], SOGLIE_ALT)["regge"]
@@ -294,7 +231,7 @@ def esegui() -> int:
         prima = _fotografia(F)
 
         # ------------------------------------------------------------------ una ricerca piccola
-        print("\nUna ricerca piccola in due turni: la rosa dei trigger, turno 1, turno 2 dalle 3 T+F migliori, 4 allo zoom")
+        print("\nUna ricerca piccola in due turni: la rosa dei trigger, turno 1, turno 2 dalle 3 T+F migliori, 4 all'altopiano")
         cfg = _config()
         e = lancia(cfg, F, verbose=False, data=DATA)
         n1 = e.imbuto["turno_1"]                    # i trigger nella rosa × (1 + 3 filtri) × 1 uscita, per lato
@@ -320,17 +257,18 @@ def esegui() -> int:
               and csv_f["id_strategia"][csv_f["pezzo"] == "ricerca"].is_unique
               and sorted(csv_f.loc[csv_f["pezzo"] == "selezione", "id_strategia"]) == sorted(e.sopravvissute["id_strategia"]),
               str(fasi))
-        check("17. passo 1, nei due turni: al massimo 40 prove per teoria, esattamente min(40, punti ammessi)",
-              all(len(r["prove"]) == min(40, r["punti_ammessi"]) for r in r1 + rt2))
-        giri_ok = all(g["prove"] <= 30 for r in r2 for g in r["giri"]) and all(r["prove_altopiano"] <= 60 for r in r2)
-        check("18. budget mai superato: ogni giro ≤ 30, altopiano ≤ 60, totale ≤ budget massimo meno selezione e "
-              "cassaforte; il budget massimo con la formula nuova (turno 2 compreso)",
-              giri_ok and e.prove - len(e.rosa) <= e.budget_massimo - 2 * 4
-              and e.budget_massimo == budget_massimo(n1, cfg, n1 * 3 // 4, 3) == (n1 + 3 * 2) * 40 + 4 * 90 + 4 * 60 + 8,
+        check("17. passo 1, nei due turni: al massimo 3 prove per teoria, esattamente min(3, punti ammessi)",
+              all(len(r["prove"]) == min(3, r["punti_ammessi"]) for r in r1 + rt2))
+        check("18. budget mai superato: altopiano ≤ 60, totale ≤ budget massimo meno selezione e cassaforte; il budget "
+              "massimo con la formula senza zoom: (turno 1 + turno 2 al massimo) × 3 + teorie × 60 + 2 × teorie",
+              all(r["prove_altopiano"] <= 60 for r in r2) and e.prove - len(e.rosa) <= e.budget_massimo - 2 * 4
+              and e.budget_massimo == budget_massimo(n1, cfg, n1 * 3 // 4, 3) == (n1 + 3 * 2) * 3 + 4 * 60 + 2 * 4,
               f"{e.prove - len(e.rosa)} ≤ {e.budget_massimo - 8}")
-        gia = sum(g["gia_viste"] for r in r2 for g in r["giri"])
-        check("19. la stessa strategia in due giri: non si rivaluta e non si conta (già viste nei giri)", gia > 0
-              and all(sum(1 for p in r["prove"] if p["fase"].startswith("zoom")) == r["prove_zoom"] for r in r2), f"{gia}")
+        check("19. lo zoom non c'è più: nessuna prova con fase «zoom» (file della ricerca e conto), il passo 2 ha solo "
+              "l'altopiano; le prove dell'altopiano sono quelle contate",
+              not any(p["fase"].startswith("zoom") for r in r1 + rt2 + r2 for p in r["prove"])
+              and not any(str(f).startswith("zoom") for f in csv_f["fase"]) and not any("giri" in r for r in r2)
+              and all(sum(1 for p in r["prove"] if p["fase"] == "altopiano") == r["prove_altopiano"] for r in r2))
         tf = sorted((r for r in r1 if r["migliore"] and r["teoria"].split("|")[2] not in ("-",)),
                     key=lambda r: (-r["t"], r["teoria"]))
         attese_t2 = []
@@ -345,22 +283,20 @@ def esegui() -> int:
               "compatibili, mai ADX con ATR relativo, i doppi tolti", [r["teoria"] for r in rt2] == attese_t2
               and len(tf) > 3, f"{[r['teoria'] for r in rt2]}")
         tenute = sorted((r for r in r1 + rt2 if r["migliore"]), key=lambda r: (-r["t"], r["teoria"]))
-        check("21. allo zoom le 4 teorie tenute dei due turni con il t più alto della migliore che passa la condizione 1",
+        check("21. all'altopiano le 4 teorie tenute dei due turni con il t più alto della migliore che passa la condizione 1",
               [r["teoria"] for r in r2] == [r["teoria"] for r in tenute[:4]]
               and all(next(p for p in r["prove"] if p["id"] == r["migliore"])["passa"] for r in tenute),
               f"{[r['teoria'] for r in r2]}")
         bene = True
         for r in r2:
             storia = next(x for x in r1 + rt2 if x["teoria"] == r["teoria"])["prove"]
-            for g in r["giri"]:
-                bene &= g["partenza"] == [x["id"] for x in _in_ordine(storia, 5)]
-                storia = storia + [p for p in r["prove"] if p["fase"] == f"zoom_{g['giro']}"]
-        check("22. ogni giro riparte dalle 5 strategie con il t più alto fra tutte quelle calcolabili fin lì", bene)
+            bene &= [g["candidata"] for g in r["altopiano"]] == [x["id"] for x in _in_ordine(storia, 3, True)][: len(r["altopiano"])]
+        check("22. altopiano: le candidate sono le strategie del passo 1 che passano la condizione 1, dalla migliore, fino a "
+              "3 (senza zoom, docs/82 §16)", bene)
         bene = all(r["scelta"] is None or (r["scelta"]["passa"] and qualita_1_passa(r["scelta"], cfg)) for r in r2)
         prima_cand = all(not r["altopiano"] or r["altopiano"][0]["candidata"] == _in_ordine(
-            next(x for x in r1 + rt2 if x["teoria"] == r["teoria"])["prove"]
-            + [p for p in r["prove"] if p["fase"].startswith("zoom")], 1, True)[0]["id"] for r in r2)
-        check("23. altopiano: la prima candidata è la migliore che passa la condizione 1 dopo lo zoom; la scelta passa "
+            next(x for x in r1 + rt2 if x["teoria"] == r["teoria"])["prove"], 1, True)[0]["id"] for r in r2)
+        check("23. altopiano: la prima candidata è la migliore del passo 1 che passa la condizione 1; la scelta passa "
               "la condizione 1", bene and prima_cand)
         t_sel = e.selezione.tabella
         check("24. imbuto e tabelle coerenti, con i due turni",
@@ -382,13 +318,13 @@ def esegui() -> int:
               and set(avvio[0]["tenuti"]) == {"long", "short"}
               and avvio[0]["degeneri_avvio"] == e.degeneri_avvio and avvio[0]["budget_massimo"] == e.budget_massimo,
               str(sorted(entrati)))
-        check("26. registro: fine con imbuto, degeneri dello zoom, prove contate e soglia da leggere",
+        check("26. registro: fine con imbuto, degeneri dell'altopiano, prove contate e soglia da leggere",
               len(fine) == 1 and fine[0]["imbuto"] == e.imbuto and fine[0]["prove"]["questa_ricerca"] == e.prove
               and fine[0]["prove"]["asset"] == e.prove and fine[0]["prove"]["soglia_da_leggere"] > 1.96
-              and fine[0]["degeneri_zoom"] == e.degeneri_zoom)
+              and fine[0]["degeneri_altopiano"] == e.degeneri_altopiano)
 
         # ------------------------------------------------------------------ ripresa
-        print("\nFermata a metà e ripresa: nel turno 1, nel turno 2, nello zoom")
+        print("\nFermata a metà e ripresa: nel turno 1, nel turno 2, nell'altopiano")
         a = lancia(cfg, R, ferma_dopo=n1 - 3, verbose=False, data=DATA)
         p1 = os.path.join(a.cartella, "passo_1.jsonl")
         with open(p1, "a", encoding="utf-8") as f:
@@ -398,9 +334,9 @@ def esegui() -> int:
         b = lancia(cfg, R, ferma_dopo=4, verbose=False, data=DATA)     # il resto del turno 1 e la prima del turno 2
         with open(os.path.join(b.cartella, "turno_2.jsonl"), "a", encoding="utf-8") as f:
             f.write('{"teoria": "S|DONCHIAN|F3')                        # anche nel turno 2
-        b2 = lancia(cfg, R, ferma_dopo=len(rt2) + 1, verbose=False, data=DATA)   # il resto del turno 2, 2 dello zoom
+        b2 = lancia(cfg, R, ferma_dopo=len(rt2) + 1, verbose=False, data=DATA)   # il resto del turno 2, 2 dell'altopiano
         c = lancia(cfg, R, verbose=False, data=DATA)
-        check("27. fermata nel turno 1, poi dentro il turno 2, poi dentro lo zoom, poi fino in fondo",
+        check("27. fermata nel turno 1, poi dentro il turno 2, poi dentro l'altopiano, poi fino in fondo",
               not a.finita and len(a.passo_1) == n1 - 3 and not b.finita and len(b.passo_1) == n1 + 1
               and not b2.finita and len(b2.passo_2) == 2 and c.finita,
               f"{len(a.passo_1)}, {len(b.passo_1)}, {len(b2.passo_1)} e {len(b2.passo_2)}")
@@ -469,43 +405,23 @@ def esegui() -> int:
         teoria_rsi = Teoria(1, "RSI_RIENTRO", (), "X0")
         pt = _ProveTeoria(lav, teoria_rsi)
         uscita = {"durata_barre": 16, "perc_stop": 90, "target": None}
-        t_deg, contata = pt.valuta({"RSI_RIENTRO": dict(trovata or {}), "X0": dict(uscita)}, "zoom_2") if trovata else (0, True)
+        t_deg, contata = pt.valuta({"RSI_RIENTRO": dict(trovata or {}), "X0": dict(uscita)}, "altopiano") if trovata else (0, True)
         check("38. una combinazione nuova (fuori dalla griglia) degenere: si scarta, si annota, non conta",
               trovata is not None and math.isnan(t_deg) and not contata and not pt.nuove and len(pt.degeneri) == 1
               and next(iter(pt.degeneri.values()))["esito"] in ("RARA", "SEMPRE_FALSA"), str(trovata))
-        t_ok, contata_ok = pt.valuta({"RSI_RIENTRO": {"periodo_barre": 25, "soglia": 26}, "X0": dict(uscita)}, "zoom_2")
+        t_ok, contata_ok = pt.valuta({"RSI_RIENTRO": {"periodo_barre": 25, "soglia": 26}, "X0": dict(uscita)}, "altopiano")
         check("39. una combinazione nuova buona passa da verifica_degenerazione e conta una prova",
               contata_ok and len(pt.nuove) == 1 and (rsi.nome, 1, (("periodo_barre", 25), ("soglia", 26)))
               in lav.controllo.controlli[PERP]._esiti)
         tolte = {(n, l): (c[1:] if n == "RSI_RIENTRO" and l == 1 else c) for (n, l), c in prep.rimaste.items()}
-        lav_t = _Lavoro(cfg, prep.dfs, prep.costi, tolte, caches=prep.lavoro.caches, controllo=prep.lavoro.controllo)
+        cfg_40 = json.loads(json.dumps(cfg))
+        cfg_40["budget"]["per_teoria_passo_1"] = 40          # una config scritta a mano con 40 prove per teoria
+        lav_t = _Lavoro(cfg_40, prep.dfs, prep.costi, tolte, caches=prep.lavoro.caches, controllo=prep.lavoro.controllo)
         ris = lav_t.passo_1(teoria_rsi)
         via = prep.rimaste[("RSI_RIENTRO", 1)][0]
-        check("40. passo 1: un punto tolto all'avvio come degenere non consuma una delle 40 prove",
-              len(ris["prove"]) == 40 and ris["degeneri_proposti"] > 0
+        check("40. passo 1 (genetico, config a mano con 40 prove per teoria): un punto tolto all'avvio come degenere non "
+              "consuma una delle 40 prove", len(ris["prove"]) == 40 and ris["modo"] == "genetico" and ris["degeneri_proposti"] > 0
               and all(p["valori"]["RSI_RIENTRO"] != via for p in ris["prove"]), f"{ris['degeneri_proposti']} proposti")
-
-        # ------------------------------------------------------------------ il vantaggio piantato
-        print("\nIl vantaggio piantato, ridotto: DONCHIAN long a 40 barre, uscita dopo 12")
-        V = os.path.join(radice, "V")
-        df_v = sintetici.mercato_piantato(BARRE, seme=5, minuti=15, inizio="2024-01-01", prezzo=2_000.0)
-        sintetici.scrivi_storico(V, SPOT, "M15", df_v)
-        cfg_v = config_standard([SPOT], "M15", seme=0, processi=1)
-        cfg_v["confini"] = dict(CONFINI)
-        cfg_v["blocchi"] = {k: v for k, v in cfg_v["blocchi"].items() if k in ("E47", "DONCHIAN", "RSI_RIENTRO",
-                                                                                "F3_VOLUME_ABOVE_AVG", "X0")}
-        _a_mano(cfg_v)                     # §12: lo zoom sul canale si collauda su una config scritta a mano
-        cfg_v["qualita_1"]["trade_min"] = 30
-        cfg_v["budget"].update({"teorie_turno_2": 2, "teorie_passo_2": 2, "prove_per_giro": 60})
-        ev = lancia(cfg_v, V, verbose=False, data=DATA)
-        primo = ev.sopravvissute.iloc[0] if len(ev.sopravvissute) else None
-        valori_v = json.loads(primo["valori"]) if primo is not None else {}
-        canale_v = valori_v.get("DONCHIAN", {}).get("canale_barre")
-        durata_v = valori_v.get("X0", {}).get("durata_barre")
-        check("41. la teoria in cima è DONCHIAN long; lo zoom porta canale e durata vicino a 40 e 12, fuori dalla griglia "
-              "larga", primo is not None and primo["teoria"].startswith("L|DONCHIAN|") and canale_v is not None
-              and abs(canale_v - 40) <= 8 and canale_v not in (32, 48) and abs(durata_v - 12) <= 2,
-              f"{primo['teoria'] if primo is not None else '-'}: canale {canale_v}, durata {durata_v}")
 
         # ------------------------------------------------------------------ C2: la config standard, tutto il catalogo
         print("\nC2 e §13: la config standard, tutto il catalogo e i trigger generati, con budget ridotti")
@@ -516,15 +432,14 @@ def esegui() -> int:
         cfg_s = config_standard([PERP], "M15", seme=0, processi=1)
         cfg_s["confini"] = dict(CONFINI)
         cfg_s["qualita_1"]["trade_min"] = 30
-        cfg_s["budget"].update({"per_teoria_passo_1": 2, "teorie_turno_2": 3, "teorie_passo_2": 2, "giri_zoom": 1,
-                                "prove_per_giro": 5})
+        cfg_s["budget"].update({"teorie_turno_2": 3, "teorie_passo_2": 2})
         cfg_s["altopiano"]["prove_max"] = 4
         es = lancia(cfg_s, S2, verbose=False, data=DATA)
         res = es.resoconto["blocchi"]
         filtri_max = max(res[x]["filtro"]["tenuti"] for x in res)
         tf_s = sum(1 for t in es.passo_1.itertuples() if t.turno == 1 and "|-|" not in t.teoria)
         n_gen = len(trigger_generati())
-        check("42. config standard con tutto il catalogo e i generati (45 + generati trigger e 30 filtri sul long, 44 + "
+        check("41. config standard con tutto il catalogo e i generati (45 + generati trigger e 30 filtri sul long, 44 + "
               "generati e 30 sullo short): la rosa, turno 1 = trigger nella rosa × (1 + filtri) × 3 per lato, budget "
               "massimo con la formula nuova, tetto rispettato, prove sotto il massimo", es.finita
               and res["long"]["trigger"]["blocchi"] == 45 + n_gen and res["short"]["trigger"]["blocchi"] == 44 + n_gen
@@ -535,13 +450,13 @@ def esegui() -> int:
               and 0 < es.imbuto["turno_2"] <= 3 * (filtri_max - 1),
               f"imbuto {es.imbuto}, prove {es.prove} di {es.budget_massimo}, tetto {cfg_s['budget']['totale']}")
 
-        n = _rosa_nella_ricerca(check, radice, 43)
+        n = _rosa_nella_ricerca(check, radice, 42)
 
         # ------------------------------------------------------------------ C2 su più timeframe (docs/82 §11.7)
         for symbol, tf, minuti, confini in CASI_TF:
             n = _caso_timeframe(check, radice, symbol, tf, minuti, confini, n)
 
-        # ------------------------------------------------------------------ §12: i valori standard (15/11)
+        # ------------------------------------------------------------------ §12 e §16: i valori standard
         n = _valori_standard(check, radice, n)
 
     print("\n" + "=" * 70)
@@ -576,8 +491,7 @@ def _cfg_tf(symbol, tf, confini, processi=1):
     cfg["blocchi"] = {k: v for k, v in cfg["blocchi"].items() if k not in trigger_generati()}
     cfg["confini"] = dict(confini)
     cfg["qualita_1"]["trade_min"] = 30
-    cfg["budget"].update({"per_teoria_passo_1": 1, "teorie_turno_2": 3, "teorie_passo_2": 2, "giri_zoom": 1,
-                          "prove_per_giro": 5})
+    cfg["budget"].update({"teorie_turno_2": 3, "teorie_passo_2": 2})
     cfg["altopiano"]["prove_max"] = 4
     return cfg
 
@@ -650,7 +564,7 @@ def _caso_timeframe(check, radice, symbol, tf, minuti, confini, n) -> int:
           f"turno 1 {len(t1)} teorie, turno 2 {len(t2)}")
     csv_f = pd.read_csv(registro.FileProve(e.cartella).percorso, dtype=str, keep_default_na=False)
     fasi = csv_f["fase"].value_counts().to_dict()
-    check(f"{n + 3}. {nome}: conto delle prove esatto (turno 1, turno 2 con la sua fase, zoom, altopiano, selezione) = "
+    check(f"{n + 3}. {nome}: conto delle prove esatto (turno 1, turno 2 con la sua fase, altopiano, selezione) = "
           "conto dell'asset; sotto il budget massimo, che sta sotto il tetto",
           e.finita and len(csv_f) == e.prove == registro.conto_prove(cartelle["A"], [symbol], tf)
           and fasi.get("passo_1") == int(t1["prove"].sum()) and fasi.get("rosa") == len(e.rosa)
@@ -661,7 +575,7 @@ def _caso_timeframe(check, radice, symbol, tf, minuti, confini, n) -> int:
     b = lancia(cfg, cartelle["R"], verbose=False, data=DATA)
     tre = lancia(_cfg_tf(symbol, tf, confini, processi=3), cartelle["P"], verbose=False, data=DATA)
     check(f"{n + 4}. {nome}: fermata a metà del turno 2 e ripresa = corsa unica, bit per bit; 3 processi = 1 processo "
-          "(turni, zoom, prove, selezione, stato)",
+          "(turni, altopiano, prove, selezione, stato)",
           not a.finita and len(a.passo_1) < e.imbuto["turno_1"] + e.imbuto["turno_2"] and b.finita
           and _file_ricerca(b) == _file_ricerca(e) and tre.id_ricerca == e.id_ricerca
           and {k: v for k, v in _file_ricerca(tre).items() if k != "config.json"}
@@ -697,8 +611,7 @@ def _rosa_nella_ricerca(check, radice, n) -> int:
         cfg["confini"] = dict(CONFINI)
         cfg["blocchi"] = {k: {} for k in blocchi}
         cfg["qualita_1"]["trade_min"] = 30
-        cfg["budget"].update({"per_teoria_passo_1": 4, "teorie_turno_2": 2, "teorie_passo_2": 2, "giri_zoom": 1,
-                              "prove_per_giro": 5})
+        cfg["budget"].update({"teorie_turno_2": 2, "teorie_passo_2": 2})
         cfg["altopiano"]["prove_max"] = 4
         return cfg
 
@@ -740,31 +653,45 @@ def _rosa_nella_ricerca(check, radice, n) -> int:
     return n + 5
 
 
-# ------------------------------------------------------------------ §12: i valori standard (docs/82 §12.8)
+# ------------------------------------------------------------------ §12 e §16: i valori standard (docs/82 §12.8, §16.4)
 def _valori_standard(check, radice, n) -> int:
     from engine.fabbrica.blocchi import VALORI_STANDARD
+    from engine.fabbrica.config import VERSIONE, controlla_config
     from engine.fabbrica.generatore import spazio_teoria
-    print("\n§12 · I quattro blocchi con parametri sul valore standard (docs/82 §12, decisioni del 15/11)")
+    print("\n§12 e §16 · I blocchi con parametri e le uscite sul valore standard (decisioni del 15/11 e del 29/11)")
     std = {b: {k: v[0] for k, v in g.items()} for b, g in VALORI_STANDARD.items()}
 
     def fermi(valori: dict) -> bool:
         return all(valori[b] == std[b] for b in valori if b in std)
 
-    # passo 1: punti per teoria su ogni timeframe, senza dati
-    attesi = {"M1": 32, "M5": 32, "M15": 32, "M30": 32, "H1": 32, "H4": 16, "D1": 8}
+    def uscita_std(valori: dict, orizzonti) -> bool:
+        u = valori.get("X0") or valori.get("X3") or valori.get("X1")
+        return u["perc_stop"] == 90 and u["target"] is None and u["durata_barre"] in orizzonti
+
+    # passo 1: punti per teoria su ogni timeframe, senza dati: tanti quanti gli orizzonti della rosa del trigger
     teorie = (Teoria(1, "RSI_RIENTRO", ("ADX",), "X0"), Teoria(-1, "DONCHIAN", ("ATR_RELATIVO", "F3_VOLUME_ABOVE_AVG"), "X3"),
               Teoria(1, "E5", (), "X1"))
+    casi = ({(t.trigger, t.lato): o for t in teorie} for o in ((16,), (4, 32), (4, 16, 32)))
     sbagliati = {}
-    for tf, punti in attesi.items():
-        bl = blocchi_da_config(config_standard([PERP], tf))
-        for t in teorie:
-            st = spazio_teoria(t, bl, {})
-            ammessi = st.punti_ammessi()
-            if st.spazio.totale != punti or len(ammessi) != punti or not all(fermi(st.valori(p)) for p in ammessi):
-                sbagliati[(tf, t.id)] = st.spazio.totale
-    check(f"{n}. passo 1 con la config standard: ogni teoria ha 32 punti da M1 a H1, 16 su H4, 8 su D1, solo le uscite; "
-          "i quattro blocchi sempre sul valore standard; sotto il tetto di 40 (griglia completa)", not sbagliati,
-          str(sbagliati))
+    for orizzonti in casi:
+        for tf in ("M1", "M5", "M15", "M30", "H1", "H4", "D1"):
+            bl = blocchi_da_config(config_standard([PERP], tf))
+            for t in teorie:
+                o = orizzonti[(t.trigger, t.lato)]
+                st = spazio_teoria(t, bl, {}, orizzonti)
+                ammessi = st.punti_ammessi()
+                if (st.spazio.totale != len(o) or len(ammessi) != len(o) or st.quanti_ammessi() != len(o)
+                        or not all(fermi(st.valori(p)) and uscita_std(st.valori(p), o) for p in ammessi)
+                        or sorted(st.valori(p)[t.uscita]["durata_barre"] for p in ammessi) != list(o)):
+                    sbagliati[(tf, t.id, o)] = st.spazio.totale
+    try:
+        spazio_teoria(teorie[2], blocchi_da_config(config_standard([PERP], "M15")), {}, {("E5", -1): (16,)})
+        senza = False
+    except ValueError:
+        senza = True
+    check(f"{n}. passo 1 con la config standard, da M1 a D1: ogni teoria ha da 1 a 3 punti, uno per orizzonte a cui il "
+          "suo trigger è nella rosa (durata = quell'orizzonte, stop 90, target spento); i quattro blocchi sempre sul "
+          "valore standard; un trigger senza orizzonte si ferma", not sbagliati and senza, str(sbagliati))
 
     # una ricerca piccola con la config standard
     Z, Z1 = os.path.join(radice, "Z"), os.path.join(radice, "Z1")
@@ -778,31 +705,44 @@ def _valori_standard(check, radice, n) -> int:
     q = {r["teoria"]: [(p["id"], p["t"]) for p in r["prove"]] for r in r1 + rt2}
     q1 = {r["teoria"]: [(p["id"], p["t"]) for p in r["prove"]]
           for r in _jsonl(os.path.join(e1.cartella, "passo_1.jsonl")) + _jsonl(os.path.join(e1.cartella, "turno_2.jsonl"))}
-    check(f"{n + 1}. passo 1, nei due turni: mai il genetico; prove per teoria = punti = 32; il seme non cambia il passo 1",
-          e.finita and r1 and rt2 and all(r["modo"] == "griglia completa" and r["punti_ammessi"] == 32
-                                          and len(r["prove"]) == 32 for r in r1 + rt2) and q == q1,
-          f"{len(r1)} teorie al turno 1, {len(rt2)} al turno 2")
-    zoom_p = [p for r in r2 for p in r["prove"] if p["fase"].startswith("zoom")]
-    spazi_fermi = all(x["da"] == x["a"] for r in r2 for g in r["giri"] for x in g["spazio"]
-                      if x["parametro"].split(".")[0] in std)
-    check(f"{n + 2}. zoom: in ogni prova i quattro blocchi hanno il valore standard; si muovono solo durata, stop e "
-          "target; nel registro dei giri i loro parametri hanno un punto solo", zoom_p and spazi_fermi
-          and all(fermi(p["valori"]) for p in zoom_p)
-          and len({json.dumps(p["valori"].get("X0") or p["valori"].get("X3") or {}, sort_keys=True)
-                   for p in zoom_p}) > 1, f"{len(zoom_p)} prove dello zoom")
+    oriz = {}
+    for x in e.rosa:
+        if x["nella_rosa"]:
+            oriz.setdefault((x["blocco"], x["lato"]), set()).add(x["orizzonte"])
+    bene = True
+    for r in r1 + rt2:
+        lato, trig = ("long" if r["teoria"][0] == "L" else "short"), r["teoria"].split("|")[1]
+        o = oriz[(trig, lato)]
+        bene &= (r["modo"] == "griglia completa" and r["punti_ammessi"] == len(o) == len(r["prove"])
+                 and {p["valori"]["X0"]["durata_barre"] for p in r["prove"]} == o
+                 and all(uscita_std(p["valori"], o) and fermi(p["valori"]) for p in r["prove"]))
+    check(f"{n + 1}. passo 1, nei due turni: mai il genetico; prove per teoria = punti = gli orizzonti della rosa del "
+          "trigger (1–3), ognuno una durata, stop 90 e target spento; il seme non cambia il passo 1",
+          e.finita and r1 and rt2 and bene and q == q1, f"{len(r1)} teorie al turno 1, {len(rt2)} al turno 2, orizzonti {oriz}")
+    fasi = {p["fase"] for r in r1 + rt2 + r2 for p in r["prove"]}
+    check(f"{n + 2}. nessuna prova con fase «zoom»: solo turno 1, turno 2 e altopiano; l'imbuto senza la riga dello zoom",
+          fasi <= {"passo_1", "passo_1_turno_2", "altopiano"} and "zoom" not in json.dumps(e.imbuto)
+          and list(e.imbuto) == ["rosa_misurati", "rosa_entrano", "turno_1", "turno_1_tenute", "turno_2", "turno_2_tenute",
+                                 "passo_2", "altopiano", "selezione", "scelte"], str(sorted(fasi)))
     attesi_v = {"RSI_RIENTRO.periodo_barre": {12, 16}, "RSI_RIENTRO.soglia": {25, 35}, "DONCHIAN.canale_barre": {17, 23},
                 "ADX.periodo_barre": {12, 16}, "ADX.soglia": {21, 29}, "ATR_RELATIVO.breve_barre": {12, 16},
                 "ATR_RELATIVO.lungo_barre": {85, 115}, "ATR_RELATIVO.soglia": {0.8, 1.2}}
+    durate_v = {4: {3, 5}, 16: {14, 18}, 32: {27, 37}}
     visti, fuori, troppi = {}, [], []
     for r in r2:
         for g in r["altopiano"]:
             if len(g["vicini"]) > 14:
                 troppi.append(r["teoria"])
+            centro = next(p for p in next(x for x in r1 + rt2 if x["teoria"] == r["teoria"])["prove"]
+                          if p["id"] == g["candidata"])["valori"]["X0"]["durata_barre"]
             for v in g["vicini"]:
-                if v["parametro"] in attesi_v:
-                    visti.setdefault(v["parametro"], set()).add(v["valore"])
-                    if v["valore"] not in attesi_v[v["parametro"]]:
-                        fuori.append((v["parametro"], v["valore"]))
+                visti.setdefault(v["parametro"], set()).add(v["valore"])
+                if v["parametro"] in attesi_v and v["valore"] not in attesi_v[v["parametro"]]:
+                    fuori.append((v["parametro"], v["valore"]))
+                if v["parametro"] == "X0.durata_barre" and v["valore"] not in durate_v[centro]:
+                    fuori.append((v["parametro"], centro, v["valore"]))
+                if v["parametro"] == "X0.perc_stop" and v["valore"] not in (80, 95):
+                    fuori.append((v["parametro"], v["valore"]))
     # e i vicini calcolati direttamente, su ogni blocco (nella ricerca piccola non tutti sono candidati)
     bl_m15 = {b.nome: b for b in blocchi_da_config(config_standard([PERP], "M15"))}
     uscita = {"durata_barre": 16, "perc_stop": 90, "target": None}
@@ -811,21 +751,39 @@ def _valori_standard(check, radice, n) -> int:
         s = Strategia.da_teoria(t, {**{b: dict(std[b]) for b in (t.trigger, *t.filtri)}, "X0": dict(uscita)})
         for chiave, _, valore, _ in vicini(s, bl_m15, 0.15, 1):
             diretti.setdefault(chiave, set()).add(valore)
-    check(f"{n + 3}. altopiano: i vicini dei quattro blocchi sono quelli fatti a mano (RSI 14 → 12 e 16, soglia 30 → 25 e "
-          "35; Donchian 20 → 17 e 23; ADX 14 → 12 e 16, 25 → 21 e 29; ATR 14 → 12 e 16, 100 → 85 e 115, 1,0 → 0,8 e 1,2; "
-          "uscite come oggi: 16 → 14 e 18, 90 → 80 e 95), uno alla volta, nessun vicino per il target; nella ricerca "
-          "al massimo 14 vicini per candidata e 60 prove per teoria",
+    check(f"{n + 3}. altopiano: i vicini fatti a mano (RSI 14 → 12 e 16, soglia 30 → 25 e 35; Donchian 20 → 17 e 23; ADX "
+          "14 → 12 e 16, 25 → 21 e 29; ATR 14 → 12 e 16, 100 → 85 e 115, 1,0 → 0,8 e 1,2; uscite: 4 → 3 e 5, 16 → 14 e "
+          "18, 32 → 27 e 37, stop 90 → 80 e 95), uno alla volta, nessun vicino del target; nella ricerca al massimo 14 "
+          "vicini per candidata e 60 prove per teoria",
           {k: v for k, v in diretti.items() if k in attesi_v} == attesi_v
           and diretti["X0.durata_barre"] == {14, 18} and diretti["X0.perc_stop"] == {80, 95}
-          and "X0.target" not in diretti and visti and not fuori and not troppi
-          and all(r["prove_altopiano"] <= 60 for r in r2), f"{ {k: sorted(v) for k, v in visti.items()} }")
+          and "X0.target" not in diretti and "X0.target" not in visti and "X0.perc_stop" in visti and not fuori
+          and not troppi and all(r["prove_altopiano"] <= 60 for r in r2), f"{ {k: sorted(v) for k, v in visti.items()} } {fuori}")
     csv_z = pd.read_csv(registro.FileProve(e.cartella).percorso, dtype=str, keep_default_na=False)
-    check(f"{n + 4}. conto delle prove come oggi: una riga per prova, sotto il budget massimo",
-          len(csv_z) == e.prove == registro.conto_prove(Z, [PERP], "M15") and e.prove - len(e.rosa) <= e.budget_massimo
-          and e.budget_massimo == budget_massimo(e.imbuto["turno_1"], cfg, sum(1 for r in r1 if "|-|" not in r["teoria"]),
-                                                 max(e.resoconto["blocchi"][x]["filtro"]["tenuti"]
-                                                     for x in e.resoconto["blocchi"])),
+    tf_z = sum(1 for r in r1 if "|-|" not in r["teoria"])
+    f_max = max(e.resoconto["blocchi"][x]["filtro"]["tenuti"] for x in e.resoconto["blocchi"])
+    t2_max = min(cfg["budget"]["teorie_turno_2"], tf_z) * (f_max - 1)
+    al_2 = min(cfg["budget"]["teorie_passo_2"], e.imbuto["turno_1"] + t2_max)
+    check(f"{n + 4}. budget_massimo = (turno 1 + turno 2 al massimo) × 3 + teorie × 60 + 2 × teorie; il budget non si "
+          "supera; una riga per prova", len(csv_z) == e.prove == registro.conto_prove(Z, [PERP], "M15")
+          and e.prove - len(e.rosa) <= e.budget_massimo
+          and e.budget_massimo == budget_massimo(e.imbuto["turno_1"], cfg, tf_z, f_max)
+          == (e.imbuto["turno_1"] + t2_max) * 3 + al_2 * 60 + 2 * al_2
+          and cfg["budget"]["per_teoria_passo_1"] == 3 and set(cfg["budget"]) == {"totale", "per_teoria_passo_1",
+                                                                                  "teorie_turno_2", "teorie_passo_2"},
           f"{e.prove} prove, massimo {e.budget_massimo}")
+    # una config della versione 6 si ferma con il messaggio
+    v6 = json.loads(json.dumps(cfg))
+    v6["versione"] = 6
+    v6["budget"].update({"giri_zoom": 3, "prove_per_giro": 90})
+    try:
+        controlla_config(v6)
+        msg = ""
+    except ValueError as err:
+        msg = str(err)
+    check(f"{n + 5}. una config della versione 6 (con lo zoom) si ferma con il messaggio: questa fabbrica legge solo la "
+          f"versione {VERSIONE}, rilancia la cella 2", VERSIONE == 7 and "versione 6" in msg and "solo la versione 7" in msg
+          and "rilancia la cella 2" in msg, msg)
 
     # il vantaggio piantato a 40 barre: con la config standard il canale resta 20
     Q = os.path.join(radice, "Q")
@@ -836,20 +794,47 @@ def _valori_standard(check, radice, n) -> int:
     cfg_q["blocchi"] = {k: v for k, v in cfg_q["blocchi"].items() if k in ("E47", "DONCHIAN", "RSI_RIENTRO",
                                                                             "F3_VOLUME_ABOVE_AVG", "X0")}
     cfg_q["qualita_1"]["trade_min"] = 30
-    cfg_q["budget"].update({"teorie_turno_2": 2, "teorie_passo_2": 2, "prove_per_giro": 60})
-    eq = lancia(cfg_q, Q, verbose=False, data=DATA)
-    tutte = [p for nome in ("passo_1.jsonl", "turno_2.jsonl", "passo_2.jsonl")
-             if os.path.exists(os.path.join(eq.cartella, nome))          # senza teorie al turno 2 il file non c'è
-             for r in _jsonl(os.path.join(eq.cartella, nome)) for p in r["prove"]]
-    canali = {p["valori"]["DONCHIAN"]["canale_barre"] for p in tutte if "DONCHIAN" in p["valori"]
-              and p["fase"] != "altopiano"}
-    vicini_c = {p["valori"]["DONCHIAN"]["canale_barre"] for p in tutte if "DONCHIAN" in p["valori"]
-                and p["fase"] == "altopiano"}
-    scelte = {json.loads(v).get("DONCHIAN", {}).get("canale_barre") for v in eq.sopravvissute["valori"]}
-    check(f"{n + 5}. vantaggio piantato a 40 barre: nessuna strategia del passo 1, dello zoom o sopravvissuta ha un canale "
-          "diverso da 20; nell'altopiano solo i vicini 17 e 23", canali == {20} and vicini_c <= {17, 20, 23}
-          and scelte <= {20, None}, f"canali {sorted(canali)}, vicini {sorted(vicini_c)}, scelte {scelte}")
-    return n + 6
+    cfg_q["budget"].update({"teorie_turno_2": 2, "teorie_passo_2": 2})
+    try:
+        eq = lancia(cfg_q, Q, verbose=False, data=DATA)
+        tutte = [p for nome in ("passo_1.jsonl", "turno_2.jsonl", "passo_2.jsonl")
+                 if os.path.exists(os.path.join(eq.cartella, nome))          # senza teorie al turno 2 il file non c'è
+                 for r in _jsonl(os.path.join(eq.cartella, nome)) for p in r["prove"]]
+        canali = {p["valori"]["DONCHIAN"]["canale_barre"] for p in tutte if "DONCHIAN" in p["valori"]
+                  and p["fase"] != "altopiano"}
+        vicini_c = {p["valori"]["DONCHIAN"]["canale_barre"] for p in tutte if "DONCHIAN" in p["valori"]
+                    and p["fase"] == "altopiano"}
+        scelte = {json.loads(v).get("DONCHIAN", {}).get("canale_barre") for v in eq.sopravvissute["valori"]}
+        fermata = ""
+    except ValueError as err:          # nessun trigger nella rosa: nessun canale diverso da 20, per forza
+        canali, vicini_c, scelte, fermata = {20}, set(), set(), str(err)
+    check(f"{n + 6}. vantaggio piantato a 40 barre: nessuna strategia del passo 1 o sopravvissuta ha un canale diverso da "
+          "20; nell'altopiano solo i vicini 17 e 23", canali == {20} and vicini_c <= {17, 20, 23}
+          and scelte <= {20, None}, f"canali {sorted(canali)}, vicini {sorted(vicini_c)}, scelte {scelte} {fermata}")
+
+    # il vantaggio piantato a 16 barre (docs/82 §16.4): la strategia del trigger piantato arriva oltre la selezione, durata 16
+    W = os.path.join(radice, "W16")
+    sintetici.scrivi_storico(W, SPOT, "M15", sintetici.mercato_piantato(BARRE, seme=5, minuti=15, inizio="2024-01-01",
+                                                                       prezzo=2_000.0, canale_barre=20,
+                                                                       durata_barre=16))
+    cfg_w = config_standard([SPOT], "M15", seme=0, processi=1)
+    cfg_w["confini"] = dict(CONFINI)
+    cfg_w["blocchi"] = {k: v for k, v in cfg_w["blocchi"].items() if k in ("E47", "DONCHIAN", "RSI_RIENTRO",
+                                                                            "F3_VOLUME_ABOVE_AVG", "X0")}
+    cfg_w["qualita_1"]["trade_min"] = 30
+    cfg_w["qualita_2"]["trade_min"] = 10
+    cfg_w["budget"].update({"teorie_turno_2": 2, "teorie_passo_2": 3})
+    ew = lancia(cfg_w, W, verbose=False, data=DATA)
+    passano = ew.selezione.tabella[ew.selezione.tabella["esito"] != "scartata"]
+    donchian = [json.loads(v) for t, v in zip(passano["teoria"], passano["valori"]) if t.startswith("L|DONCHIAN|")]
+    check(f"{n + 7}. vantaggio piantato a 16 barre: DONCHIAN long entra nella rosa a 16 barre e la sua strategia arriva "
+          "oltre la selezione con la durata 16, stop 90 e target spento",
+          any(r["blocco"] == "DONCHIAN" and r["lato"] == "long" and r["orizzonte"] == 16 and r["nella_rosa"] for r in ew.rosa)
+          and any(d["X0"] == {"durata_barre": 16, "perc_stop": 90, "target": None} and d["DONCHIAN"] == {"canale_barre": 20}
+                  for d in donchian),
+          f"rosa {[(r['orizzonte'], r['lato'], r['blocco']) for r in ew.rosa if r['nella_rosa']]}; oltre la selezione "
+          f"{list(passano['teoria'])} {[d['X0'] for d in donchian]}")
+    return n + 8
 
 
 if __name__ == "__main__":

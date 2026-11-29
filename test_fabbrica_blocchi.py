@@ -34,7 +34,7 @@ from engine.exit_search_bt import soglie_adattive
 from engine.fabbrica.blocchi import (APPROSSIMAZIONE_ESCLUSA, BARRE_MINIME, FILTRI_CATALOGO, LIMITE_LOGICO,
                                      MINUTI_TIMEFRAME, MOTIVI_ESCLUSIONE, SOLO_ELENCO, TRIGGER_CATALOGO, USCITE_CATALOGO,
                                      VALORI_STANDARD, Blocco, _registra_catalogo, blocchi_da_config)
-from engine.fabbrica.cache import ORE_FINESTRA_SOGLIE, Cache, barre_da_ore
+from engine.fabbrica.cache import BARRE_FINESTRA_SOGLIE, Cache, barre_da_ore
 from engine.fabbrica.dati import imposta_mercato_crypto
 from engine.fabbrica.ottimizzatore import Categoria, Intero, Reale
 from engine.indicatori import aggiungi_indicatori, atr_relativo, donchian_massimo, donchian_minimo, indice_choppiness
@@ -210,8 +210,8 @@ def esegui() -> int:
           and barre_da_ore(10, 240) == 3 and barre_da_ore(11, 240) == 3 and barre_da_ore(2, 240) == 1 and barre_da_ore(0.1, 15) == 1
           and barre_da_ore(1, 1440) == 1 and barre_da_ore(96, 1440) == 4)
     check("7. ore frazionarie: stesse barre di prima dove erano intere", _uno("DONCHIAN", canale_ore=(1.25, 3.5)).griglia["canale_barre"] == (5, 14))
-    check("8. la finestra delle soglie è di 125 ore: 500 barre su M15, 125 su H1, 1500 su M5, 7500 su M1, 31 su H4, 5 su D1", ORE_FINESTRA_SOGLIE == 125
-          and [barre_da_ore(ORE_FINESTRA_SOGLIE, m) for m in (15, 60, 5, 1, 240, 1440)] == [500, 125, 1500, 7500, 31, 5])
+    check("8. la finestra delle soglie è di 500 barre su ogni timeframe (docs/82 §16, D4 = A)", BARRE_FINESTRA_SOGLIE == 500
+          and all(_uno("X0", tf).finestre_barre == {"soglie_adattive": 500} for tf in ("M1", "M5", "M15", "M30", "H1", "H4", "D1")))
 
     # ------------------------------------------------------------------ la forma dei blocchi
     print("\nLa forma dei blocchi")
@@ -223,9 +223,13 @@ def esegui() -> int:
                      if not isinstance(p, Categoria) for v in b.griglia[p.nome])
     check("11. i parametri sono tipi dell'ottimizzatore e contengono i valori del passo 1", tipi_ok and in_griglia)
     u = _uno("X3")
-    check("12. uscita: durata in barre, percentile, target spento o 90", u.griglia == {"durata_barre": (4, 8, 16, 32),
-          "perc_stop": (70, 80, 90, 95), "target": (None, 90)} and isinstance(u.parametri[0], Intero)
-          and isinstance(u.parametri[2], Categoria))
+    check("12. uscita sul valore standard (docs/82 §16): durata = gli orizzonti della rosa in barre, stop 90, target spento; "
+          "la durata non si scrive nell'uscita", u.griglia == {"durata_barre": (4, 16, 32), "perc_stop": (90,), "target": (None,)}
+          and isinstance(u.parametri[0], Intero) and isinstance(u.parametri[2], Categoria)
+          and blocchi_da_config({"timeframe": "M15", "rosa": {"orizzonti_barre": [8, 2]}, "blocchi": {"X3": {}}})[0].griglia["durata_barre"] == (2, 8)
+          and errore(lambda: _uno("X3", durata_ore=(1, 2))) and errore(lambda: _uno("X3", durata_barre=(4,)))
+          and _uno("X3", perc_stop=(80, 95), target=(None, 90)).griglia == {"durata_barre": (4, 16, 32), "perc_stop": (80, 95),
+                                                                            "target": (None, 90)})
     check("13. i parametri in ore sono Intero in barre", all(isinstance(p, Intero) for b in tutti for p in b.parametri
                                                               if p.nome.endswith("_barre")))
     check("14. il catalogo non ha parametri", all(not b.parametri for b in blocchi_da_config(_config(*TRIGGER_CATALOGO, *FILTRI_CATALOGO))))
@@ -494,17 +498,18 @@ def esegui() -> int:
     print("\nLe soglie delle uscite")
     c = Cache(df, 200)
     diretta = soglie_adattive(df, 16, finestra=500, perc_sl=90, perc_tp=90, lag=1)
-    mie = c.soglie_uscita(4, 90, 90)
+    mie = c.soglie_uscita(16, 90, 90)
     check("62. stesse soglie di exit_search_bt.soglie_adattive, finestra 500 su M15, lag 1", all(
         np.array_equal(mie[k], diretta[k].to_numpy(), equal_nan=True) for k in diretta))
-    spento = c.soglie_uscita(4, 90, None)
+    spento = c.soglie_uscita(16, 90, None)
     check("63. target spento: NaN; lo stop non cambia", np.isnan(spento["tp_long"]).all() and np.isnan(spento["tp_short"]).all()
           and np.array_equal(spento["sl_long"], mie["sl_long"], equal_nan=True))
-    check("64. lag sotto 1: errore", errore(lambda: c.soglie_uscita(4, 90, None, lag=0)))
+    check("64. lag sotto 1, durata non intera o zero: errore", errore(lambda: c.soglie_uscita(16, 90, None, lag=0))
+          and errore(lambda: c.soglie_uscita(2.5, 90, None)) and errore(lambda: c.soglie_uscita(0, 90, None)))
     conti = Cache(df, 200)
     for perc in (70, 80, 90, 95):
-        conti.soglie_uscita(4, perc, None)
-        conti.soglie_uscita(4, perc, 90)
+        conti.soglie_uscita(16, perc, None)
+        conti.soglie_uscita(16, perc, 90)
     check("65. stop e target separati: 4 stop e 1 target fanno 5 calcoli, non 8", conti.calcoli == 5, f"{conti.calcoli}")
     usc = _uno("X3")
     v = {"durata_barre": 16, "perc_stop": 90, "target": None}
@@ -514,14 +519,14 @@ def esegui() -> int:
     check("67. soglie su un blocco che non è un'uscita: errore", errore(lambda: _uno("ADX").soglie(c, 1, {"periodo_barre": 16, "soglia": 20})))
     check("68. la regola di X0 non scatta mai, X3 sì", not _uno("X0").maschera(Cache(df_ind, 5), 1, usc.centrali()).any()
           and usc.maschera(Cache(df_ind, 5), 1, usc.centrali()).any())
-    k = _uno("X0", "M15", durata_ore=(0.75, 8))
-    check("69. una durata non in griglia (3 barre) funziona: serve ai vicini dell'altopiano",
+    k = _uno("X0", "M15")
+    check("69. una durata e uno stop fuori dal valore standard (3 barre, 80) funzionano: servono ai vicini dell'altopiano",
           k.soglie(c, 1, {"durata_barre": 3, "perc_stop": 80, "target": None})["barre"] == 3)
     errori_taglio, tagli_ok = 0, 0
     for t in (2500, 5000, 7777, len(df) - 2):
         corto = df.iloc[: t + 1]
         cc = Cache(corto, 50)
-        pieno, tagliato = c.soglie_uscita(4, 90, 90), cc.soglie_uscita(4, 90, 90)
+        pieno, tagliato = c.soglie_uscita(16, 90, 90), cc.soglie_uscita(16, 90, 90)
         for chiave in pieno:
             tagli_ok += 1
             errori_taglio += not np.array_equal(pieno[chiave][: t + 1], tagliato[chiave], equal_nan=True)
@@ -553,8 +558,8 @@ def esegui() -> int:
     check("76. funzioni in indicatori: Donchian esclude la barra corrente", np.isnan(donchian_massimo(corta, 2).iloc[1]) and donchian_minimo(corta, 2).iloc[2] == 9.0
           and abs(atr_relativo(corta, 2, 3).iloc[5] - 1.01657) < 1e-4 and talib.RSI(corta["Close"].to_numpy(float), 2)[2] == 100.0)
 
-    # ------------------------------------------------------------------ lo zoom a passo fine
-    print("\nLo zoom a passo fine (decisione del 06/11)")
+    # ------------------------------------------------------------------ lo spazio a passo fine
+    print("\nLo spazio dei parametri a passo fine (decisione del 06/11)")
     errati, fuori, estremi = [], [], []
     for tf in MINUTI_TIMEFRAME:
         for nome in (*NUOVI, *USCITE_CATALOGO):
@@ -578,8 +583,8 @@ def esegui() -> int:
     a = _uno("ATR_RELATIVO")
     x = _uno("X3")
     spazi = {p.nome: p.n for b_ in (r, a, x) for p in b_.parametri}
-    check("80. su M15 lo zoom passa da ogni barra e da ogni soglia", r.parametri[0].n == 41 and r.parametri[1].n == 21
-          and a.parametri[0].n == 9 and a.parametri[1].n == 289 and a.parametri[2].n == 8 and x.parametri[0].n == 29 and x.parametri[1].n == 26, str(spazi))
+    check("80. su M15 lo spazio passa da ogni barra e da ogni soglia; lo stop standard ha un punto solo", r.parametri[0].n == 41 and r.parametri[1].n == 21
+          and a.parametri[0].n == 9 and a.parametri[1].n == 289 and a.parametri[2].n == 8 and x.parametri[0].n == 29 and x.parametri[1].n == 1, str(spazi))
     check("81. la griglia resta quella larga del passo 1", r.griglia == {"periodo_barre": (8, 16, 24, 36, 48), "soglia": (15, 20, 25, 30, 35)}
           and a.griglia == {"breve_barre": (8, 16), "lungo_barre": (96, 192, 384), "soglia": (0.8, 1.0, 1.2, 1.5)})
     check("82. la soglia di ATR relativo resta a 0,1 anche con soli interi in config", isinstance(_uno("ATR_RELATIVO", soglia=(1, 2)).parametri[2], Reale)
@@ -592,12 +597,12 @@ def esegui() -> int:
     check("84. i timeframe sono M1, M5, M15, M30, H1, H4, D1; gli altri si fermano", MINUTI_TIMEFRAME == {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440}
           and errore(lambda: _uno("X0", "M2")))
     griglia = lambda nome, tf, p: _uno(nome, tf).griglia[p]
-    check("85. M1: conversione", griglia("RSI_RIENTRO", "M1", "periodo_barre") == (120, 240, 360, 540, 720) and griglia("X0", "M1", "durata_barre") == (60, 120, 240, 480))
-    check("86. H4: arrotondamento e doppi tolti", griglia("X0", "H4", "durata_barre") == (1, 2) and griglia("DONCHIAN", "H4", "canale_barre") == (1, 2, 3, 6, 12, 24)
+    check("85. M1: conversione; l'uscita in barre (4, 16, 32), senza conversione", griglia("RSI_RIENTRO", "M1", "periodo_barre") == (120, 240, 360, 540, 720) and griglia("X0", "M1", "durata_barre") == (4, 16, 32))
+    check("86. H4: arrotondamento e doppi tolti; l'uscita in barre (4, 16, 32)", griglia("X0", "H4", "durata_barre") == (4, 16, 32) and griglia("DONCHIAN", "H4", "canale_barre") == (1, 2, 3, 6, 12, 24)
           and griglia("ATR_RELATIVO", "H4", "breve_barre") == (1,) and griglia("ATR_RELATIVO", "H4", "lungo_barre") == (6, 12, 24))
     d1 = _uno("X3", "D1")
-    check("87. D1: le uscite a 1, 2, 4 e 8 ore diventano una sola, 1 barra", d1.griglia["durata_barre"] == (1,) and d1.parametri[0].n == 1
-          and (d1.parametri[0].minimo, d1.parametri[0].massimo) == (1, 1))
+    check("87. D1: le uscite in barre come su ogni timeframe (4, 16, 32; docs/82 §16)", d1.griglia["durata_barre"] == (4, 16, 32)
+          and (d1.parametri[0].minimo, d1.parametri[0].massimo) == (4, 32))
     check("88. D1: anche il canale di Donchian toglie i doppi", griglia("DONCHIAN", "D1", "canale_barre") == (1, 2, 4))
     check("89. RSI e ADX non scendono sotto 5 barre, l'ATR lungo nemmeno", griglia("RSI_RIENTRO", "H4", "periodo_barre") == (5,) and griglia("RSI_RIENTRO", "D1", "periodo_barre") == (5,)
           and griglia("ADX", "H4", "periodo_barre") == (5,) and griglia("ADX", "D1", "periodo_barre") == (5,) and griglia("ATR_RELATIVO", "D1", "lungo_barre") == (5,))
@@ -610,9 +615,9 @@ def esegui() -> int:
     check("90. TA-Lib rifiuta RSI e ADX a 1 barra: il minimo di 5 copre anche questo", scoppia(talib.RSI, _mercato(100)["Close"].to_numpy(float), 1)
           and scoppia(talib.ADX, *(_mercato(100)[k].to_numpy(float) for k in ("High", "Low", "Close")), 1))
     check("91. ore effettive: 2 barre H4 = 8 ore; 1 barra D1 = 24 ore; 8 barre M15 = 2 ore", _uno("X0", "H4").ore_effettive({"durata_barre": 2, "perc_stop": 90, "target": None}) == {"durata_barre": 8.0}
-          and d1.griglia_ore() == {"durata_barre": (24.0,)} and _uno("RSI_RIENTRO").ore_effettive({"periodo_barre": 8, "soglia": 25}) == {"periodo_barre": 2.0})
-    check("92. finestra delle soglie, sul blocco e in ore effettive: 31 barre H4 = 124 ore, 5 barre D1 = 120 ore", _uno("X0", "H4").finestre_barre == {"soglie_adattive": 31}
-          and _uno("X0", "H4").finestre_ore() == {"soglie_adattive": 124.0} and d1.finestre_barre == {"soglie_adattive": 5} and d1.finestre_ore() == {"soglie_adattive": 120.0})
+          and d1.griglia_ore() == {"durata_barre": (96.0, 384.0, 768.0)} and _uno("RSI_RIENTRO").ore_effettive({"periodo_barre": 8, "soglia": 25}) == {"periodo_barre": 2.0})
+    check("92. finestra delle soglie, sul blocco e in ore effettive: 500 barre H4 = 2.000 ore, 500 barre D1 = 12.000 ore", _uno("X0", "H4").finestre_barre == {"soglie_adattive": 500}
+          and _uno("X0", "H4").finestre_ore() == {"soglie_adattive": 2000.0} and d1.finestre_barre == {"soglie_adattive": 500} and d1.finestre_ore() == {"soglie_adattive": 12000.0})
     f2_m15, f2_d1 = _uno("F2_MID_VOLATILITY"), _uno("F2_MID_VOLATILITY", "D1")
     check("93. i filtri del catalogo espongono le finestre in ore: F2 su M15 125 ore, su D1 12.000", f2_m15.finestre_ore() == {"atr": 3.5, "percentile": 125.0}
           and f2_d1.finestre_ore() == {"atr": 336.0, "percentile": 12000.0} and _uno("F3_VOLUME_ABOVE_AVG", "H1").finestre_ore() == {"media": 20.0}
@@ -651,17 +656,18 @@ def esegui() -> int:
                         sbagliati.append((tf, b.nome, valori))
     check("97. i blocchi nuovi girano su M1, H1, H4 e D1, agli estremi e al centro", not sbagliati, str(sbagliati[:3]))
     sbagliati = []
-    for tf, (ore, barre_attese, finestra) in {"M1": (2, 120, 7500), "H4": (8, 2, 31), "D1": (8, 1, 5)}.items():
+    for tf, barre_attese in {"M1": 120, "H4": 2, "D1": 1}.items():
         dfi = per_tf[tf]
-        mie = Cache(dfi, 100).soglie_uscita(ore, 90, 90)
-        diretta = soglie_adattive(dfi, barre_attese, finestra=finestra, perc_sl=90, perc_tp=90, lag=1)
+        mie = Cache(dfi, 100).soglie_uscita(barre_attese, 90, 90)
+        diretta = soglie_adattive(dfi, barre_attese, finestra=500, perc_sl=90, perc_tp=90, lag=1)
         if not all(np.array_equal(mie[k], diretta[k].to_numpy(), equal_nan=True) for k in diretta):
             sbagliati.append(tf)
-    check("98. soglie su M1, H4 e D1: stessa funzione, finestra e durata arrotondate alla barra", not sbagliati, str(sbagliati))
+    check("98. soglie su M1, H4 e D1: stessa funzione, durata in barre, finestra di 500 barre (D4 = A)", not sbagliati, str(sbagliati))
     u_d1 = _uno("X0", "D1")
     s = u_d1.soglie(Cache(per_tf["D1"], 100), 1, {"durata_barre": 1, "perc_stop": 90, "target": None})
     validi = int(np.isfinite(s["sl"]).sum())
-    check("99. su D1 il blocco dà durata 1 barra e soglie vere", s["barre"] == 1 and validi > len(per_tf["D1"]) - 20, f"{validi} barre con soglia su {len(per_tf['D1'])}")
+    check("99. su D1 il blocco dà durata 1 barra e soglie vere dopo le prime 500 barre", s["barre"] == 1
+          and len(per_tf["D1"]) - 520 < validi <= len(per_tf["D1"]) - 500, f"{validi} barre con soglia su {len(per_tf['D1'])}")
     reg.clear_registry()
 
     # ------------------------------------------------------------------ etichette e famiglie
@@ -686,7 +692,7 @@ def esegui() -> int:
                           griglia("ATR_RELATIVO", tf, "breve_barre"), griglia("ATR_RELATIVO", tf, "lungo_barre"))
     check("104. il minimo è 5 per periodo e ATR lungo; niente minimo per l'ATR breve", BARRE_MINIME == {"periodo_barre": 5, "lungo_barre": 5})
     check("105. su M15 le griglie non cambiano", griglie("M15") == ((8, 16, 24, 36, 48), (16, 24, 36), (8, 16), (96, 192, 384))
-          and griglia("X0", "M15", "durata_barre") == (4, 8, 16, 32) and griglia("DONCHIAN", "M15", "canale_barre") == (16, 32, 48, 96, 192, 384))
+          and griglia("DONCHIAN", "M15", "canale_barre") == (16, 32, 48, 96, 192, 384))
     check("106. H1: 2 e 4 ore di RSI e 4 ore di ADX salgono a 5, i doppi si tolgono", griglie("H1") == ((5, 6, 9, 12), (5, 6, 9), (2, 4), (24, 48, 96)))
     check("107. H4: RSI e ADX restano a 5; ATR breve 1; ATR lungo già sopra", griglie("H4") == ((5,), (5,), (1,), (6, 12, 24)))
     check("108. D1: RSI, ADX e ATR lungo restano a 5; ATR breve 1", griglie("D1") == ((5,), (5,), (1,), (5,)))
@@ -701,7 +707,8 @@ def esegui() -> int:
           and errore(lambda: adx_d1.maschera(c_d1, 1, {"periodo_barre": 4, "soglia": 25})) and errore(lambda: atr_d1.maschera(c_d1, 1, {"breve_barre": 1, "lungo_barre": 4, "soglia": 1.0})))
     check("112. a 5 barre gira; ATR breve, durata e canale di Donchian possono stare a 1 barra", atr_d1.maschera(c_d1, 1, {"breve_barre": 1, "lungo_barre": 5, "soglia": 1.0}).any()
           and rsi_d1.maschera(c_d1, 1, {"periodo_barre": 5, "soglia": 25}).any() and adx_d1.maschera(c_d1, 1, {"periodo_barre": 5, "soglia": 25}).any()
-          and griglia("X0", "D1", "durata_barre") == (1,) and griglia("DONCHIAN", "D1", "canale_barre")[0] == 1)
+          and _uno("X0", "D1").soglie(c_d1, 1, {"durata_barre": 1, "perc_stop": 90, "target": None})["barre"] == 1
+          and griglia("DONCHIAN", "D1", "canale_barre")[0] == 1)
     # su M15 il periodo 5 non è in griglia: lookahead e degenerazione si rifanno su tutta la griglia di D1.
     # Le combinazioni degeneri sono ammesse solo se dichiarate qui: all'avvio di ogni ricerca escono dalla griglia (docs/82 P-L2, §8).
     nomi = _registra_nuovi("D1", tutte=True)
@@ -807,7 +814,7 @@ def esegui() -> int:
     sbagliati = []
     for tf in MINUTI_TIMEFRAME:
         cfg = config_standard(["BINANCE_PERP_BTCUSDT"], tf)
-        if cfg["versione"] != 6 or VERSIONE != 6:
+        if cfg["versione"] != 7 or VERSIONE != 7:
             sbagliati.append((tf, "versione", cfg["versione"]))
         scritti = {n: cfg["blocchi"][n] for n in attesi}
         if scritti != {n: {k: list(v) for k, v in g.items()} for n, g in attesi.items()}:
@@ -818,8 +825,20 @@ def esegui() -> int:
             if b.griglia != attesi[b.nome] or any(not isinstance(p, (Intero, Reale)) or p.minimo != p.massimo
                                                    for p in b.parametri):
                 sbagliati.append((tf, b.nome, b.griglia))
-    check("125. config standard (versione 5) da M1 a D1: un valore per parametro, gli stessi in barre su ogni timeframe "
-          "(D5 = A), e lo spazio dello zoom ha un punto solo", not sbagliati, str(sbagliati[:3]))
+    check("125. config standard (versione 7) da M1 a D1: un valore per parametro, gli stessi in barre su ogni timeframe "
+          "(D5 = A), e lo spazio del parametro ha un punto solo", not sbagliati, str(sbagliati[:3]))
+    sbagliati = []
+    for tf in MINUTI_TIMEFRAME:
+        cfg = config_standard(["BINANCE_PERP_BTCUSDT"], tf)
+        for b in blocchi_da_config(cfg):
+            if b.tipo != "uscita":
+                continue
+            if (cfg["blocchi"][b.nome] != {"perc_stop": [90], "target": [None]}
+                    or b.griglia != {"durata_barre": tuple(cfg["rosa"]["orizzonti_barre"]), "perc_stop": (90,), "target": (None,)}
+                    or b.finestre_barre != {"soglie_adattive": 500}):
+                sbagliati.append((tf, b.nome, b.griglia, b.finestre_barre))
+    check("125b. config standard da M1 a D1 (docs/82 §16): ogni uscita ha stop 90, target spento, finestra dello stop di 500 "
+          "barre, e per durata gli orizzonti della rosa (4, 16, 32 barre)", not sbagliati, str(sbagliati[:3]))
     vuota = {n: _uno(n, standard=True).griglia for n in attesi}
     check("126. {} nella config = i valori standard", vuota == attesi)
     h1 = _uno("RSI_RIENTRO", "H1", standard=True, periodo_ore=(2, 4, 6, 9, 12))
