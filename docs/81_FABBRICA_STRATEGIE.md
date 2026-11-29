@@ -69,6 +69,10 @@ e indicatore TradingView sono fuori da questo incarico.
   segnale): nella fabbrica ogni trade e ogni evento della rosa si contano in ATR; i bp accanto, da leggere.
 - **Trade sovrapposti (20/11):** due trade, o due eventi della rosa, di qualunque moneta a meno di H barre sull'orologio
   comune contano per intero nell'incertezza del t.
+- **Gemello a ingresso casuale (29/11, `docs/82` §16):** la stessa strategia con il trigger sostituito da ingressi a caso,
+  50 volte: stesse uscite, lato, costi, funding, monete e pezzo; i filtri restano (gli ingressi si pescano dove i filtri
+  sono veri), tanti segnali quanti quelli della strategia. Si legge quanti gemelli fanno meglio (EV almeno quello della
+  strategia). Non decide niente e non è una prova: niente nel conto.
 
 ## §3 · La pipeline
 
@@ -99,14 +103,17 @@ e indicatore TradingView sono fuori da questo incarico.
    80 e 95, il target senza vicini. Lo zoom (giri successivi attorno alle migliori) non c'è più dal 29/11
    (`docs/82` §16, D3 = A): con tutti i numeri fermi non aveva niente da cercare.
 6. **Selezione:** sui dati di selezione, parametri congelati, condizione di qualità 2 e test individuale; famiglie fra
-   le sopravvissute. Dal 20/11 (`docs/82` §14.3) la condizione 2 non ha più P(EV<0): decide già il t.
+   le sopravvissute. Dal 20/11 (`docs/82` §14.3) la condizione 2 non ha più P(EV<0): decide già il t. Dal 29/11
+   (`docs/82` §16, parte B) dopo la selezione ogni strategia della tabella (scartate comprese) ha il suo gemello a
+   ingresso casuale su ricerca e su selezione, solo da leggere, salvato nella cartella della ricerca.
 7. **Conto delle prove, da leggere:** ogni strategia valutata è contata; la scheda mostra il totale e la soglia che
    corrisponderebbe a quel totale, accanto al test individuale. Il conto **non decide**.
 8. **Cassaforte:** le strategie scelte si congelano e si scrivono nel registro **prima** di leggere una barra; poi si
    valutano sulla cassaforte con il test individuale. Il registro (data, strategie, esito) è un file di annotazioni,
    solo in aggiunta, che non ferma niente (10/11), e tiene il numero di strategie entrate in quella cassaforte (da
    leggere). Una strategia può rientrare quante volte si
-   vuole (10/11); un parametro cambiato è una strategia nuova.
+   vuole (10/11); un parametro cambiato è una strategia nuova. Dal 29/11 le strategie entrate hanno anche il gemello sul
+   pezzo di cassaforte, calcolato dopo il sigillo, solo da leggere.
 9. **MM, stress test, verifica dei trade:** riuso di quanto fa il Lab alle schermate 7, 9 e 8. Dal 20/11 (`docs/82`
    §14.4) MM e stress test su tutte le monete insieme (trade in ordine d'ingresso, leva sulle posizioni aperte, Monte
    Carlo a giorni interi); la verifica moneta per moneta.

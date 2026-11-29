@@ -51,6 +51,12 @@ La selezione (P6, L4a). Finito l'altopiano, le sopravvissute vanno sul pezzo di 
 l'esito si scrive in selezione.json; alla ripresa si rilegge. Il conto delle prove dell'asset e la soglia che gli
 corrisponde stanno accanto al test individuale, solo da leggere (P7).
 
+Il gemello a ingresso casuale (docs/82 §16, parte B). Dopo la selezione, per ogni strategia della tabella della
+selezione (le sopravvissute dell'altopiano, scartate comprese: G3 = A), il gemello (gemello.py) su ricerca e su
+selezione, 50 estrazioni con il seme dell'id della strategia: si scrive in gemello.json (FILE_GEMELLO) e alla ripresa si
+rilegge. Solo da leggere: nessuna riga nel file delle prove, nessun esito dipende dal gemello. Gira nel processo
+principale, con 1 o 3 processi gli stessi numeri.
+
 Ripresa e processi. Il seme di una teoria nasce da seme della ricerca + id della teoria: il risultato non dipende
 dall'ordine né dal numero di processi. Ogni teoria finita si scrive su disco, nell'ordine delle teorie; alla ripresa si
 saltano quelle già scritte, e il risultato è identico bit per bit. Le teorie del turno 2 nascono solo dai risultati del
@@ -79,6 +85,7 @@ from engine.indicatori import aggiungi_indicatori
 from engine.simboli import pip_symbol
 from engine.stagionalita import barre_settimana
 
+from . import gemello as gem_mod
 from . import registro
 from . import selezione as sel_mod
 from .blocchi import BARRE_MINIME, CALCOLI_NUOVI, MINUTI_TIMEFRAME, PERCENTILI_STOP, blocchi_da_config
@@ -103,6 +110,7 @@ NESSUN_TRIGGER = ("nessun trigger è nella rosa, né long né short, sul pezzo d
                   "(non resta un trigger).")
 FILE_SELEZIONE = "selezione.json"
 FILE_ROSA = "rosa.json"                        # S2 (docs/82 §14.8): la rosa e i valori degeneri, salvati dalla cella 1
+FILE_GEMELLO = "gemello.json"                  # docs/82 §16, parte B: il gemello di ogni strategia, solo da leggere
 
 
 class NessunTrigger(ValueError):
@@ -656,6 +664,7 @@ class EsitoRicerca:
     selezione: "sel_mod.Selezione | None" = None
     conto: dict = field(default_factory=dict)
     rosa: list = field(default_factory=list)               # docs/82 §13: una riga per trigger misurato e orizzonte
+    gemello: dict = field(default_factory=dict)            # docs/82 §16: {id_strategia: {"ricerca": …, "selezione": …}}
 
 
 def _tabelle(ris_1: list[dict], ris_2: list[dict], al_passo_2: list[str], ris_t2: list[dict] = ()):
@@ -816,12 +825,17 @@ def lancia(config: dict, cartella_dati, *, ferma_dopo: int | None = None, verbos
     selezione = _selezione(cartella, vive, pezzi, config, id_ricerca, prove)
     pezzi.verifica_impronte()
     tempi["selezione_s"] = time.perf_counter() - t0
+    # ---------------------------------------------------------- il gemello a ingresso casuale (docs/82 §16, parte B)
+    t0 = time.perf_counter()
+    gemelli = _gemelli(cartella, selezione, pezzi, config, prep)
+    pezzi.verifica_impronte()
+    tempi["gemello_s"] = time.perf_counter() - t0
     k = registro.conto_prove(cartella_dati, monete, timeframe)
     conto = {"questa_ricerca": sum(1 for c in prove.chiavi if c[0] == id_ricerca), "asset": k,
              "soglia_da_leggere": soglia_rumore(k, config["test_individuale"]["alfa"]) if k else None}
     selezione = sel_mod.con_conto(selezione, conto)
     esito = _esito(id_ricerca, cartella, True, prep, ris_1, ris_2, al_passo_2, prove, t_inizio, tempi, selezione,
-                   conto, ris_t2=ris_t2, n_turno_2=len(teorie_2))
+                   conto, ris_t2=ris_t2, n_turno_2=len(teorie_2), gemello=gemelli)
     if not any(e.get("tipo") == "fine_ricerca" and e.get("id_ricerca") == id_ricerca
                and e.get("macchina") == registro.macchina() for e in registro.leggi_registro(base)):
         registro.scrivi_evento(base, {
@@ -853,8 +867,38 @@ def _selezione(cartella, vive, pezzi, config, id_ricerca, prove) -> "sel_mod.Sel
                              per_moneta=pd.DataFrame(dati["per_moneta"], columns=sel_mod.COLONNE_MONETA))
 
 
+def _gemelli(cartella, selezione, pezzi, config, prep: Preparazione) -> dict:
+    """
+    (docs/82 §16, parte B) Il gemello di ogni strategia della tabella della selezione, su ricerca e su selezione, scritto
+    una volta in gemello.json e da lì riletto (ripresa). Nessuna prova. Ritorna {id_strategia: {"ricerca", "selezione"}}.
+    """
+    percorso = os.path.join(cartella, FILE_GEMELLO)
+    ids = list(selezione.tabella["id_strategia"])
+    if not os.path.exists(percorso):
+        monete, timeframe = config["monete"], config["timeframe"]
+        v_ric = prep.lavoro.valutatore
+        v_sel = (sel_mod.valutatore_lista(config, {m: sel_mod.pezzo_selezione(pezzi[m]) for m in monete})
+                 if ids else None)
+        righe = []
+        for r in selezione.tabella.to_dict("records"):
+            s = sel_mod.strategia_da_riga(r, monete, timeframe)
+            righe.append({"id_strategia": r["id_strategia"], **{
+                pezzo: gem_mod.gemello(v, s, gem_mod.ESTRAZIONI, gem_mod.seme_gemello(config["seme"], r["id_strategia"],
+                                                                                     pezzo))
+                for pezzo, v in (("ricerca", v_ric), ("selezione", v_sel))}})
+        testo = registro.json_riga({"estrazioni": gem_mod.ESTRAZIONI, "strategie": righe})
+        with open(percorso + ".tmp", "w", encoding="utf-8") as f:
+            f.write(testo + "\n")
+        os.replace(percorso + ".tmp", percorso)
+    with open(percorso, encoding="utf-8") as f:
+        dati = json.loads(f.read())
+    if [x["id_strategia"] for x in dati["strategie"]] != ids:
+        raise ValueError(f"{percorso}: le strategie non sono quelle della selezione di questa ricerca: la ripresa si ferma.")
+    return {x["id_strategia"]: {"ricerca": x["ricerca"], "selezione": x["selezione"]} for x in dati["strategie"]}
+
+
 def _esito(id_ricerca, cartella, finita, prep, ris_1, ris_2, al_passo_2, prove, t_inizio, tempi, selezione=None,
-           conto=None, ris_t2=(), n_turno_2: int | None = None) -> EsitoRicerca:
+           conto=None, ris_t2=(), n_turno_2: int | None = None, gemello: dict | None = None) -> EsitoRicerca:
     """L'esito, anche a metà. imbuto (C2, §13): rosa_misurati e rosa_entrano (trigger), turno_1 (teorie),
     turno_1_tenute, turno_2 (teorie; 0 finché il turno 1 non è finito), turno_2_tenute, passo_2 (teorie fatte
     all'altopiano, docs/82 §16), altopiano (quelle che reggono), e a ricerca finita selezione e scelte."""
@@ -872,4 +916,4 @@ def _esito(id_ricerca, cartella, finita, prep, ris_1, ris_2, al_passo_2, prove, 
     return EsitoRicerca(id_ricerca, cartella, finita, imbuto, p1, p2, vive,
                         sum(1 for k in prove.chiavi if k[0] == id_ricerca), prep.budget_massimo, prep.tolte,
                         _degeneri_altopiano(ris_2, prep.tolte), prep.resoconto, time.perf_counter() - t_inizio, tempi,
-                        selezione, dict(conto or {}), list(prep.rosa))
+                        selezione, dict(conto or {}), list(prep.rosa), dict(gemello or {}))

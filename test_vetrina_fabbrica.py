@@ -285,6 +285,15 @@ def _celle(radice):
     check("12. le strategie rimaste numerate da 1, prima le scelte; ogni riga ha la regola in parole",
           list(tab["numero"]) == list(range(1, len(tab) + 1)) and ordine == sorted(ordine)
           and all(x.startswith("Entra ") for x in tab["regola"]))
+    colonne_g = ["EV gemello ricerca (mediana)", "gemelli meglio ricerca (su 50)", "EV gemello selezione (mediana)",
+                 "gemelli meglio selezione (su 50)"]
+    gem_ok = all(c in tab.columns for c in colonne_g) and all(
+        tab.loc[tab["id_strategia"] == i, "gemelli meglio selezione (su 50)"].iloc[0] == r.gemello[i]["selezione"]["meglio"]
+        and tab.loc[tab["id_strategia"] == i, "EV gemello ricerca (mediana)"].iloc[0] == r.gemello[i]["ricerca"]["ev_mediana"]
+        for i in tab["id_strategia"])
+    check("12b. (docs/82 §16, parte B) la 4 ha quattro colonne del gemello, una riga per strategia, scartate comprese: EV "
+          "mediano dei gemelli e quanti gemelli fanno meglio, su ricerca e su selezione (da gemello.json)",
+          gem_ok and set(r.gemello) == set(tab["id_strategia"]), str([c for c in colonne_g if c not in tab.columns]))
 
     print("\n5 · La cassaforte")
     prima = _registro_bytes(d)
@@ -301,8 +310,11 @@ def _celle(radice):
     c = _zitto(vf.cassaforte, r, "tutte le scelte")
     scelte = list(tab[tab["esito"] == "scelta"]["id_strategia"])
     n_ingressi = len(_eventi(d, INGRESSO))
-    check("16. «tutte le scelte»: entrano le scelte, un ingresso e un esito nel registro",
-          c is not None and sorted(c.trade) == sorted(scelte) and n_ingressi == 1 and len(_eventi(d, ESITO)) == 1)
+    check("16. «tutte le scelte»: entrano le scelte, un ingresso e un esito nel registro; il gemello in cassaforte per "
+          "ognuna (docs/82 §16), nella tabella e nell'esito",
+          c is not None and sorted(c.trade) == sorted(scelte) and n_ingressi == 1 and len(_eventi(d, ESITO)) == 1
+          and sorted(c.gemello) == sorted(scelte) and {"ev_gemello", "gemelli_meglio"} <= set(c.tabella.columns)
+          and all("gemelli_meglio" in x for x in _eventi(d, ESITO)[0]["risultati"]))
     c2 = _zitto(vf.cassaforte, r, "tutte le scelte")
     dopo = _registro_bytes(d)
     c3 = _zitto(vf.cassaforte, r, "")

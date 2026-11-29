@@ -32,6 +32,10 @@ L'ordine di `entra`, che è la regola (docs/82 P8):
   decide nulla.
 - Il registro è un file di annotazioni, solo in aggiunta (10/11, scelta B): niente catena di impronte, non ferma
   niente (registro.py). PC e Colab che scrivono nello stesso momento, prima che Drive sincronizzi, non si vedono.
+- Il gemello a ingresso casuale (docs/82 §16, parte B): per ogni strategia entrata, dopo il sigillo (l'ingresso è già
+  nel registro e i dati della cassaforte sono aperti), il gemello sul pezzo di cassaforte (gemello.py, 50 estrazioni,
+  seme dell'id della strategia), solo da leggere: colonne «ev_gemello» (l'EV mediano dei gemelli) e «gemelli_meglio»
+  nella tabella e nell'esito del registro, il dizionario intero in EsitoCassaforte.gemello. Nessuna prova in più.
 """
 from __future__ import annotations
 
@@ -47,6 +51,7 @@ from engine.giudizio import soglia_rumore
 from engine.indicatori import aggiungi_indicatori
 from engine.metriche import pips_per_trade
 
+from . import gemello as gem_mod
 from . import registro
 from .config import cartella_asset, controlla_config, impronta_config, nome_lista
 from .dati import Confini, PermessoCassaforte, _utc, carica_pezzi, imposta_mercato_crypto
@@ -179,6 +184,7 @@ class EsitoCassaforte:
     pezzi: object = None              # dati.PezziLista: ricerca e selezione di ogni moneta
     pezzo: dict = field(default_factory=dict)          # {symbol: PezzoCassaforte}: i tre pezzi attaccati (passo 9)
     per_moneta: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=COLONNE_MONETA))
+    gemello: dict = field(default_factory=dict)        # {id_strategia: gemello.gemello sul pezzo di cassaforte}
 
 
 def misure_trade(trade_per_moneta: dict, valutatore, H: int):
@@ -204,20 +210,23 @@ def _valuta(config, pezzi, aperte: dict, righe_sel: pd.DataFrame):
     p = {m: pezzo_cassaforte(pezzi[m], aperte[m]) for m in monete}
     v = valutatore_lista(config, p)
     soglia = soglia_test(config["test_individuale"]["alfa"])
-    righe, trade, per_moneta = [], {}, []
+    righe, trade, per_moneta, gemelli = [], {}, [], {}
     for r in righe_sel.to_dict("records"):
         s = strategia_da_riga(r, monete, config["timeframe"])
         t = {m: trade_completi(s, v.per_moneta[m], p[m].costi) for m in monete}
         mis, per = misure_trade(t, v, durata_uscita(s))
         passa = bool(mis.t == mis.t and mis.t >= soglia)
+        g = gem_mod.gemello(v, s, gem_mod.ESTRAZIONI, gem_mod.seme_gemello(config["seme"], r["id_strategia"], PEZZO))
         righe.append({"teoria": r["teoria"], "id_strategia": r["id_strategia"], "lato": NOME_LATO[s.lato],
                       "t_selezione": r["t"], "ev_atr_selezione": r["ev_atr"], **mis.come_dict(), "soglia_test": soglia,
                       "esito": "passa" if passa else "non passa",
                       "motivo": "" if passa else (f"t {mis.t:.2f} sotto {soglia:.2f}" if mis.t == mis.t
-                                                  else "t non calcolabile")})
+                                                  else "t non calcolabile"),
+                      "ev_gemello": g["ev_mediana"], "gemelli_meglio": g["meglio"]})
         per_moneta += righe_per_moneta(r["id_strategia"], per)
         trade[r["id_strategia"]] = t
-    return pd.DataFrame(righe), trade, p, pd.DataFrame(per_moneta, columns=COLONNE_MONETA)
+        gemelli[r["id_strategia"]] = g
+    return pd.DataFrame(righe), trade, p, pd.DataFrame(per_moneta, columns=COLONNE_MONETA), gemelli
 
 
 def _apri_e_valuta(cartella_dati, config, base, cartella, id_ricerca, ingressi: list[dict], tabella_sel,
@@ -233,7 +242,7 @@ def _apri_e_valuta(cartella_dati, config, base, cartella, id_ricerca, ingressi: 
     aperte = {m: pezzi[m].apri_cassaforte(PermessoCassaforte(m, timeframe, confini.tratto_cassaforte)) for m in monete}
     ids = list(dict.fromkeys(s["id_strategia"] for e in ingressi for s in e["strategie"]))
     righe_sel = tabella_sel.set_index("id_strategia").loc[ids].reset_index()
-    tab, trade, pezzo, per_moneta = _valuta(config, pezzi, aperte, righe_sel)
+    tab, trade, pezzo, per_moneta, gemelli = _valuta(config, pezzi, aperte, righe_sel)
     prove = registro.FileProve(cartella)
     prove.aggiungi([{"id_ricerca": id_ricerca, "pezzo": PEZZO, "fase": FASE, "teoria": r.teoria,
                      "id_strategia": r.id_strategia, "trade": r.trade, "ev_atr": r.ev_atr, "t": r.t}
@@ -255,11 +264,12 @@ def _apri_e_valuta(cartella_dati, config, base, cartella, id_ricerca, ingressi: 
             registro.scrivi_evento(base, {
                 "tipo": ESITO, "id_ricerca": id_ricerca, "tratto": e["tratto"],
                 "ingresso": {"macchina": e["macchina"], "n": e["n"]},
-                "risultati": sotto[["id_strategia", "trade", "ev_atr", "ev_bp", "t", "soglia_test", "esito"]]
-                .to_dict("records"),
+                "risultati": sotto[["id_strategia", "trade", "ev_atr", "ev_bp", "t", "soglia_test", "esito",
+                                    "ev_gemello", "gemelli_meglio"]].to_dict("records"),
                 "prove": {"asset": conto["asset"], "soglia_da_leggere": conto["soglia_da_leggere"]},
                 "entrate_nel_tratto": conto["entrate_nel_tratto"]})
-    return EsitoCassaforte(ingressi[0]["tratto"], tab, trade, ingressi, conto, config, pezzi, pezzo, per_moneta)
+    return EsitoCassaforte(ingressi[0]["tratto"], tab, trade, ingressi, conto, config, pezzi, pezzo, per_moneta,
+                           gemelli)
 
 
 # ------------------------------------------------------------------ le funzioni pubbliche

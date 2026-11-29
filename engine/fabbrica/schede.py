@@ -23,6 +23,8 @@ Le schede della fabbrica (docs/82 P10 e §6, lavoro L5a): un .json e un .md per 
 - Dal 20/11 (docs/82 §14, versione 2 della scheda): la strategia vale per la lista di monete della config; EV,
   drawdown e totale in ATR (decide l'ATR), i bp accanto; sotto il cammino la tabella per moneta (selezione e
   cassaforte: trade, EV, t), solo da leggere. I trade si rifanno moneta per moneta.
+- Dal 29/11 (docs/82 §16, parte B): la sezione «Il gemello a ingresso casuale», una riga per pezzo (ricerca, selezione,
+  cassaforte), solo da leggere (gemello.in_parole); nel .json il campo «gemello».
 """
 from __future__ import annotations
 
@@ -542,6 +544,9 @@ def componi_scheda(esito_ricerca, esito_cas, id_strat: str, mm: dict | None = No
         "cassaforte": {"data": ingresso.get("quando"), "tratto": esito_cas.tratto, "esito": cas.get("esito"),
                        "entrate_nel_tratto": esito_cas.conto.get("entrate_nel_tratto")},
         "blocchi_esclusi": esclusi_dalla_config(config),
+        "gemello": {"ricerca": (getattr(esito_ricerca, "gemello", {}) or {}).get(id_strat, {}).get("ricerca"),
+                    "selezione": (getattr(esito_ricerca, "gemello", {}) or {}).get(id_strat, {}).get("selezione"),
+                    "cassaforte": (getattr(esito_cas, "gemello", {}) or {}).get(id_strat)},
         "rosa_trigger": {"misurati": len({(r["lato"], r["blocco"]) for r in esito_ricerca.rosa}),
                          "prove": len(esito_ricerca.rosa),
                          "entrano": [r for r in esito_ricerca.rosa if r["nella_rosa"]]},
@@ -550,6 +555,11 @@ def componi_scheda(esito_ricerca, esito_cas, id_strat: str, mm: dict | None = No
         "software": commit_software(),
     }
     return _pulito(sc)
+
+
+def _gemello_in_parole(g, pezzo: str) -> str:
+    from .gemello import in_parole
+    return in_parole(g, pezzo)
 
 
 def _tipo(nome: str) -> str:
@@ -637,6 +647,12 @@ def testo_md(sc: dict) -> str:
              *_tabella_md([{**r, "moneta": r["moneta"].rsplit("_", 1)[1].removesuffix("USDT")}
                            for r in sc.get("per_moneta") or []],
                           ["pezzo", "moneta", "trade", "ev_atr", "ev_bp", "t"]), "",
+             "## Il gemello a ingresso casuale",
+             "La stessa strategia con ingressi a caso al posto del trigger, 50 volte: i filtri, le uscite e i costi restano. "
+             "Solo da leggere: sulla ricerca dice poco (la strategia è stata scelta lì), sulla selezione di più, in "
+             "cassaforte è pulito.", "",
+             *[f"- {_gemello_in_parole((sc.get('gemello') or {}).get(p), p)}" for p in ("ricerca", "selezione", "cassaforte")],
+             "",
              "## Da leggere",
              f"- Prove di questa ricerca: {_f(pr['questa_ricerca'])}; su questo asset: {_f(pr['asset'])}; soglia "
              f"corrispondente: {_f(pr['soglia_da_leggere'])}.",

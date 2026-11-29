@@ -2326,3 +2326,111 @@ gemello conta di più, §16.5).
 - A toglie l'adattamento delle uscite, non quello dei filtri: il turno 2 sceglie ancora un secondo filtro fra circa
   3.700 teorie per il t del pezzo di ricerca. Se Mattia vuole, se ne parla a parte, dopo aver visto il gemello sulle
   scartate.
+
+### §16.10 · Fatta (29/11): codice, collaudi, tempi
+
+Un ramo solo (`uscite-standard-gemello`, PR #126), due commit: A, poi B. Lab, Grid Search, il motore, `rosa.py`,
+`exit_search_bt.soglie_adattive` e i cataloghi non cambiano: niente prove d'identità, bastano le suite. Nessuna ricerca
+vera lanciata: `RICERCHE_VERE` resta quella del 15/11 e si aggiorna dopo la prima ricerca vera con A, che lancia Mattia
+dal notebook (la stima della cella 1 resta quella del codice di oggi, vedi sotto).
+
+**Codice, parte A** (alla lettera di §16.2–§16.4; modifiche non additive, dichiarate):
+- `engine/fabbrica/blocchi.py`: `GRIGLIE_USCITA` esce; le uscite hanno il valore standard (`VALORI_STANDARD_USCITA`: stop
+  90, target spento) e la durata in barre dagli orizzonti della rosa della config (`rosa.orizzonti_barre`, 4, 16, 32;
+  `ORIZZONTI_STANDARD` se la config non ha la rosa). La durata non si scrive nell'uscita: `durata_ore` o `durata_barre`
+  nella config dell'uscita fermano la config. Una config scritta a mano può dare altri percentili dello stop e il
+  target. `PERCENTILI_STOP` (70, 80, 90, 95): la scala da cui l'altopiano prende i vicini dello stop.
+- `engine/fabbrica/cache.py`: `BARRE_FINESTRA_SOGLIE = 500` al posto di `ORE_FINESTRA_SOGLIE` (D4 = A);
+  `soglie_uscita(barre, …)` prende la durata in barre.
+- `engine/fabbrica/generatore.py`: `orizzonti_rosa(rosa)` = {(trigger, lato): orizzonti a cui è nella rosa};
+  `SpazioTeoria(…, orizzonti)` tiene per la durata solo quelli del trigger della teoria (1–3 punti; un trigger senza
+  orizzonte si ferma). Senza `orizzonti` (solo nei collaudi) tutte e tre le durate.
+- `engine/fabbrica/ricerca.py`: lo zoom esce (D3 = A: `Asse`, `assi_teoria`, `passi_zoom`, `spazio_giro`, `zoom` tolti;
+  `cerca`, il genetico con le prove contate, resta per il passo 1 di una config scritta a mano); `passo_2` è solo
+  l'altopiano, con le candidate prese dal passo 1; `vicini` muove lo stop sulla scala 70, 80, 90, 95 (90 → 80 e 95,
+  D2 = A); `prepara` calcola gli orizzonti dalla rosa e li passa ai processi; `degeneri_zoom` diventa
+  `degeneri_altopiano` (anche nel registro e in `riepilogo.json`); l'avanzamento dice «altopiano».
+- `engine/fabbrica/config.py`: `VERSIONE = 7`; nel `budget` escono `giri_zoom` e `prove_per_giro`,
+  `per_teoria_passo_1` = 3; `budget_massimo` = (turno 1 + turno 2 al massimo) × 3 + teorie × 60 + 2 × teorie.
+- `engine/fabbrica/schede.py`: l'uscita in barre con il tempo fra parentesi («esce dopo 16 barre (2,7 giorni), … oppure
+  allo stop del 90° percentile …; target spento (valori standard dell'uscita)»), da 48 ore in su in giorni (anche i
+  quattro blocchi); il passo «zoom e altopiano» del cammino diventa «altopiano». `engine/fabbrica/sessione.py`: la
+  finestra della verifica e del money management 500 barre su ogni timeframe.
+- `engine/vetrina_fabbrica.py`: l'imbuto con «altopiano: teorie» al posto di «zoom: teorie»; `RICERCHE_VERE` invariata.
+- Il notebook (solo markdown), `docs/00`, `docs/81_FABBRICA_STRATEGIE.md` (§2, §3 punti 4–6 e 8, §4, §5), questo §16.
+
+**Codice, parte B** (alla lettera di §16.5–§16.7; additivo):
+- `engine/fabbrica/gemello.py`, nuovo: `basi` (per moneta i segnali della strategia e le barre candidate: filtri veri,
+  fuori dalla quarantena, stop e target noti alla barra d'ingresso, ATR noto al segnale), `pesca` (un'estrazione),
+  `gemello(valutatore_lista, strategia, estrazioni, seme)` (EV della strategia, EV mediano con 10° e 90° percentile,
+  gemelli che fanno meglio, trade mediani), `seme_gemello` (seme della ricerca + id della strategia + pezzo),
+  `in_parole` (la riga della scheda).
+- `engine/fabbrica/valutatore.py`, solo aggiunte: `Valutatore.segnali` dà anche «candidate» (il segnale è lo stesso, al
+  bit); `trade`, `netti`, `ValutatoreLista.per_trade` e `valuta` accettano i segnali dati (facoltativi).
+- `engine/fabbrica/ricerca.py`: dopo la selezione il gemello di ogni strategia della tabella della selezione (G3 = A) su
+  ricerca e selezione, nel processo principale, in `gemello.json` (`FILE_GEMELLO`), riletto alla ripresa;
+  `EsitoRicerca.gemello`. Nessuna riga nel file delle prove.
+- `engine/fabbrica/cassaforte.py`: per le strategie entrate, dopo il sigillo, il gemello sul pezzo di cassaforte:
+  colonne `ev_gemello` e `gemelli_meglio` nella tabella e nell'esito del registro, `EsitoCassaforte.gemello`.
+- `engine/vetrina_fabbrica.py`: la 4 con le quattro colonne del gemello e una nota; la 5 con le due della cassaforte.
+  `engine/fabbrica/schede.py`: la sezione «Il gemello a ingresso casuale» (una riga per pezzo) e il campo `gemello`.
+- Il notebook (markdown: glossario e «Come leggere» delle celle 4 e 5), `docs/00`, `docs/81_FABBRICA_STRATEGIE.md` (§2,
+  §3 punti 6 e 8), `suite_rapida.py` (la suite nuova).
+
+**Collaudi.** Dati sintetici, nessun dato vero. Parte A (suite aggiornate): con la config standard, da M1 a D1, ogni
+uscita ha stop 90, target spento, finestra di 500 barre e per durata gli orizzonti della rosa (`test_fabbrica_blocchi`
+125b); ogni teoria ha da 1 a 3 punti, uno per orizzonte a cui il suo trigger è nella rosa, griglia completa, mai il
+genetico, anche nella ricerca (`test_fabbrica_ricerca`, sezione «§12 e §16»); nessuna prova con fase «zoom» e l'imbuto
+senza la riga dello zoom (ricerca 19 e «§16», notebook 11); i vicini dell'altopiano fatti a mano (4 → 3 e 5, 16 → 14 e
+18, 32 → 27 e 37, stop 90 → 80 e 95, il target senza vicini; un vicino degenere si scarta e non conta, ricerca 38);
+`budget_massimo` con la formula nuova (25.680 su H4 con 1.260 teorie e 29 filtri, `test_fabbrica_dati` 34; ricerca 18)
+e il budget mai superato; un vantaggio piantato a 16 barre: Donchian long entra nella rosa e arriva oltre la selezione
+con la durata 16 (ricerca, «§16»); un vantaggio di 12 barre sceglie la durata 16, l'orizzonte più vicino
+(`test_fabbrica_selezione` 25); fermata e ripresa = corsa unica, 1 processo = 3, cassaforte avvelenata = ricerca
+identica, su M15, M5, H1 e spot (ricerca); una config della versione 6 si ferma con il messaggio (ricerca, `test_vetrina_fabbrica`
+34–35, `test_fabbrica_dati` 32); il notebook intero due volte (`test_notebook_fabbrica`). Parte B
+(`test_fabbrica_gemello.py`, nuova, 11 collaudi): con i segnali della strategia il gemello ridà i numeri della
+strategia al bit, su ricerca e selezione, con due monete; i segnali pescati sono quanti quelli della strategia, senza
+ripetere, solo su barre candidate con i filtri veri; stesso seme = stessi numeri, 1 processo = 3; 16 trigger a caso
+costruiti: in media 26,8 gemelli su 50 fanno meglio; un vantaggio piantato: 0 su 50; nessuna prova dal gemello (rifatto
+da capo, `gemello.json` e file delle prove identici al bit); fermata e ripresa; cassaforte avvelenata = ricerca
+identica, gemello compreso; in cassaforte il gemello solo dopo il sigillo, con l'EV del motore completo, scritto con
+l'esito, nessuna prova in più. Le celle 4 e 5 (`test_vetrina_fabbrica` 12b e 16) e la scheda (`test_fabbrica_schede`:
+il campo `gemello` e la sezione con le tre righe). Suite completa prima della PR: vedi la descrizione della PR.
+
+**Tempi misurati sui collaudi** (PC di Mattia, dati sintetici; nessuna ricerca vera).
+- **Una ricerca piccola, config standard intera** (tutto il catalogo e i 1.492 generati), una moneta sintetica M15,
+  16.000 barre di ricerca: stessa rosa (2.394 trigger misurati, 4 nella ricerca), 372 teorie al turno 1, circa 2.950 al
+  turno 2, 150 all'altopiano.
+
+  | | codice di prima (zoom) | codice nuovo |
+  |---|---|---|
+  | prove (rosa compresa: 7.174) / massimo | 142.491 / 238.680 | 14.091 / 23.466 |
+  | preparazione (rosa) | 20 s | 20 s |
+  | turno 1 / turno 2, 1 processo | 10,2 / 53,1 s | 0,8 / 5,6 s |
+  | zoom e altopiano → altopiano, 1 processo | 28,0 s | 0,9 s |
+  | selezione | 2,9 s | 1,7 s |
+  | gemello (150 strategie × 2 pezzi × 50) | — | 8,6 s |
+  | **cella 2 intera, 1 processo** | **116 s** | **38 s** |
+  | **cella 2 intera, 3 processi** | **89 s** | **59 s** |
+
+  Con 3 processi il codice nuovo è più lento che con 1 (turno 1 6,7 s contro 0,8): ogni processo prepara da sé
+  monete, indicatori e soglie, e con 1–3 prove per teoria questo lavoro di avvio pesa più delle prove. È la parte «che va
+  con le teorie» della forchetta di §16.3: il tempo vero su H4 lo dice la prima ricerca vera. Visto a parte, da decidere
+  insieme: se lo conferma, su H4 basta 1 processo (oggi `processi` è un campo della cella 1, di base 3).
+- **Il gemello:** 0,6–0,9 ms per estrazione su 16.000 barre di una moneta (§16.6 misurava 1 ms su H4 con 5 monete); nella
+  ricerca piccola 15.000 estrazioni in 8,6 s, nel processo principale.
+- **Le suite:** `test_fabbrica_ricerca` 267 s, `test_fabbrica_gemello` 45 s, `test_fabbrica_monete` 330 s (3 alla volta).
+
+**Cosa vedrà Mattia al primo giro su H4** (5 monete, config standard, stima dai numeri di §16.1 e §16.3; il tempo vero lo
+dice la cella 2):
+- **Cella 1:** la rosa come oggi; «Turno 1: 1.260 teorie; turno 2: al massimo 4.200; al massimo 25.680 prove (tetto
+  30.000)», con i numeri della rosa del giorno. La stima del tempo viene ancora da `RICERCHE_VERE` (15/11, con lo zoom):
+  per 25.680 prove su circa 37.000 barre dà «meno di un minuto» (circa 0,3–0,5 minuti), più corta del vero (§16.3:
+  da 0,5 a 1,6 minuti, più circa 10 secondi di gemello). Impronta nuova: è una ricerca nuova (versione 7).
+- **Cella 2:** «turno 1: teoria … di 1.260», «turno 2: … di circa 3.700», «altopiano: … di 150»; alla fine circa 15.000
+  prove (rosa compresa) e le combinazioni degeneri «scartate dall'altopiano».
+- **Cella 3:** l'imbuto con «altopiano: teorie» (al massimo 150) → «altopiano: reggono», nessuna riga dello zoom.
+- **Cella 4:** le regole con l'uscita standard (per esempio «esce dopo 16 barre (2,7 giorni), … oppure allo stop del 90°
+  percentile …; target spento (valori standard dell'uscita)»); quattro colonne del gemello (EV mediano e gemelli che
+  fanno meglio, su ricerca e selezione) per ogni strategia, anche fra le scartate.

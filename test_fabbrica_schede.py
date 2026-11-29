@@ -60,7 +60,7 @@ ATTESI = {
 }
 CAMPI_SCHEDA = ("id_strategia", "id_ricerca", "impronta_config", "impronte_dati", "monete", "timeframe", "lato",
                 "blocchi", "uscita", "regole", "esiti", "altopiano", "test_individuale", "prove", "cassaforte", "mm",
-                "stress", "software", "blocchi_esclusi", "verifica", "turno", "rosa_trigger", "per_moneta")
+                "stress", "software", "blocchi_esclusi", "verifica", "turno", "rosa_trigger", "per_moneta", "gemello")
 
 
 def check(nome: str, ok: bool, dettaglio: str = "") -> None:
@@ -285,17 +285,20 @@ def _giro(radice, symbol, timeframe, confini):
                                                        "selezione", "cassaforte"]
           and letta["turno"] in (1, 2) and letta["rosa_trigger"]["prove"] == len(e.rosa) > 0
           and letta["rosa_trigger"]["entrano"] == json.loads(json.dumps([r for r in e.rosa if r["nella_rosa"]]))
-          and letta["rosa_trigger"]["entrano"])
+          and letta["rosa_trigger"]["entrano"]
+          and letta["gemello"] == json.loads(json.dumps({**e.gemello[id0], "cassaforte": c.gemello[id0]}))
+          and letta["gemello"]["cassaforte"]["estrazioni"] == 50)
     with open(md, encoding="utf-8") as f:
         testo = f.read()
     sezioni = ("## Regole", "## Da dove viene", "## Il cammino", "## Da leggere", "## Verifica dei trade",
                "## Money management e stress test", "## Blocchi tolti su questo timeframe",
-               "## La rosa dei trigger")
+               "## La rosa dei trigger", "## Il gemello a ingresso casuale")
     check(f"{n + 2}. il .md ha le sezioni, le regole in parole, «non calcolati» senza la 6, e finisce con la frase "
           f"«{sch.FRASE_FINALE}»", all(x in testo for x in sezioni) and testo.rstrip().endswith(sch.FRASE_FINALE)
           and all(r in testo for r in letta["regole"]) and "esegui la 6" in testo
           and f"- Turno {letta['turno']} del passo 1" in testo and "trigger misurati sul pezzo di ricerca" in testo
           and "Moneta per moneta" in testo and "ev_atr" in testo
+          and all(f"- {p.capitalize()}: EV " in testo for p in ("ricerca", "selezione", "cassaforte"))
           and sch.leggi_scheda(md) == letta)
     altra = json.loads(json.dumps(letta))
     chiave = next(iter(altra["strategia"]["valori"][altra["strategia"]["trigger"]]), None)

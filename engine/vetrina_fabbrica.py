@@ -46,6 +46,9 @@ sessione_da_strategia (docs/82 §2 e P9); le altre in L5a (08/11), una per cella
 - Dal 29/11 (docs/82 §16, parte A) la config è la versione 7: le uscite sul valore standard (durata = l'orizzonte della
   rosa del trigger, stop 90, target spento), niente zoom: la 2 dice turno 1, turno 2, altopiano; nella 3 la riga «zoom:
   teorie» diventa «altopiano: teorie». Le celle 4–7 su una ricerca della versione 6 si fermano con «ricerca non trovata».
+- Dal 29/11 (docs/82 §16, parte B) il gemello a ingresso casuale, solo da leggere: la 4 ha quattro colonne in più (EV
+  mediano dei gemelli e quanti gemelli fanno meglio, su ricerca e su selezione), la 5 le stesse due sulla cassaforte
+  per le strategie entrate.
 """
 from __future__ import annotations
 
@@ -702,17 +705,26 @@ def strategie_rimaste(r) -> pd.DataFrame:
     Cella 4. Una riga per strategia, numerata (il numero serve alla 5 e alla 6), con la regola in parole e i numeri
     di ricerca e selezione. Le scartate stanno in una sezione chiusa. Accanto, da leggere, il conto delle prove.
     """
+    from engine.fabbrica.gemello import ESTRAZIONI
     _controlla_versione(r)
     config = _config_ricerca(r)
     t = numerate(r)
     p2 = r.passo_2.set_index("teoria")
+    gemelli = getattr(r, "gemello", None) or {}
+    su = f"(su {ESTRAZIONI})"
     righe = []
     for x in t.to_dict("records"):
         ric = p2.loc[x["teoria"]] if x["teoria"] in p2.index else {}
+        g = gemelli.get(x["id_strategia"], {})
+        gr, gs = g.get("ricerca") or {}, g.get("selezione") or {}
         righe.append({"numero": x["numero"], "lato": x["lato"], "regola": _regola_breve(x, config),
                       "trade ricerca": ric.get("trade"), "EV ricerca (ATR)": ric.get("ev_atr"),
-                      "t ricerca": ric.get("t"), "trade selezione": x["trade"], "EV selezione (ATR)": x["ev_atr"],
-                      "EV selezione (bp)": x["ev_bp"], "t selezione": x["t"], "esito": x["esito"],
+                      "t ricerca": ric.get("t"), "EV gemello ricerca (mediana)": gr.get("ev_mediana"),
+                      f"gemelli meglio ricerca {su}": gr.get("meglio"),
+                      "trade selezione": x["trade"], "EV selezione (ATR)": x["ev_atr"],
+                      "EV selezione (bp)": x["ev_bp"], "t selezione": x["t"],
+                      "EV gemello selezione (mediana)": gs.get("ev_mediana"),
+                      f"gemelli meglio selezione {su}": gs.get("meglio"), "esito": x["esito"],
                       "motivo": x["motivo"], "id_strategia": x["id_strategia"]})
     tab = pd.DataFrame(righe)
     vive = tab[tab["esito"] != "scartata"].drop(columns=["motivo", "id_strategia"])
@@ -726,6 +738,10 @@ def strategie_rimaste(r) -> pd.DataFrame:
           f"moneta, al netto dei costi; i bp accanto. Da leggere: {_f(r.conto.get('asset'))} prove su questa lista, "
           f"soglia corrispondente {_f(r.conto.get('soglia_da_leggere'))}. «Stessa famiglia»: entrano quasi negli stessi "
           "momenti di una scelta, che le rappresenta.")
+    _nota(f"Gemello a ingresso casuale, solo da leggere: la stessa strategia con ingressi a caso al posto del trigger "
+          f"({ESTRAZIONI} estrazioni; i filtri, le uscite e i costi restano). «Gemelli meglio» = quanti gemelli hanno un EV "
+          f"almeno uguale a quello della strategia: 0 su {ESTRAZIONI} vuol dire meno del {100 / ESTRAZIONI:g}%. Sulla "
+          "ricerca dice poco (la strategia è stata scelta lì), sulla selezione di più.")
     _per_moneta(r.selezione.per_moneta, t[["id_strategia", "numero"]], "selezione")
     scartate = tab[tab["esito"] == "scartata"].drop(columns=["id_strategia"])
     if len(scartate):
@@ -801,16 +817,20 @@ def cassaforte(r, strategie: str = ""):
     _ESITI_CASSAFORTE[r.id_ricerca] = c
     num = numerate(r).set_index("id_strategia")["numero"]
     tab = c.tabella
+    from engine.fabbrica.gemello import ESTRAZIONI
     vista = pd.DataFrame({"numero": [num.get(i) for i in tab["id_strategia"]], "lato": tab["lato"],
                           "t selezione": tab["t_selezione"], "EV selezione (ATR)": tab["ev_atr_selezione"],
                           "trade cassaforte": tab["trade"], "EV cassaforte (ATR)": tab["ev_atr"],
-                          "EV cassaforte (bp)": tab["ev_bp"], "t cassaforte": tab["t"], "esito": tab["esito"]})
+                          "EV cassaforte (bp)": tab["ev_bp"], "t cassaforte": tab["t"], "esito": tab["esito"],
+                          "EV gemello cassaforte (mediana)": tab["ev_gemello"],
+                          f"gemelli meglio cassaforte (su {ESTRAZIONI})": tab["gemelli_meglio"]})
     _titolo(f"La cassaforte · tratto {c.tratto['id']}")
     _mostra(("", vista.sort_values("numero")))
     _per_moneta(c.per_moneta, numerate(r)[["id_strategia", "numero"]], "cassaforte")
     _nota(f"Decide il t in cassaforte contro {_f(float(tab['soglia_test'].iloc[0]))}. Da leggere: strategie entrate "
           f"finora in questo tratto {_f(c.conto.get('entrate_nel_tratto'))}; prove su questo asset "
-          f"{_f(c.conto.get('asset'))}, soglia corrispondente {_f(c.conto.get('soglia_da_leggere'))}.")
+          f"{_f(c.conto.get('asset'))}, soglia corrispondente {_f(c.conto.get('soglia_da_leggere'))}. Il gemello in "
+          f"cassaforte ({ESTRAZIONI} estrazioni, calcolato dopo il sigillo) è solo da leggere.")
     return c
 
 
