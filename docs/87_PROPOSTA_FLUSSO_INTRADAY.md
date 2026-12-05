@@ -1,13 +1,14 @@
 # 87 · Proposta: flusso degli scambi e intraday senza limite di durata
 
-**Stato: proposta, da rivedere.** **Data:** 5 dicembre 2026. **Risponde a:** `docs/86_INCARICO_FLUSSO_INTRADAY.md`
-(lavoro grande). Solo testo, nessun codice. Le decisioni di `86` §2 sono prese e qui non si riaprono. Ramo
-`proposta-flusso-intraday`, PR in bozza.
+**Stato: proposta con le decisioni di Mattia del 05/12, da rivedere una seconda volta.** **Data:** 5 dicembre 2026.
+**Risponde a:** `docs/86_INCARICO_FLUSSO_INTRADAY.md` (lavoro grande). Solo testo, nessun codice. Le decisioni di `86` §2
+sono prese e qui non si riaprono. La prima revisione non ha rilievi bloccanti; Mattia ha deciso il 05/12 (§8). Ramo
+`proposta-flusso-intraday`, PR #128 in bozza.
 
 **Indice:** §0 In breve · §1 Cosa ho verificato nel codice e sull'exchange · §2 Lavoro 1, il volume comprato a mercato ·
 §3 Lavoro 2, le colonne di flusso · §4 Lavoro 3, funding e 8 orizzonti nella rosa · §5 Lavoro 4, il flusso nella
-fabbrica e nel ML · §6 Il metodo delle misure, Fase A e Fase B · §7 Ordine e tempi di lavoro · §8 Le domande per Mattia ·
-§9 Cosa ho letto
+fabbrica e nel ML · §6 Il metodo delle misure, Fase A e Fase B · §7 Ordine e tempi di lavoro · §8 Le decisioni di
+Mattia · §9 Cosa ho letto
 
 I numeri sui dati veri qui sono solo dimensioni del lavoro e collaudi, non un verdetto (`docs/00`).
 
@@ -48,7 +49,7 @@ nessuna chiave, nessun file scritto.
   `fabbrica/dati.impronta_pezzo` lavora sulle stesse cinque. Una colonna in più nel CSV oggi viene ignorata da tutto il
   codice: è quello che rende il lavoro 1 identico al bit per costruzione.
 - **H2 non è un timeframe del repo:** `exchange.TIMEFRAME_CCXT` e `blocchi.MINUTI_TIMEFRAME` hanno M1, M5, M15, M30, H1,
-  H4, D1. La Fase A chiede H2: domanda Q2 (§8).
+  H4, D1. La Fase A chiede H2: lo scarica lo script, fuori dal repo (§6; §8, decisione 2).
 
 **(b) Il volume comprato a mercato su Binance.**
 - La risposta grezza di Binance per una candela ha **12 campi**; il decimo è *taker buy base asset volume*, il volume
@@ -58,8 +59,8 @@ nessuna chiave, nessun file scritto.
   Volume. Quindi «via ccxt» in `77` era sbagliato (corretto in `77`, vedi sotto).
 - **Si legge dal client di oggi senza funzioni nuove:** ccxt conserva la risposta grezza dell'ultima chiamata in
   `ex.last_json_response`, se si accende `ex.enableLastJsonResponse = True`. La stessa `fetch_ohlcv` di oggi dà quindi
-  le candele e, accanto, le righe grezze con il campo. In alternativa c'è il metodo grezzo di ccxt
-  `fapiPublicGetKlines` (domanda Q1).
+  le candele e, accanto, le righe grezze con il campo. È la strada scelta (§8, decisione 1): l'elenco delle funzioni
+  ammesse di `CLAUDE.md` non cambia.
 - **Verifica sui dati veri** (`fetch_ohlcv` + risposta grezza, 05/12):
 
   | Binance perp BTCUSDT, dal 02/01/2020 00:00 | 1m | 5m | 15m | 30m | 1h | 2h | 4h | 1d |
@@ -136,7 +137,7 @@ dell'incarico.
 **In una frase:** la stessa `fetch_ohlcv` di oggi scarica anche il volume comprato a mercato e lo scrive come colonna in
 più, `TakerBuyVolume`, nel CSV delle candele.
 
-**Come si legge (Q1).** Con A (consiglio): in `apri_exchange` si accende `enableLastJsonResponse`; dopo ogni
+**Come si legge** (§8, decisione 1): in `apri_exchange` si accende `enableLastJsonResponse`; dopo ogni
 `fetch_ohlcv`, `scarica_storico` legge le righe grezze di `ex.last_json_response` e prende il decimo campo, **allineato
 per ora di apertura** (non per posizione: ccxt può togliere righe). Sui perpetual e sullo spot di Binance, per ogni
 timeframe; su Bybit la risposta grezza non ha il campo e la colonna resta vuota (NaN).
@@ -152,7 +153,7 @@ controllo a parte.
 
 **File e funzioni** (nomi indicativi):
 - `engine/exchange.py`:
-  - `apri_exchange(symbol)`: accende `enableLastJsonResponse` (solo con Q1 = A);
+  - `apri_exchange(symbol)`: accende `enableLastJsonResponse`;
   - `scarica_storico(...) -> DataFrame`: Open, High, Low, Close, Volume **e** `TakerBuyVolume` (NaN dove l'exchange
     non lo dà);
   - `ha_volume_comprato(symbol) -> bool`: Binance sì, Bybit no (come `ha_funding`);
@@ -196,8 +197,8 @@ Dopo la prima volta, i secondi di oggi: è la stessa chiamata. I CSV crescono di
 **Prove:** nessuna (sono dati).
 
 **Rischi.** `last_json_response` è un attributo di ccxt che il manuale chiama «non unificato»: una versione futura
-potrebbe cambiarlo (il collaudo con l'exchange finto e la versione del PC lo tengono fermo; con Q1 = B il rischio non
-c'è). Il volume comprato è dell'exchange: su Bybit non c'è, quindi il flusso vale solo per le liste Binance (lavoro 4).
+potrebbe cambiarlo (il collaudo con l'exchange finto e la versione del PC lo tengono fermo: se cambia, il collaudo
+fallisce e si vede subito). Il volume comprato è dell'exchange: su Bybit non c'è, quindi il flusso vale solo per le liste Binance (lavoro 4).
 
 ---
 
@@ -217,7 +218,7 @@ c'è). Il volume comprato è dell'exchange: su Bybit non c'è, quindi il flusso 
 
 - Rendimento in logaritmo e «barra esclusa» per percentile e mediana (come i trigger generati, `docs/83`): sono
   traduzioni nostre della tabella di `86` §3, dichiarate.
-- Vista fabbrica: W = 14, L = 200 (decisione 9). Vista ML: W = 5, 14, 50, 200, L = 200 per tutte (decisione 10).
+- Vista fabbrica: W = 14, L = 200 (`86` decisione 9). Vista ML: W = 5, 14, 50, 200, L = 200 per tutte (`86` decisione 10).
 - **Niente valori dopo un buco:** una finestra che attraversa un buco nei dati dà NaN, per W barre (L + W per `pct` e
   `assorb`); NaN anche dove manca il volume comprato o dove Σ volume o Σ |r| è zero.
 
@@ -356,7 +357,7 @@ netta, e nel ML come colonne continue accanto ai filtri sì/no.
 ### §5.1 · Nella fabbrica
 
 **Gli stati** (vista fabbrica, W = 14, L = 200), con le soglie fisse dai terzili del pezzo di ricerca, le stesse per
-tutte le monete (Q3):
+tutte le monete, calcolate una volta all'inizio della Fase B e scritte nel codice (§8, decisione 3):
 - `sbil_14`: forte sell (≤ primo terzile), neutro, forte buy (≥ secondo terzile);
 - `pct_14`: basso, medio, alto (terzili);
 - `accordo_14`: sì (+1) / no;
@@ -370,8 +371,8 @@ alto»). Passano dalla **rosa netta di oggi**, funding compreso: nessuna strada 
 **I filtri** (`86` decisione 6: dopo la Fase B, con il via di Mattia): i 10 stati da soli, neutri (stessa maschera sui
 due lati, come VWAP_GAP_WIDENING).
 
-**Dove stanno (Q4):** con A, solo nella fabbrica, in `blocchi.py` come i quattro blocchi con parametri; Lab e Grid
-Search non li vedono.
+**Dove stanno** (§8, decisione 4): solo nella fabbrica, in `blocchi.py` come i quattro blocchi con parametri; Lab e
+Grid Search non li vedono.
 
 **Una moneta senza volume comprato** (Bybit): con la config standard i blocchi di flusso escono con il motivo
 «l'exchange non dà il volume comprato» (`MOTIVI_ESCLUSIONE`); in una config scritta a mano, un blocco di flusso su
@@ -411,10 +412,32 @@ una prova per strategia come oggi.
 |---|---|---|
 | §4 etichetta (E-a) | scarto netto della rosa, «il funding no» | lo stesso scarto netto, **funding compreso**, perché dopo il lavoro 3 lo comprende la rosa (il collaudo «media = scarto della rosa al bit» resta) |
 | §5 feature | 29 filtri × 2 lati + 18 tipi di caso = 76 (H4) | in più `sbil`, `accordo`, `assorb`, `pct` a W = 5, 14, 50, 200, continue, una colonna per lato (D-b): 16 × 2 = 32; **108** su H4. `delta` no: ha l'unità della moneta, non si confronta fra monete |
-| §6 modello (Q3 = M-a) | regressione logistica | **LightGBM, XGBoost e AdaBoost** (`86` decisione 7), numeri fissi e alberi poco profondi (Q5), più la logistica come controllo; il peso del rendimento a tutti e quattro (`sample_weight`) |
-| §7–§8 strategie e conto | 6 gruppi × 3 quote = 18 strategie, 36 prove su H4 | il modello è una dimensione come la quota (Q6): 6 × 3 × 4 = 72 strategie, **144 prove** su H4 (con 8 orizzonti i gruppi possono essere fino a 16: al massimo 384) |
+| §6 modello (`85` Q3 = M-a) | regressione logistica | **LightGBM, XGBoost e AdaBoost** (`86` decisione 7), con i numeri fissi qui sotto, uguali per i tre (§8, decisione 5), più la logistica come controllo; il peso del rendimento a tutti e quattro (`sample_weight`, a media 1) |
+| §7–§8 strategie e conto | 6 gruppi × 3 quote = 18 strategie, 36 prove su H4 | il modello è una dimensione come la quota (§8, decisione 6): 6 × 3 × 4 = 72 strategie, **144 prove** su H4 (con 8 orizzonti i gruppi possono essere fino a 16: al massimo 384) |
 
-**La scelta fra i modelli** (Q6, consiglio A): in ogni gruppo (lato, H), fra le strategie che passano la selezione,
+**I numeri fissi dei modelli ad alberi** (§8, decisione 5), fissati prima, uguali per i tre: 200 alberi, passo 0,05,
+profondità 3, circa 200 casi per foglia, seme 0, un thread; AdaBoost con 200 alberi di profondità 2 e passo 0,5.
+**«200 casi per foglia» non si scrive uguale nelle tre librerie**, perché i casi hanno il peso del rendimento (|scarto
+netto| riportato a media 1, `85` §6). Ecco come lo traduco:
+
+| libreria | parametro | valore | cosa conta | quanti casi garantisce |
+|---|---|---|---|---|
+| LightGBM | `min_child_samples` (sinonimo `min_data_in_leaf`) | **200** | i casi (le righe), senza pesi | almeno 200 casi in ogni foglia, esatti |
+| XGBoost | `min_child_weight` | **50** | la somma, sui casi della foglia, di peso × hessiano; con la logistica l'hessiano di un caso è p × (1 − p), al più 0,25 | almeno 200 di **peso** (50 / 0,25, con i pesi a media 1): circa 200 casi di peso medio; meno righe se nella foglia ci sono casi pesanti, di più se p si allontana da 0,5 |
+| AdaBoost (scikit-learn) | `min_samples_leaf` dell'albero di base | **200** | i casi (le righe): i pesi, anche quelli che AdaBoost cambia a ogni giro, non contano | almeno 200 casi in ogni foglia, esatti |
+
+Gli altri numeri, scritti per intero:
+- **LightGBM:** `n_estimators` 200, `learning_rate` 0,05, `max_depth` 3, `num_leaves` 8 (il massimo con profondità 3),
+  `min_child_samples` 200, niente campionamento (`subsample` e `colsample_bytree` 1), `deterministic` acceso,
+  `num_threads` 1, `seed` 0.
+- **XGBoost:** `n_estimators` 200, `learning_rate` 0,05, `max_depth` 3, `min_child_weight` 50, niente campionamento,
+  `tree_method` «hist», `n_jobs` 1, `random_state` 0.
+- **AdaBoost:** `n_estimators` 200, `learning_rate` 0,5, albero di base `DecisionTreeClassifier` con `max_depth` 2 e
+  `min_samples_leaf` 200, `random_state` 0 (algoritmo SAMME, l'unico di scikit-learn 1.9).
+
+Stanno in `ML_STANDARD` (`85` §6), versione 2: un numero cambiato è un ML nuovo.
+
+**La scelta fra i modelli** (§8, decisione 6): in ogni gruppo (lato, H), fra le strategie che passano la selezione,
 resta quella con il t di selezione più alto **fra tutti i modelli e tutte le quote**, logistica compresa (la regola delle
 quote di `85` §7, allargata). La tabella della cella 4b mostra, per gruppo, il t migliore di ogni modello: se vince la
 logistica, gli alberi non hanno aggiunto niente (`86` §6). Ogni modello provato conta, perché ogni sua strategia è una
@@ -430,9 +453,11 @@ e Colab. **Il contro, onesto:** un modello ad alberi non si scrive in parole; la
 
 **I lavori ML1–ML3 di `85` §15:**
 - **ML1** (`ml/casi.py`): le feature continue lette dalla cache, collaudo di troncamento: +1–2 ore.
-- **ML2** (`ml/modello.py`, `ml/strategie.py`): i tre modelli ad alberi con numeri fissi, il JSON degli alberi e la
-  probabilità con numpy (collaudo contro la libreria, scarto sotto 1e-9), il modello come dimensione della selezione,
-  le versioni bloccate: +4–6 ore.
+- **ML2** (`ml/modello.py`, `ml/strategie.py`): i tre modelli ad alberi con i numeri fissi qui sopra in `ML_STANDARD`
+  versione 2 (200 alberi, passo 0,05, profondità 3; LightGBM `min_child_samples` 200, XGBoost `min_child_weight` 50,
+  AdaBoost 200 alberi di profondità 2, passo 0,5, `min_samples_leaf` 200; seme 0, un thread), il JSON degli alberi e la
+  probabilità con numpy (collaudo contro la libreria, scarto sotto 1e-9), il collaudo dei casi per foglia, il modello
+  come dimensione della selezione, le versioni bloccate: +5–7 ore.
 - **ML3** (schede): la scheda degli alberi: +1–2 ore.
 
 **Collaudi in più:** stessa probabilità da JSON e dalla libreria; stessi casi = stesso JSON, 1 processo = 3 (gli alberi
@@ -440,8 +465,16 @@ in un thread solo, così i numeri non cambiano da un giro all'altro); un vantagg
 e B»): gli alberi lo trovano, la logistica no (è il motivo dei modelli ad alberi); etichette a caso: pesi e importanze
 vicini a zero; il conto con 144 righe «ml».
 
-**Tempo in più:** con Q9 = A (9.353 casi × 108 colonne) pochi secondi per modello (stima: la logistica oggi 0,1 s); con
-Q9 = B da misurare in ML2.
+**Collaudo dei casi per foglia**, sui casi veri della ricerca (il pezzo di ricerca della ricerca H4 del 29/11, in sola
+lettura, come `85` §10): per ogni modello e ogni albero si contano i casi della ricerca che finiscono in ogni foglia
+(LightGBM `pred_leaf`, XGBoost `pred_leaf`, scikit-learn `apply`). LightGBM e AdaBoost: nessuna foglia sotto 200 casi
+(lo garantisce il parametro: il collaudo controlla che sia passato giusto). XGBoost: il parametro garantisce 200 di peso,
+non di casi; il collaudo scrive la foglia più piccola e si ferma se una foglia scende sotto 150 casi (tre quarti di 200):
+in quel caso si porta il numero a Mattia prima di andare avanti, senza cambiare niente da soli. Anche su dati
+sintetici: un caso molto pesante non porta una foglia di LightGBM o di AdaBoost sotto 200 casi.
+
+**Tempo in più:** con `85` Q9 = A (9.353 casi × 108 colonne) pochi secondi per modello (stima: la logistica oggi 0,1 s;
+200 alberi poco profondi in un thread); con `85` Q9 = B da misurare in ML2.
 
 **Rischi:** pochi casi per molte colonne (alberi poco profondi, e decide la selezione); modelli non leggibili; due
 dipendenze nuove; le soglie della fabbrica fisse dal 2020–2023 anche quando il mercato cambia (è voluto: fissate prima).
@@ -478,14 +511,28 @@ rosa che conta già gli eventi sovrapposti. Senza eventi sovrapposti è il «2 �
 | t netto | il più alto; quanti ≥ 1,96 |
 | edge minimo visibile | mediana sui trigger |
 | t netto ≥ 1,96 e due metà positive | quanti, long / short; quanti entrerebbero nella rosa (famiglie e rho), da leggere |
+| attesi per sola fortuna | quanti trigger × lato passerebbero «t netto ≥ 1,96 e due metà positive» senza nessun vantaggio, caso peggiore con scarto netto vero zero (§4): in ogni timeframe, una riga «almeno uno degli 8 orizzonti» con il **10,6%** dei trigger × lato misurati, accanto a quanti passano davvero ad almeno un orizzonte; nelle righe di ogni orizzonte il 2,4% dei misurati a quell'orizzonte (la stessa simulazione). Descrittiva, senza verdetto |
 | tempo di calcolo | per timeframe |
 
-Più una tabella del **costo per fascia oraria** (24 ore UTC) e **weekend contro giorni feriali**: costo (commissione e
-spread) e funding medi in ATR, su tutti gli eventi possibili della lista, a ogni orizzonte. Da sapere prima di leggerla:
-l'ATR è giornaliero, quindi il costo in ATR cambia poco con l'ora; il funding si concentra sugli eventi che
-attraversano le liquidazioni (di solito 00, 08 e 16 UTC).
+Più una tabella **per fascia d'ingresso**: 6 fasce di 4 ore UTC dell'ora d'ingresso (00–04, 04–08, …, 20–24) e
+**weekend contro giorni feriali** (weekend = sabato e domenica UTC dell'ora d'ingresso). Per ogni timeframe, orizzonte e
+lato: scarto lordo, scarto netto e funding medio, in ATR. Per ogni trigger la media dei suoi eventi in quella fascia,
+poi la **mediana su tutti i trigger** che vi hanno eventi; accanto, quanti trigger e quanti eventi. Su H4 una fascia è
+una barra, su H2 due, su M15 sedici. **Solo descrittiva: non serve a scegliere niente.**
+Da sapere prima di leggerla: lo scarto è già contro il mercato della stessa ora della sua moneta (la rosa lo toglie
+così), quindi una fascia dice in quali ore i trigger fanno meglio o peggio del loro mercato, non in quali ore il mercato
+sale; il weekend invece la rosa non lo separa, e qui si vede. Il funding cambia da fascia a fascia perché le liquidazioni
+sono di solito alle 00, 08 e 16 UTC: un evento corto le attraversa o no secondo l'ora d'ingresso. Il costo di
+commissione e spread non si mostra per fascia: l'ATR è giornaliero, quindi il costo in ATR non cambia con l'ora.
 
-**Fase B** (dopo i lavori 1–2), sui timeframe di Q8:
+**H2** (§8, decisione 2): lo scarica lo script con `fetch_ohlcv` «2h» (verificato: 12 campi), fino alla fine del pezzo
+di ricerca, in una cartella fuori dal repo; nel repo non cambia niente. Su H2 sono ammessi i blocchi del catalogo
+ammessi **sia su H1 sia su H4** (`blocchi.MOTIVI_ESCLUSIONE`), regola scritta prima di guardare un numero; i trigger
+generati e i blocchi con parametri come sugli altri timeframe. Il resoconto scrive l'elenco dei blocchi ammessi e di
+quelli tolti su H2, con il motivo. Se un giorno H2 entra nella fabbrica, la sua tabella delle esclusioni la decide Mattia
+(come `docs/82` §11.12).
+
+**Fase B** (dopo i lavori 1–2), sui timeframe che Mattia sceglie dopo la Fase A (§8, decisione 8):
 1. **Prima di ogni rendimento:** lo script calcola le colonne (`colonne_flusso`, W = 14, L = 200) sul pezzo di ricerca
    delle 5 monete e le soglie: terzili di `sbil_14` e di `pct_14` sulle barre di tutte le monete insieme, mediana di
    `assorb_14`. Le scrive nel log con la data. Solo dopo calcola i rendimenti.
@@ -497,13 +544,15 @@ attraversano le liquidazioni (di solito 00, 08 e 16 UTC).
 6. **Gemello a ingresso casuale:** per ogni configurazione × lato × orizzonte, 50 estrazioni con lo stesso numero di
    eventi per moneta, pescati fra le barre usabili della rosa della moneta, seme fisso, misurati come la
    configurazione: EV mediano e quanti dei 50 fanno meglio.
-7. Le soglie trovate al punto 1 diventano `SOGLIE_FLUSSO` del lavoro 4 (Q3 = A).
+7. Le soglie trovate al punto 1 diventano `SOGLIE_FLUSSO` del lavoro 4 (§8, decisione 3).
 
 **Tempo stimato:** Fase A, la preparazione della cella 1 con 8 orizzonti per timeframe (§1 e), circa 20–25 minuti per i
 quattro timeframe, più lo scaricamento di M30 e H2 fino alla fine della ricerca (pochi minuti). Fase B: colonne 2 s,
 rosa di 72 trigger × lato su M15 meno di un minuto, gemello 28.800 estrazioni in pochi secondi.
 
-**Prove:** Fase A, nessuna riga nel conto (`86` §4). Fase B: Q7.
+**Prove:** nessuna riga nel conto, né per la Fase A (`86` §4) né per la Fase B (§8, decisione 7). Il resoconto della
+Fase B scrive quante prove ha visto: 36 configurazioni × 2 lati × 8 orizzonti = **576 per timeframe**. Le stesse
+configurazioni entrano nel conto quando la rosa della fabbrica le misura, a ogni ricerca (lavoro 4).
 
 ---
 
@@ -519,88 +568,44 @@ Un ramo e una PR per lavoro; le fasi A e B non hanno PR di codice (il resoconto 
 | Lavoro 3 | Fase A | 5–7 ore |
 | Fase B | lavori 1–2 | 3–4 ore |
 | Lavoro 4, fabbrica | Fase B e il via | 5–7 ore |
-| Lavoro 4, ML (in ML1–ML3) | lavoro 4 fabbrica, Q9 di `85` | +6–10 ore sui lavori di `85` |
+| Lavoro 4, ML (in ML1–ML3) | lavoro 4 fabbrica, Q9 di `85` | +7–11 ore sui lavori di `85` |
 
 I lavori 1–2 e la Fase A sono indipendenti: si possono fare in qualunque ordine.
 
 ---
 
-## §8 · Le domande per Mattia
+## §8 · Le decisioni di Mattia (05/12)
 
-Per ognuna le opzioni, con pro e contro, e il mio consiglio. Nessuna riapre una decisione di `86` §2.
+Dopo la prima revisione (nessun rilievo bloccante). Nessuna riapre una decisione di `86` §2.
 
-**Q1 · Come si legge il volume comprato.**
-- **A: la `fetch_ohlcv` di oggi, più la sua risposta grezza** (`enableLastJsonResponse`). *Pro:* nessuna funzione nuova
-  di ccxt, l'elenco di `CLAUDE.md` non cambia; candele e volume comprato vengono dalla stessa risposta, quindi sono
-  sempre la stessa barra. *Contro:* l'attributo è «non unificato» in ccxt, una versione futura potrebbe cambiarlo (il
-  collaudo lo vede).
-- **B: il metodo grezzo di ccxt** (`fapiPublicGetKlines` per i perpetual, `publicGetKlines` per lo spot). *Pro:*
-  esplicito, documentato da Binance. *Contro:* una funzione nuova da aggiungere all'elenco di `CLAUDE.md` (pubblica e di
-  sola lettura, lo stesso indirizzo di `fetch_ohlcv`), e una seconda chiamata per barra oltre alle candele, o una strada
-  diversa per le candele di Binance.
-- *Consiglio:* **A**.
+**1 · Come si legge il volume comprato: la `fetch_ohlcv` di oggi, più la sua risposta grezza**
+(`enableLastJsonResponse`). Nessuna funzione nuova di ccxt, quindi l'elenco delle funzioni ammesse di `CLAUDE.md` non
+cambia; candele e volume comprato vengono dalla stessa risposta e sono sempre la stessa barra (§2).
 
-**Q2 · H2 nella Fase A** (H2 oggi non è un timeframe del repo, §1 a).
-- **A: solo nello script.** H2 scaricato con `fetch_ohlcv` «2h» (verificato: 12 campi) in una cartella fuori dal repo;
-  i blocchi del catalogo ammessi su H2 = quelli ammessi sia su H1 sia su H4 (regola scritta prima). *Pro:* nessun
-  cambio nel repo prima di sapere se H2 serve. *Contro:* una regola di ammissione decisa nello script; se H2 entra nella
-  fabbrica, la tabella delle esclusioni su H2 va decisa da Mattia (come `docs/82` §11.12).
-- **B: prima un piccolo lavoro che aggiunge H2 al repo** (`TIMEFRAME_CCXT`, `MINUTI_TIMEFRAME`, la tabella delle
-  esclusioni su H2), poi la Fase A. *Pro:* la Fase A su H2 è la cella 1 vera. *Contro:* codice e tabella prima di
-  sapere se servono; la Fase A aspetta.
-- *Consiglio:* **A**.
+**2 · H2 nella Fase A: solo nello script, fuori dal repo.** H2 si scarica con `fetch_ohlcv` «2h»; sono ammessi i blocchi
+ammessi sia su H1 sia su H4, e il resoconto li elenca (§6). Nel repo non si tocca niente prima di sapere se H2 serve.
 
-**Q3 · Le soglie dei blocchi di flusso.**
-- **A: calcolate una volta**, all'inizio della Fase B, sul suo pezzo di ricerca (5 monete insieme), e scritte nel codice
-  come numeri fissi (`SOGLIE_FLUSSO`, come i valori standard). *Pro:* fissate prima di vedere un rendimento; la stessa
-  regola in ricerca, selezione, cassaforte e live; una strategia ha sempre gli stessi numeri; il pezzo di ricerca di ogni
-  ricerca dopo contiene quello della Fase B (parte sempre dal 02/01/2020), quindi nessuna barra di selezione entra mai.
-  *Contro:* non seguono il mercato dopo il 2023.
-- **B: ricalcolate a ogni ricerca** sul suo pezzo di ricerca. *Pro:* seguono i dati nuovi. *Contro:* il pezzo di ricerca
-  si allunga ogni giorno, quindi le soglie (e l'id di ogni strategia) cambiano ogni giorno; servono nella config e nella
-  scheda.
-- *Consiglio:* **A**.
+**3 · Le soglie dei blocchi di flusso: calcolate una volta**, all'inizio della Fase B, sul suo pezzo di ricerca (5
+monete insieme), e scritte nel codice come numeri fissi (`SOGLIE_FLUSSO`). Sono fissate prima di vedere un rendimento,
+uguali in ricerca, selezione, cassaforte e live, e il pezzo di ricerca di ogni ricerca dopo contiene quello della Fase B.
 
-**Q4 · Dove stanno i blocchi di flusso.**
-- **A: solo nella fabbrica** (`blocchi.py`, come RSI_RIENTRO e DONCHIAN). *Pro:* Lab e Grid Search identici; Bybit (senza
-  il dato) non si tocca. *Contro:* nel Lab il flusso non si vede.
-- **B: anche nei dizionari del catalogo** (`entry_long.py`, `entry_short.py`, `filter_conditions.py`). *Pro:* li vede
-  anche il Lab. *Contro:* cambia la rosa del Lab (più trigger, più prove), su Bybit servono eccezioni, i due notebook
-  vivi vanno riallineati.
-- *Consiglio:* **A**.
+**4 · I blocchi di flusso: solo nella fabbrica** (`blocchi.py`). Lab e Grid Search restano identici, e Bybit, che non ha
+il dato, non si tocca (§5.1).
 
-**Q5 · I numeri fissi dei modelli ad alberi** (`86` §6: fissati prima, profondità 2–3).
-- **A: i valori predefiniti di ogni libreria**, con profondità 3, seme 0, un thread. *Pro:* una frase sola; valori usati
-  da tutti. *Contro:* i predefiniti lasciano foglie piccole (LightGBM 20 casi) e passi grandi (XGBoost 0,3): più rumore
-  imparato, lo giudica la selezione.
-- **B: valori prudenti uguali per i tre:** 200 alberi, passo 0,05, almeno 200 casi per foglia, profondità 3 (AdaBoost:
-  200 alberi di profondità 2, passo 0,5). *Pro:* più vicini al segnale debole. *Contro:* numeri scelti da noi, uno per
-  parametro.
-- *Consiglio:* **A**, la versione più semplice; B se il revisore preferisce foglie grandi.
+**5 · I numeri fissi dei modelli ad alberi: valori prudenti, uguali per i tre:** 200 alberi, passo 0,05, profondità 3,
+circa 200 casi per foglia (AdaBoost: 200 alberi di profondità 2, passo 0,5), seme 0, un thread. Con un segnale debole
+foglie grandi e passi piccoli imparano meno rumore; la traduzione di «200 casi per foglia» in ogni libreria e il suo
+collaudo sono in §5.2.
 
-**Q6 · La scelta fra i modelli in selezione.**
-- **A: il modello come la quota:** in ogni gruppo resta la strategia con il t di selezione più alto fra modelli e quote,
-  logistica compresa. *Pro:* la regola di `85` §7 allargata, una sola; il controllo «gli alberi battono la logistica?»
-  si legge nella tabella. *Contro:* quattro volte le strategie e le prove (144 su H4).
-- **B: prima un modello per tutta la ricerca** (quello con più strategie che passano la selezione), poi le quote. *Pro:*
-  una scheda con un modello solo. *Contro:* due regole di scelta in fila; un gruppo dove un altro modello va meglio
-  resta fuori.
-- *Consiglio:* **A**.
+**6 · La scelta fra i modelli: il modello come la quota.** In ogni gruppo resta la strategia con il t di selezione più
+alto fra modelli e quote, logistica compresa: una regola sola, la stessa di `85` §7, e il controllo «gli alberi battono
+la logistica?» si legge nella tabella (§5.2).
 
-**Q7 · La Fase B nel conto.** (`86` §4 dice «nessuna riga» per la Fase A; per la Fase B non lo dice, e §5 dice che ogni
-configurazione × lato × orizzonte è una prova.)
-- **A: nessuna riga**, come la Fase A; il resoconto scrive quante prove sono state viste (576 per timeframe). Le stesse
-  configurazioni entrano nel conto quando la rosa della fabbrica le misura (lavoro 4), a ogni ricerca. *Pro:* fasi di
-  misura uguali; il conto resta quello delle ricerche. *Contro:* le prove della Fase B non stanno nel file.
-- **B: righe nel file delle prove** dell'asset, con fase «misura B». *Pro:* «una prova conta da quando se ne vede il
-  risultato» (`docs/00`) alla lettera. *Contro:* righe fuori da una ricerca, una strada in più nel conto.
-- *Consiglio:* **A**.
+**7 · La Fase B nel conto: nessuna riga**, come la Fase A. Il resoconto scrive quante prove ha visto (576 per
+timeframe); le stesse configurazioni entrano nel conto quando la rosa della fabbrica le misura (§6).
 
-**Q8 · I timeframe della Fase B.**
-- **A: quelli che Mattia sceglie dopo la Fase A** (la Fase A serve a decidere dove vale lavorare). *Pro:* meno prove
-  viste. *Contro:* la Fase B aspetta la decisione.
-- **B: tutti e quattro** (M15, M30, H1, H2). *Pro:* una mappa intera. *Contro:* 4 × 576 prove viste.
-- *Consiglio:* **A**.
+**8 · I timeframe della Fase B: quelli che Mattia sceglie dopo la Fase A.** La Fase A serve a decidere dove vale
+lavorare, e così le prove viste sono meno (§6).
 
 ---
 
