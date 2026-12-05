@@ -74,7 +74,9 @@ volume comprato a mercato di ogni barra, letto dalla risposta grezza della stess
 su Bybit la colonna resta vuota. `leggi_csv` non la legge: Lab, Grid Search e fabbrica non cambiano in nessun numero. Sui
 CSV di prima il primo aggiornamento riscarica la storia e ne prende solo la colonna (prezzi e volume del file restano al
 bit; BTC M15 circa 2 minuti, una volta sola); la cella 1 della fabbrica lo dice e poi mostra «Volume comprato a mercato:
-… completo». Dopo: lavoro 2 (le colonne di flusso), Fase B, lavoro 3 (`87` §7).
+… completo». Lavoro 2 (05/12, ramo `colonne-flusso`): `indicatori.colonne_flusso` calcola dal volume comprato le colonne
+di flusso di ogni barra (delta, sbil, accordo, assorb, pct; `87` §3), fuori da `aggiungi_indicatori`, non usata ancora da
+niente. Dopo: Fase B, lavoro 3 (`87` §7).
 Regola di progetto: la pipeline il più semplice possibile (`CLAUDE.md`). **Eccezione: in
 `engine/fabbrica/` i parametri si ottimizzano (`docs/81_FABBRICA`).** Il catalogo dei trigger intraday (`78`, `79`) è unito (PR #97): 12 trigger nuovi
 E46–E52, E50 spento come doppione di E3.
@@ -215,7 +217,7 @@ Regole complete di ogni passo: `00_ARCHIVIO.md`, «Il metodo».
 - **Versioni bloccate:** `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`.
 - **Test:** `python suite_rapida.py` durante il lavoro (le suite del codice
   cambiato, 2–3 minuti); **prima di ogni Pull request** `python suite_rapida.py
-  --tutte`, 66 suite (dal 17/11 anche `test_lab_trigger_generati`, dal 20/11 `test_fabbrica_monete`, dal 29/11 `test_fabbrica_gemello`), 3 alla volta, circa 28 minuti; alla fine deve stampare
+  --tutte`, 67 suite (dal 17/11 anche `test_lab_trigger_generati`, dal 20/11 `test_fabbrica_monete`, dal 29/11 `test_fabbrica_gemello`, dal 05/12 `test_flusso`), 3 alla volta, circa 28 minuti; alla fine deve stampare
   «SUITE COMPLETA: n/n» con n = totale.
 - **Catalogo:** 143 condizioni (85 entry, 38 filtri, 10 uscite, 10
   entry-metro); dalle fonti testuali 65 prove (+12 dei trigger intraday E46–E52, 02/11, `79`), dalla mappa 2 (E45,
