@@ -27,7 +27,7 @@ PR per lavoro → merge fatto da Mattia.
    aggTrades) è rimandato: si fa solo se il livello 1 mostra qualcosa.
 4. **Una tabella sorgente, due viste:** vista fabbrica con blocchi a terzili, vista ML con valori continui (il ML può
    trovare da solo le configurazioni).
-5. **Funding nella rosa: sì** (05/12).
+5. **Funding nella rosa: sì** (05/12), nella forma della decisione 11.
 6. **Filtri di flusso nella fabbrica solo dopo la Fase B** (05/12): Mattia dà il via a Fase B conclusa.
 7. **Modelli della vista ML:** LightGBM, XGBoost e AdaBoost (05/12). Reti neurali semplici: solo se il revisore le
    ritiene utili (parere in §6).
@@ -35,11 +35,19 @@ PR per lavoro → merge fatto da Mattia.
 9. **Vista fabbrica: finestra W = 14 barre** (05/12) per `sbil`, `accordo` e `assorb`; percentile e mediana su 200
    barre.
 10. **Vista ML: più finestre, 5 / 14 / 50 / 200 barre** (05/12), perché è il modello a scegliere.
+11. **Funding nella rosa = funding dell'evento meno il funding medio** (05/12, dopo la Fase A): ogni evento paga il suo
+    funding reale meno il funding medio di una posizione dello stesso lato, sulla stessa moneta, che entra alla stessa
+    ora UTC e dura lo stesso orizzonte, sul pezzo di ricerca: lo stesso trattamento del «mercato della stessa ora».
+    Motivo: con il funding intero lo short incassa il carry qualunque sia il trigger (Fase A, H2 a 128 barre: lordo
+    −0,040, costo 0,020, funding incassato 0,074, netto +0,014; short con t ≥ 1,96 ad almeno un orizzonte 317 su H1 e
+    230 su H2, che scendono a 10 e 14 con il funding relativo). In selezione e in cassaforte il funding resta intero
+    (valutatore, come oggi). Vale per la rosa (lavoro 3) e per il netto della Fase B.
+12. **Fase B su M30, H1, H2** (05/12, Q8 di `docs/87`). H2 solo negli script della Fase B, come nella Fase A.
 
 **Aggiornamento di `77`:** il funding come **segnale o stato** resta fuori (decisione del 29/10); come **costo** c'è già
 nel valutatore (`exchange.funding_per_trade`, aggiornato a ogni avvio con le candele: `docs/82` §8) e qui entra anche
-nella rosa. Il flusso degli scambi non è «meccanica dello strumento»: è dato di mercato. Il limite «trade da 1 a 8
-ore» di `77` cade.
+nella rosa (decisione 11). Il flusso degli scambi non è «meccanica dello strumento»: è dato di mercato. Il limite
+«trade da 1 a 8 ore» di `77` cade.
 
 ## §3 · La tabella sorgente e le due viste
 
@@ -83,6 +91,9 @@ funzioni esistenti), con la griglia di orizzonti decisa (4/8/12/16/24/32/64/128 
 scarto lordo, netto, funding medio, numero di eventi, t, **edge minimo visibile** (circa 2 × dev. standard / √eventi),
 trigger con t netto ≥ 1,96 e due metà positive; costo in ATR per fascia oraria e weekend contro giorni feriali; tempo
 di calcolo. Serve a decidere dove vale lavorare. Numeri senza verdetto.
+**Fatta il 05/12** (resoconto fuori repo, `Analisi_fabbrica_fuori_repo\20261205_fase_A_intraday`): collaudo al bit
+passato su 4 timeframe, 94.600 prove viste, nessuna riga nel conto. Lettura con il funding relativo (decisione 11): su
+ogni timeframe i trigger che passano sono molto sotto gli attesi per sola fortuna (circa 150 per lato).
 
 **Lavoro 1 · Dati: volume comprato a mercato.** La proposta deve dire:
 - come si legge dall'API grezza di Binance (**ccxt scarta il campo**: «via ccxt» in `77` lavoro 4 era sbagliato) per i
@@ -95,14 +106,15 @@ di calcolo. Serve a decidere dove vale lavorare. Numeri senza verdetto.
 degenerazione, di valori noti su dati inventati (buy = sell → `delta` = 0), niente valori dopo un buco nei dati;
 identità di tutto il resto. Il tempo di calcolo delle colonne su 5 monete.
 
-**Fase B · Mappa del flusso** (sola lettura, fuori repo, solo pezzo di ricerca; dopo i lavori 1–2). Le 36 configurazioni
-× lato × orizzonte: lordo e netto con funding, **curva per orizzonte** (dove l'effetto compare e dove sparisce),
-confronto con il gemello a ingresso casuale, edge minimo visibile. Prima il lordo (c'è informazione?), poi il netto.
-Numeri senza verdetto; decide Mattia con il revisore.
+**Fase B · Mappa del flusso** (sola lettura, fuori repo, solo pezzo di ricerca; dopo i lavori 1–2; **M30, H1, H2**,
+decisione 12). Le 36 configurazioni × lato × orizzonte: lordo e netto con il funding della decisione 11, **curva per
+orizzonte** (dove l'effetto compare e dove sparisce), confronto con il gemello a ingresso casuale, edge minimo visibile.
+Prima il lordo (c'è informazione?), poi il netto. Numeri senza verdetto; decide Mattia con il revisore.
 
 **Lavoro 3 · Funding e orizzonti lunghi nella rosa** (dopo la Fase A). La proposta deve dire:
-- la rosa al netto di commissione, spread e funding reale, con la **stessa funzione del valutatore**
-  (`exchange.funding_per_trade`), long e short ognuno per sé; sugli spot nessun funding;
+- la rosa al netto di commissione, spread e funding con la regola della decisione 11: il funding di ogni evento con la
+  **stessa funzione del valutatore** (`exchange.funding_per_trade`), meno il funding medio della stessa moneta, lato,
+  ora UTC d'ingresso e orizzonte sul pezzo di ricerca; long e short ognuno per sé; sugli spot nessun funding;
 - la griglia di 8 orizzonti (invece di 3) e il tempo in più della cella 1; come si contano le prove in più (una per
   trigger × lato × orizzonte, come oggi); **quanti trigger in più entrano per sola fortuna** con 8 orizzonti (quelli
   vicini sono molto correlati, ma la probabilità di passare ad almeno uno sale);

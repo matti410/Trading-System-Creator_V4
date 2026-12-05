@@ -1,9 +1,9 @@
 # 87 · Proposta: flusso degli scambi e intraday senza limite di durata
 
-**Stato: proposta con le decisioni di Mattia del 05/12, da rivedere una seconda volta.** **Data:** 5 dicembre 2026.
+**Stato: decisa e unita (PR #128, 05/12); aggiornata il 05/12 dopo la Fase A (`86` decisioni 11 e 12).** **Data:** 5 dicembre 2026.
 **Risponde a:** `docs/86_INCARICO_FLUSSO_INTRADAY.md` (lavoro grande). Solo testo, nessun codice. Le decisioni di `86` §2
-sono prese e qui non si riaprono. La prima revisione non ha rilievi bloccanti; Mattia ha deciso il 05/12 (§8). Ramo
-`proposta-flusso-intraday`, PR #128 in bozza.
+sono prese e qui non si riaprono. La prima revisione non ha rilievi bloccanti; Mattia ha deciso il 05/12 (§8). La
+Fase A è fatta (§6.1); dopo la Fase A Mattia ha cambiato la regola del funding nella rosa (§4, regola 4).
 
 **Indice:** §0 In breve · §1 Cosa ho verificato nel codice e sull'exchange · §2 Lavoro 1, il volume comprato a mercato ·
 §3 Lavoro 2, le colonne di flusso · §4 Lavoro 3, funding e 8 orizzonti nella rosa · §5 Lavoro 4, il flusso nella
@@ -258,8 +258,13 @@ Non entra in `aggiungi_indicatori`. Nuovo: `test_flusso.py` e la sua riga in `su
    short −1 (+ = pagato). Per l'ultimo evento del pezzo la barra *i*+H+1 non c'è: «fine di *i*+H» (una sola aggiunta a
    `Costi`).
 3. In ATR, con lo stesso ATR dello scarto e del costo.
-4. **Scarto netto** = verso × (rendimento − mercato della stessa ora) − costo − verso × funding long. Il long paga il
-   funding positivo, lo short lo incassa. Il mercato della stessa ora resta lordo (`docs/82` §15.1 punto 4).
+4. **Scarto netto** = verso × (rendimento − mercato della stessa ora) − costo − verso × (funding long − funding long
+   della stessa ora). Il «funding long della stessa ora» è la media del funding long degli eventi possibili della stessa
+   moneta, con la stessa ora UTC d'ingresso (barra *i*+1) e lo stesso orizzonte, sul pezzo di ricerca: lo stesso
+   trattamento del mercato della stessa ora (`86` decisione 11, 05/12, dopo la Fase A). Così conta il funding che
+   dipende dal trigger (per esempio un long che scatta quando il funding è alto), non il carry che incassa qualunque
+   short. Il mercato della stessa ora resta lordo (`docs/82` §15.1 punto 4). In selezione e in cassaforte il funding
+   resta intero (valutatore, come oggi).
 5. Il funding entra dove entra il costo: scarto, contributo di ogni evento al t, due metà. rho resta sulla serie lorda.
    Long e short ognuno per sé, come oggi.
 6. Sullo spot nessun funding: tutto come oggi.
@@ -410,7 +415,7 @@ una prova per strategia come oggi.
 
 | in `docs/85` | oggi | con il lavoro 4 |
 |---|---|---|
-| §4 etichetta (E-a) | scarto netto della rosa, «il funding no» | lo stesso scarto netto, **funding compreso**, perché dopo il lavoro 3 lo comprende la rosa (il collaudo «media = scarto della rosa al bit» resta) |
+| §4 etichetta (E-a) | scarto netto della rosa, «il funding no» | lo stesso scarto netto, **funding compreso** con la regola 4 di §4 (funding meno quello della stessa ora), perché dopo il lavoro 3 lo comprende la rosa (il collaudo «media = scarto della rosa al bit» resta) |
 | §5 feature | 29 filtri × 2 lati + 18 tipi di caso = 76 (H4) | in più `sbil`, `accordo`, `assorb`, `pct` a W = 5, 14, 50, 200, continue, una colonna per lato (D-b): 16 × 2 = 32; **108** su H4. `delta` no: ha l'unità della moneta, non si confronta fra monete |
 | §6 modello (`85` Q3 = M-a) | regressione logistica | **LightGBM, XGBoost e AdaBoost** (`86` decisione 7), con i numeri fissi qui sotto, uguali per i tre (§8, decisione 5), più la logistica come controllo; il peso del rendimento a tutti e quattro (`sample_weight`, a media 1) |
 | §7–§8 strategie e conto | 6 gruppi × 3 quote = 18 strategie, 36 prove su H4 | il modello è una dimensione come la quota (§8, decisione 6): 6 × 3 × 4 = 72 strategie, **144 prove** su H4 (con 8 orizzonti i gruppi possono essere fino a 16: al massimo 384) |
@@ -532,13 +537,14 @@ generati e i blocchi con parametri come sugli altri timeframe. Il resoconto scri
 quelli tolti su H2, con il motivo. Se un giorno H2 entra nella fabbrica, la sua tabella delle esclusioni la decide Mattia
 (come `docs/82` §11.12).
 
-**Fase B** (dopo i lavori 1–2), sui timeframe che Mattia sceglie dopo la Fase A (§8, decisione 8):
+**Fase B** (dopo i lavori 1–2), su **M30, H1 e H2** (§8, decisione 8; H2 solo nello script, come nella Fase A):
 1. **Prima di ogni rendimento:** lo script calcola le colonne (`colonne_flusso`, W = 14, L = 200) sul pezzo di ricerca
    delle 5 monete e le soglie: terzili di `sbil_14` e di `pct_14` sulle barre di tutte le monete insieme, mediana di
    `assorb_14`. Le scrive nel log con la data. Solo dopo calcola i rendimenti.
 2. Le 36 configurazioni come trigger (prima barra vera), long e short, agli 8 orizzonti, misurate dalla rosa.
 3. **Prima il lordo** (c'è informazione?): tabella con scarto lordo, t lordo, eventi, edge minimo visibile.
-4. **Poi il netto** con funding: le stesse colonne al netto.
+4. **Poi il netto** con il funding della regola 4 di §4 (funding meno quello della stessa ora): le stesse colonne al
+   netto.
 5. **Curva per orizzonte:** per ogni configurazione × lato, una riga con gli 8 valori, lordo e netto: dove l'effetto
    compare e dove sparisce.
 6. **Gemello a ingresso casuale:** per ogni configurazione × lato × orizzonte, 50 estrazioni con lo stesso numero di
@@ -553,6 +559,29 @@ rosa di 72 trigger × lato su M15 meno di un minuto, gemello 28.800 estrazioni i
 **Prove:** nessuna riga nel conto, né per la Fase A (`86` §4) né per la Fase B (§8, decisione 7). Il resoconto della
 Fase B scrive quante prove ha visto: 36 configurazioni × 2 lati × 8 orizzonti = **576 per timeframe**. Le stesse
 configurazioni entrano nel conto quando la rosa della fabbrica le misura, a ogni ricerca (lavoro 4).
+
+### §6.1 · Resoconto della Fase A (05/12)
+
+Resoconto completo fuori dal repo: `Analisi_fabbrica_fuori_repo/20261205_fase_A_intraday/resoconto_fase_A.md`, CSV in
+`risultati/`. Pezzo di ricerca fino al 24/07/2023 21:00 UTC (20:00 su H2); collaudo al bit con la cella 1 passato su
+M15, M30, H1, H2 (9.105, 9.084, 8.556, 8.730 righe, zero differenze); funding uguale a `funding_per_trade` in 160 casi
+su 160; **94.600 prove viste**, nessuna riga nel conto. Su H2 tolti 14 blocchi (fuori su H1 o su H4), con il motivo nel
+resoconto. Tempo della preparazione della cella 1 con 8 orizzonti: M15 568 s, M30 301, H1 164, H2 106.
+
+Costo di andata e ritorno circa 0,020 ATR su ogni timeframe; scarto lordo, mediana del valore assoluto, a 128 barre:
+M15 0,004, M30 0,009, H1 0,018, H2 0,056. Trigger × lato con t netto ≥ 1,96 ad almeno un orizzonte, con il funding
+intero (regola 4 di prima) / con il funding meno quello medio (lettura del revisore dai CSV; prima delle due metà):
+
+| | long | short | attesi per sola fortuna, per lato |
+|---|---|---|---|
+| M15 | 2 / 2 | 0 / 0 | circa 161 |
+| M30 | 4 / 7 | 6 / 3 | circa 160 |
+| H1 | 7 / 25 | 317 / 10 | circa 151 |
+| H2 | 23 / 50 | 230 / 14 | circa 154 |
+
+Con il funding intero gli short passavano per il funding incassato, non per il trigger (H2 a 128 barre: lordo −0,040,
+costo 0,020, funding incassato 0,074, netto +0,014). Per questo Mattia ha scelto la regola 4 nuova (`86` decisione 11)
+e la Fase B su M30, H1, H2 (`86` decisione 12). Numeri senza verdetto.
 
 ---
 
@@ -604,8 +633,11 @@ la logistica?» si legge nella tabella (§5.2).
 **7 · La Fase B nel conto: nessuna riga**, come la Fase A. Il resoconto scrive quante prove ha visto (576 per
 timeframe); le stesse configurazioni entrano nel conto quando la rosa della fabbrica le misura (§6).
 
-**8 · I timeframe della Fase B: quelli che Mattia sceglie dopo la Fase A.** La Fase A serve a decidere dove vale
-lavorare, e così le prove viste sono meno (§6).
+**8 · I timeframe della Fase B: M30, H1, H2**, scelti da Mattia dopo la Fase A (05/12, `86` decisione 12). H2 solo
+nello script della Fase B, come nella Fase A (§6).
+
+**9 · Il funding nella rosa: funding meno quello della stessa ora** (05/12, dopo la Fase A, `86` decisione 11): la
+regola 4 di §4. Sostituisce il funding intero della prima versione.
 
 ---
 
