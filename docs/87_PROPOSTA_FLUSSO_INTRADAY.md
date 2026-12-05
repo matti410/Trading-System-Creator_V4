@@ -206,6 +206,12 @@ fallisce e si vede subito). Il volume comprato è dell'exchange: su Bybit non c'
 
 **In una frase:** una funzione calcola, dal volume comprato, le colonne di flusso di ogni barra guardando solo indietro.
 
+**Stato: fatto (05/12, ramo `colonne-flusso`).** `indicatori.colonne_flusso` come sotto, collaudi in `test_flusso.py`
+(21/21). Una regola sola per i NaN dopo un buco e a inizio serie: le prime W barre di ogni tratto senza buchi (L + W per
+`assorb` e `pct`); per `sbil` è una barra in più dello stretto necessario. Il passo è la distanza più frequente fra due
+barre (`quarantena.passo_barre`). Una finestra della mediana o del percentile con un NaN dentro dà NaN: un solo `assorb`
+mancante (prezzi fermi) toglie anche le L barre dopo.
+
 **Le formule**, in barre, su ogni timeframe. Per la barra *i*, con W la finestra e L = 200 la finestra lunga:
 
 | colonna | formula | da −1 a +1? |
@@ -238,9 +244,22 @@ Non entra in `aggiungi_indicatori`. Nuovo: `test_flusso.py` e la sua riga in `su
 
 **Cosa vede Mattia:** niente nei notebook.
 
-**Tempo** (misurato il 05/12 su una serie inventata di 243.000 barre, quanto BTC M15 dal 2020 a oggi): W = 14,
-**0,42 s per moneta, circa 2 s per 5 monete**, 10 MB; le quattro finestre del ML, **1,4 s per moneta, circa 7 s per
-5**, 33 MB.
+**Tempo** (stima del 05/12 su una serie inventata di 243.000 barre: W = 14 0,42 s per moneta, le quattro finestre del ML
+1,4 s). **Misura vera del 05/12** sulle candele M15 dei CSV di Binance perp (fino al 21/11/2026), con il volume comprato
+riscaricato in memoria con `exchange.scarica_storico` (i CSV non hanno ancora la colonna: la aggiunge il primo
+aggiornamento della cella 1; nessun file scritto), il più veloce di 3 giri:
+
+| moneta | barre | W = 14 | W = 5, 14, 50, 200 | barre con NaN e perché |
+|---|---|---|---|---|
+| BTC | 241.469 | 0,32 s, 12 MB | 1,24 s, 35 MB | solo l'inizio della serie (W; L + W per `assorb` e `pct`) |
+| ETH | 241.469 | 0,31 s, 12 MB | 1,18 s, 35 MB | solo l'inizio della serie |
+| XRP | 241.052 | 0,31 s, 12 MB | 1,18 s, 35 MB | l'inizio, più 201 di `assorb_5`: Close fermo a 0,1761 per 5 barre il 05/07/2020 18:15 |
+| SOL | 216.865 | 0,28 s, 10 MB | 1,07 s, 31 MB | solo l'inizio della serie |
+| ADA | 238.653 | 0,31 s, 11 MB | 1,17 s, 34 MB | l'inizio, più 201 di `assorb_5`: Close fermo a 0,1729 per 5 barre il 18/08/2026 22:30 |
+| **5 monete** | | **1,5 s** | **5,8 s** | |
+
+Su tutte e cinque: nessun buco, volume comprato presente su ogni barra, candele riscaricate uguali al CSV al bit; 6–7
+barre a volume zero per moneta, che non azzerano mai la somma di una finestra.
 
 **Prove:** nessuna. **Rischi:** pochi; le due traduzioni dichiarate sopra (logaritmo, barra esclusa).
 

@@ -2422,3 +2422,95 @@ def atr_relativo(df: pd.DataFrame, breve: int, lungo: int) -> pd.Series:
     """ATR di `breve` barre diviso ATR di `lungo` barre: sopra 1 la volatilita' recente e' piu' alta del solito."""
     h, l, c = (df[k].astype(float) for k in ("High", "Low", "Close"))
     return ta.ATR(h, l, c, timeperiod=int(breve)) / ta.ATR(h, l, c, timeperiod=int(lungo))
+
+
+# ------------------------------------------------------------------------
+# Colonne di flusso (05/12/2026, docs/87 §3, lavoro 2): dal volume comprato a mercato (TakerBuyVolume, docs/87 §2)
+# il flusso degli scambi di ogni barra, guardando solo indietro e senza unita'. FUORI da aggiungi_indicatori: le
+# colonne del catalogo non cambiano. Nessuna soglia: le usera' la Fase B e poi il lavoro 4 (docs/87 §5-§6).
+# ------------------------------------------------------------------------
+
+FINESTRE_FABBRICA = (14,)          # la vista della fabbrica (docs/86 decisione 9)
+FINESTRE_ML = (5, 14, 50, 200)     # la vista del ML (docs/86 decisione 10)
+FINESTRA_LUNGA = 200               # percentile e mediana, per tutte le finestre
+
+
+def _barre_nel_pezzo(index) -> np.ndarray:
+    """
+    Per ogni barra, quante barre la precedono senza buchi: 0 sulla prima barra e sulla prima dopo ogni buco. Il passo
+    e' la distanza piu' frequente fra due barre (quarantena.passo_barre); ogni distanza diversa dal passo e' un buco.
+    """
+    idx = pd.DatetimeIndex(index)
+    n = len(idx)
+    if n < 2:
+        return np.zeros(n, dtype=np.int64)
+    from engine.quarantena import passo_barre
+    ns = idx.as_unit("ns").asi8
+    nuovo = np.r_[True, np.diff(ns) != passo_barre(idx).value]
+    pos = np.arange(n)
+    return pos - np.maximum.accumulate(np.where(nuovo, pos, 0))
+
+
+def _quota_prima(x: np.ndarray, barre: int) -> np.ndarray:
+    """La quota delle `barre` barre prima di ognuna (barra esclusa) con x <= quello della barra; NaN se ne manca una."""
+    n = len(x)
+    out = np.full(n, np.nan)
+    if n <= barre:
+        return out
+    fin = sliding_window_view(x, barre + 1)            # riga j: le barre da j a j + barre
+    q = (fin[:, :barre] <= fin[:, barre:]).mean(axis=1)
+    q[np.isnan(fin).any(axis=1)] = np.nan
+    out[barre:] = q
+    return out
+
+
+def colonne_flusso(df: pd.DataFrame, finestre=FINESTRE_FABBRICA, lunga: int = FINESTRA_LUNGA) -> pd.DataFrame:
+    """
+    Le colonne di flusso di ogni barra (docs/87 §3), dal volume comprato a mercato. `df` ha Close, Volume e
+    TakerBuyVolume (exchange.leggi_volume_comprato); la funzione non legge file. Finestre in barre, su ogni timeframe.
+    Per la barra i, con W in `finestre` e L = `lunga`:
+
+        delta       2 x comprato - volume: chi ha spinto nella barra (nella moneta base)
+        sbil_W      somma di delta / somma del volume sulle W barre fino a i, da -1 a +1
+        accordo_W   segno(sbil_W) x segno(ln(Close i / Close i-W)): +1 flusso e prezzo d'accordo, -1 divergenza
+        assorb_W    |somma di delta| / somma di |ln(Close j / Close j-1)| sulle W barre, diviso la sua mediana sulle
+                    L barre prima di i (barra esclusa): alto = flusso forte, prezzo fermo; attorno a 1
+        pct_W       la quota delle L barre prima di i (barra esclusa) con sbil_W <= quello di i, da 0 a 1
+
+    Rendimento in logaritmo e «barra esclusa» per percentile e mediana sono traduzioni nostre (docs/87 §3).
+    NaN: sulle prime W barre della serie e dopo ogni buco (L + W per assorb e pct), una regola sola per sbil, accordo
+    e assorb; dove manca il volume comprato (per le W barre che lo contengono, L + W per assorb e pct); dove la somma
+    del volume o dei |rendimenti| e' zero. Colonne: delta, poi per ogni W sbil_W, accordo_W, assorb_W, pct_W.
+    """
+    from engine.exchange import COLONNA_COMPRATO
+    if COLONNA_COMPRATO not in df.columns:
+        raise ValueError(f"Manca la colonna {COLONNA_COMPRATO}: leggila con exchange.leggi_volume_comprato.")
+    lunga = int(lunga)
+    close = df["Close"].astype(float)
+    volume = df["Volume"].astype(float)
+    delta = 2.0 * df[COLONNA_COMPRATO].astype(float) - volume
+    rend_abs = np.log(close / close.shift(1)).abs()
+    nel_pezzo = _barre_nel_pezzo(df.index)
+    out = {"delta": delta.to_numpy(dtype=float)}
+    for w in finestre:
+        w = int(w)
+        corto, lungo = nel_pezzo < w, nel_pezzo < lunga + w
+        somma_delta = delta.rolling(w, min_periods=w).sum()
+        somma_vol = volume.rolling(w, min_periods=w).sum()
+        sbil = (somma_delta / somma_vol.where(somma_vol > 0)).to_numpy(dtype=float, copy=True)
+        sbil[corto] = np.nan
+        rend_w = np.log(close / close.shift(w)).to_numpy(dtype=float, copy=True)
+        rend_w[corto] = np.nan
+        somma_rend = rend_abs.rolling(w, min_periods=w).sum()
+        grezzo = somma_delta.abs() / somma_rend.where(somma_rend > 0)
+        grezzo = grezzo.where(~corto)
+        mediana = grezzo.shift(1).rolling(lunga, min_periods=lunga).median()
+        assorb = (grezzo / mediana.where(mediana > 0)).to_numpy(dtype=float, copy=True)
+        assorb[lungo] = np.nan
+        pct = _quota_prima(sbil, lunga)
+        pct[lungo] = np.nan
+        out[f"sbil_{w}"] = sbil
+        out[f"accordo_{w}"] = np.sign(sbil) * np.sign(rend_w)
+        out[f"assorb_{w}"] = assorb
+        out[f"pct_{w}"] = pct
+    return pd.DataFrame(out, index=df.index)
