@@ -21,9 +21,11 @@ Il guadagno viene dal movimento del prezzo e deve coprire i costi e lasciare un 
 
 **Non cerchiamo** edge da meccanica dello strumento (funding, basis, compensazioni, quasi-arbitraggi): briciole.
 
+Aggiornamento 05/12/2026 (Mattia, vedi 86): il limite “da 1 a 8 ore” cade: nessun orizzonte fisso e nessun limite di fine giornata (nel crypto perp non c'è costo overnight né overweek, resta il funding come costo). Il funding come segnale o stato resta fuori; come costo è nel valutatore (docs/82 §8) ed entra anche nella rosa. Il flusso degli scambi (taker buy volume) è dato di mercato, non meccanica dello strumento.
+
 ## Decisioni di Mattia (29/10/2026)
 
-- **Funding e basis: tolti del tutto.** Via il download, le colonne, l'asse «basis» dell'atlante e le schede M01, M04 e M05 dal catalogo della mappa. Le prove già contate restano nello studio: il conto non scende mai. docs/73 e docs/74 restano come storia.
+- **Funding e basis: tolti del tutto.** Via il download, le colonne, l'asse «basis» dell'atlante e le schede M01, M04 e M05 dal catalogo della mappa. Le prove già contate restano nello studio: il conto non scende mai. docs/73 e docs/74 restano come storia. (Dal 09/11 il funding dei perpetual è tornato solo come costo del valutatore: docs/82 §8.)
 - **M06** (BTC che anticipa le altcoin di circa 1 ora): **resta.**
 - **M07** (rendimento a 4 ore estremo, inversione): diventa trigger (long ed short, le due fasce della scheda, stesse soglie), come previsto nella bozza del 29/10.
 - **Ordine dei lavori:** 1) togliere funding e basis; 2) orizzonti multipli 1, 4 e 8 ore; 3) trigger M07; 4) volume aggressivo (taker buy volume) come variabile per rotture e momentum.
@@ -48,7 +50,7 @@ Due trigger, E45 long (il rendimento a 4 ore entra nel quintile più basso) ed E
 
 ## Lavoro 4 · Volume aggressivo
 
-Già previsto: taker buy volume di Binance (via ccxt). Proposta a parte, dopo i lavori 1–3.
+Già previsto: taker buy volume di Binance letto dall'API grezza (ccxt fetch_ohlcv scarta il campo: correzione del 05/12); il lavoro è ripreso e ampliato in 86. Proposta a parte, dopo i lavori 1–3.
 
 ## Regole
 
