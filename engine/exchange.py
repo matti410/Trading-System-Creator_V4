@@ -45,6 +45,16 @@ e Date in UTC.
      barra che inizia in S (l'exchange usa il prezzo «mark», che non
      abbiamo: approssimazione dichiarata, di pochi millesimi sul costo).
 
+  5. IL VOLUME COMPRATO A MERCATO (05/12/2026, docs/87 §2). La candela
+     grezza di Binance ha 12 campi: il decimo e' il volume comprato a
+     mercato nella barra (taker buy base volume). ccxt lo scarta, ma con
+     enableLastJsonResponse conserva la risposta grezza dell'ultima
+     chiamata: la stessa fetch_ohlcv di sempre da' candele e, accanto, il
+     campo, allineato per ora di apertura. Nel CSV e' la colonna in piu'
+     TakerBuyVolume (vuota su Bybit, che non lo da'). leggi_csv non la
+     legge: restano le cinque colonne di sempre; la legge
+     leggi_volume_comprato.
+
 Modulo ADDITIVO.
 """
 from __future__ import annotations
@@ -173,6 +183,33 @@ def leggi_csv(percorso) -> pd.DataFrame:
     return df[["Open", "High", "Low", "Close", "Volume"]].astype(float)
 
 
+# Il volume comprato a mercato (05/12/2026, docs/87 §2): la colonna in piu' del CSV e il campo della candela grezza di
+# Binance da cui viene (12 campi: ora, Open, High, Low, Close, volume, chiusura, controvalore, scambi, COMPRATO, ...).
+COLONNA_COMPRATO = "TakerBuyVolume"
+CAMPO_COMPRATO = 9
+
+
+def ha_volume_comprato(symbol: str) -> bool:
+    """True su Binance (spot e perpetual): la sua candela grezza ha il volume comprato; Bybit no."""
+    return da_exchange(symbol) and parti_symbol(symbol)["exchange"] == "BINANCE"
+
+
+def leggi_volume_comprato(percorso) -> pd.Series:
+    """
+    La colonna TakerBuyVolume di un CSV delle candele, con lo stesso indice di
+    leggi_csv (UTC, ordinato, senza barre doppie). NaN dove manca il valore, e
+    su tutte le barre se il CSV non ha la colonna (i CSV di prima del 05/12).
+    """
+    df = pd.read_csv(percorso, index_col="Date")
+    idx = pd.DatetimeIndex(pd.to_datetime(df.index))
+    idx = idx.tz_localize("UTC") if idx.tz is None else idx.tz_convert("UTC")
+    df.index = idx.as_unit("ns")
+    df.index.name = "Date"
+    df = df[~df.index.duplicated(keep="first")].sort_index()
+    col = df[COLONNA_COMPRATO] if COLONNA_COMPRATO in df.columns else pd.Series(np.nan, index=df.index)
+    return col.astype(float).rename(COLONNA_COMPRATO)
+
+
 # ========================================================================
 # Controlli dei dati (docs/10 e docs/11, adattati a un mercato 24/7)
 # ========================================================================
@@ -214,6 +251,27 @@ def controlla_storico(df: pd.DataFrame, timeframe: str, n_buchi: int = 5) -> dic
             "dopo_interruzione": int(q["dopo_interruzione"].sum())}
 
 
+def controlla_volume_comprato(df: pd.DataFrame) -> dict:
+    """
+    I controlli della colonna TakerBuyVolume (docs/87 §2), accanto a
+    controlla_storico: barre, senza_valore, sopra_volume (comprato > volume),
+    negativi, prima e ultima barra con il valore (None se nessuna). Senza la
+    colonna, tutte le barre sono senza valore. I buchi sono quelli delle
+    candele (stesse righe): niente controllo a parte.
+    """
+    pulito = df[~pd.DatetimeIndex(df.index).duplicated()].sort_index()
+    comprato = (pulito[COLONNA_COMPRATO].to_numpy(dtype=float) if COLONNA_COMPRATO in pulito.columns
+                else np.full(len(pulito), np.nan))
+    volume = pulito["Volume"].to_numpy(dtype=float)
+    c_val = ~np.isnan(comprato)
+    con_valore = pulito.index[c_val]
+    return {"barre": len(pulito), "senza_valore": int((~c_val).sum()),
+            "sopra_volume": int((c_val & (comprato > volume)).sum()),
+            "negativi": int((c_val & (comprato < 0)).sum()),
+            "prima": con_valore[0] if len(con_valore) else None,
+            "ultima": con_valore[-1] if len(con_valore) else None}
+
+
 # ========================================================================
 # Scaricamento con ccxt (solo lettura, API pubbliche)
 # ========================================================================
@@ -224,6 +282,9 @@ def apri_exchange(symbol: str):
     pubblici: nessun ordine possibile), con il limite di frequenza attivo.
     Sul PC di Mattia Python non riconosceva i certificati HTTPS (antivirus):
     se c'e' il pacchetto truststore, si usano i certificati di Windows.
+    (05/12/2026, docs/87 §2) Con enableLastJsonResponse ccxt conserva la
+    risposta grezza dell'ultima chiamata: scarica_storico ne legge il volume
+    comprato. Nessuna funzione nuova di ccxt.
     """
     try:
         import truststore
@@ -232,7 +293,9 @@ def apri_exchange(symbol: str):
         pass
     import ccxt
     p = parti_symbol(symbol)
-    return getattr(ccxt, p["ccxt_id"])({"enableRateLimit": True})
+    ex = getattr(ccxt, p["ccxt_id"])({"enableRateLimit": True})
+    ex.enableLastJsonResponse = True
+    return ex
 
 
 def _utc(t) -> pd.Timestamp:
@@ -266,7 +329,10 @@ def scarica_storico(symbol: str, timeframe: str = "M15", da="2020-01-02",
                 «internal error» o «Get kline failed» (19/10/2026), errori del
                 server che passano riprovando.
 
-    Ritorna il DataFrame Open, High, Low, Close, Volume con indice UTC.
+    Ritorna il DataFrame Open, High, Low, Close, Volume con indice UTC, piu'
+    (05/12/2026, docs/87 §2) TakerBuyVolume, il volume comprato a mercato preso
+    dalla risposta grezza della stessa chiamata (ex.last_json_response) e
+    allineato per ora di apertura: NaN dove l'exchange non lo da' (Bybit).
     """
     if timeframe not in TIMEFRAME_CCXT:
         raise ValueError(f"Timeframe {timeframe!r} non previsto: usa uno di {list(TIMEFRAME_CCXT)}.")
@@ -277,14 +343,19 @@ def scarica_storico(symbol: str, timeframe: str = "M15", da="2020-01-02",
     inizio = int(_utc(da).timestamp() * 1000)
     adesso = int(time.time() * 1000)
     fine = adesso if a is None else min(adesso, int(_utc(a).timestamp() * 1000))
-    righe, cursore, blocchi = [], inizio, 0
+    righe, comprato, cursore, blocchi = [], {}, inizio, 0
+
+    def chiama():
+        ex.last_json_response = None          # mai la risposta grezza di una chiamata vecchia
+        return ex.fetch_ohlcv(p["ccxt_symbol"], tf, since=cursore, limit=limite)
+
     while cursore < fine:
-        blocco = _con_tentativi(lambda: ex.fetch_ohlcv(p["ccxt_symbol"], tf, since=cursore, limit=limite),
-                                tentativi, attesa)
+        blocco = _con_tentativi(chiama, tentativi, attesa)
         blocchi += 1
         if not blocco:
             break
         righe.extend(blocco)
+        comprato.update(_comprato_grezzo(getattr(ex, "last_json_response", None)))
         ultimo = int(blocco[-1][0])
         if ultimo < cursore:          # l'exchange non va avanti: stop, niente ciclo infinito
             break
@@ -296,7 +367,21 @@ def scarica_storico(symbol: str, timeframe: str = "M15", da="2020-01-02",
     df = df[(df["ms"] >= inizio) & (df["ms"] + passo_ms <= min(fine, adesso))]   # solo barre chiuse
     df = df.drop_duplicates("ms").sort_values("ms")
     df.index = pd.DatetimeIndex(pd.to_datetime(df["ms"], unit="ms", utc=True), name="Date").as_unit("ns")
-    return df[["Open", "High", "Low", "Close", "Volume"]].astype(float)
+    df[COLONNA_COMPRATO] = df["ms"].astype(np.int64).map(comprato)
+    return df[["Open", "High", "Low", "Close", "Volume", COLONNA_COMPRATO]].astype(float)
+
+
+def _comprato_grezzo(grezzo) -> dict:
+    """
+    {ora di apertura in ms: volume comprato} dalla risposta grezza di una
+    fetch_ohlcv: le righe di Binance (12 campi, il decimo e' il comprato).
+    Vuoto se la risposta non ha il campo: Bybit (un dizionario con righe di 7
+    campi) o un exchange senza risposta grezza.
+    """
+    if not isinstance(grezzo, list):
+        return {}
+    return {int(r[0]): float(r[CAMPO_COMPRATO]) for r in grezzo
+            if isinstance(r, (list, tuple)) and len(r) > CAMPO_COMPRATO}
 
 
 def salva_csv(df: pd.DataFrame, percorso) -> None:

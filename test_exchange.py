@@ -15,6 +15,8 @@ C  la quarantena: rollover spento sui dati da exchange, cache che rispettano
    l'interruttore, soglia delle interruzioni almeno due barre (H1, H4);
 D  lettura dei CSV e controlli dei dati (doppie, griglia, buchi, OHLC, volume);
 E  lo scaricamento a blocchi con un exchange FINTO (nessuna rete);
+E' il volume comprato a mercato (05/12/2026, docs/87 §2): la colonna TakerBuyVolume dalla
+   risposta grezza (Binance 12 campi, Bybit 7), allineata per ora; i controlli; ccxt del PC;
 F  prepara su uno storico sintetico 24/7: perpetual e spot (solo long);
 G  il broker non cambia: dopo un symbol da exchange EURUSD torna col rollover;
 H  i CSV veri in dati/, se ci sono (scarica_dati_crypto.py).
@@ -92,6 +94,39 @@ class ExchangeFinto:
             since = int(self.ms[0])            # un exchange che non va avanti
         i = int(np.searchsorted(self.ms, since))
         return [[int(self.ms[k]), *map(float, self.v[k])] for k in range(i, min(i + limit, len(self.ms)))]
+
+
+class BinanceFinto(ExchangeFinto):
+    """
+    (05/12/2026, docs/87 §2) Come ccxt con enableLastJsonResponse su Binance: fetch_ohlcv da' le candele a 6 campi e
+    lascia in last_json_response le righe grezze a 12 campi (testi, come l'API), con il volume comprato al decimo.
+    togli: le ore (ms) che ccxt toglie dalle candele ma che restano nelle righe grezze (l'allineamento e' per ora).
+    """
+
+    def __init__(self, df, passo_ms, comprato, togli=()):
+        super().__init__(df, passo_ms)
+        self.comprato = np.asarray(comprato, dtype=float)
+        self.togli = set(togli)
+        self.passo_ms = passo_ms
+
+    def fetch_ohlcv(self, simbolo, tf, since=None, limit=1000):
+        self.chiamate += 1
+        i = int(np.searchsorted(self.ms, since))
+        ks = range(i, min(i + limit, len(self.ms)))
+        self.last_json_response = [[int(self.ms[k]), *[repr(float(x)) for x in self.v[k]],
+                                    int(self.ms[k]) + self.passo_ms - 1, "0", 10, repr(float(self.comprato[k])),
+                                    "0", "0"] for k in ks]
+        return [[int(self.ms[k]), *map(float, self.v[k])] for k in ks if int(self.ms[k]) not in self.togli]
+
+
+class BybitFinto(ExchangeFinto):
+    """Come ccxt su Bybit (v5): la risposta grezza e' un dizionario con righe di 7 campi, senza volume comprato."""
+
+    def fetch_ohlcv(self, simbolo, tf, since=None, limit=1000):
+        righe = super().fetch_ohlcv(simbolo, tf, since=since, limit=limit)
+        self.last_json_response = {"retCode": 0, "result": {"list": [[str(r[0]), *map(str, r[1:]), "0"]
+                                                                     for r in reversed(righe)]}}
+        return righe
 
 
 def esegui() -> int:
@@ -303,6 +338,87 @@ def esegui() -> int:
     check("E6. solo dati pubblici: nessuna chiave API, nessuna funzione di ordine nel codice",
           not any(k in sorgente for k in ("apiKey", "secret", "create_order", "cancel_order",
                                           "edit_order", "fetch_balance")))
+
+    # ---------------------------------------- volume comprato (05/12/2026, docs/87 §2) --
+    print("\nE' · Il volume comprato a mercato (docs/87 §2), con exchange finti")
+    OHLCV = ["Open", "High", "Low", "Close", "Volume"]
+    # la fonte fino alla barra in corso compresa: il comprato della barra in corso non deve entrare
+    adesso = pd.Timestamp.now(tz="UTC")
+    viva = storico_24_7(inizio=(adesso.floor("15min") - pd.Timedelta(days=3)).tz_convert(None), giorni=3)
+    viva = pd.concat([viva, storico_24_7(inizio=adesso.floor("15min").tz_convert(None), giorni=1).iloc[:1]])
+    comprato = np.floor(viva["Volume"].to_numpy() * np.random.default_rng(11).uniform(0, 1, len(viva)) * 1000) / 1000
+    ms = pd.DatetimeIndex(viva.index).as_unit("ns").asi8 // 1_000_000
+    tolte = {int(ms[7]), int(ms[150])}                   # ccxt toglie due candele, la risposta grezza le ha
+    bf = BinanceFinto(viva, 900_000, comprato, togli=tolte)
+    giu_b = X.scarica_storico("BINANCE_PERP_BTCUSDT", "M15", da=viva.index[0], ex=bf, limite=100, verbose=False)
+    attesa_c = pd.Series(comprato, index=viva.index).drop(viva.index[[7, 150]])
+    check("E7. Binance: TakerBuyVolume = il decimo campo grezzo, allineato per ora d'apertura (due candele tolte da "
+          "ccxt non spostano i valori), la barra in corso scartata come le candele",
+          list(giu_b.columns) == OHLCV + [X.COLONNA_COMPRATO]
+          and giu_b.index.equals(attesa_c.index[:-1]) and viva.index[-1] not in giu_b.index
+          and np.array_equal(giu_b[X.COLONNA_COMPRATO].to_numpy(), attesa_c.iloc[:-1].to_numpy()),
+          f"{len(giu_b)} barre, ultima {giu_b.index[-1]:%d/%m %H:%M}")
+    giu_y = X.scarica_storico("BYBIT_PERP_BTCUSDT", "M15", da="2024-01-01", a="2024-01-31",
+                              ex=BybitFinto(fonte, 900_000), limite=500, verbose=False)
+    check("E8. Bybit (7 campi): colonna vuota, candele identiche al bit a quelle di un exchange senza risposta grezza",
+          giu_y[X.COLONNA_COMPRATO].isna().all() and giu_y[OHLCV].equals(giu[OHLCV]))
+    class Muto(BinanceFinto):
+        """Un exchange che dopo la prima chiamata non lascia piu' la risposta grezza."""
+        def fetch_ohlcv(self, *a, **k):
+            r = super().fetch_ohlcv(*a, **k)
+            if self.chiamate > 1:
+                del self.last_json_response
+            return r
+    giu_m = X.scarica_storico("BINANCE_PERP_BTCUSDT", "M15", da=viva.index[0], ex=Muto(viva, 900_000, comprato),
+                              limite=100, verbose=False)
+    check("E9. mai la risposta grezza di una chiamata vecchia: senza risposta nuova la colonna resta vuota",
+          giu_m[X.COLONNA_COMPRATO].iloc[:100].notna().all() and giu_m[X.COLONNA_COMPRATO].iloc[100:].isna().all())
+    check("E10. ha_volume_comprato: Binance spot e perpetual si', Bybit no",
+          X.ha_volume_comprato("BINANCE_PERP_BTCUSDT") and X.ha_volume_comprato("BINANCE_SPOT_ETHUSDT")
+          and not X.ha_volume_comprato("BYBIT_PERP_BTCUSDT") and not X.ha_volume_comprato("BYBIT_SPOT_ETHUSDT"))
+    try:
+        import inspect
+        import ccxt
+        vero = X.apri_exchange("BINANCE_PERP_BTCUSDT")         # nessuna rete: solo l'oggetto
+        fetch = inspect.getsource(ccxt.Exchange.fetch)
+        check("E11. ccxt (versione del PC): apri_exchange accende enableLastJsonResponse e ccxt, con il flag acceso, "
+              "conserva la risposta grezza in last_json_response (se una versione futura lo cambia, si vede qui)",
+              vero.enableLastJsonResponse is True and "self.last_json_response = json_response" in fetch
+              and "if self.enableLastJsonResponse" in fetch, f"ccxt {ccxt.__version__}")
+    except ImportError:
+        check("E11. ccxt non c'e' (Colab): il controllo di ccxt si salta", True)
+    with tempfile.TemporaryDirectory() as tmp:
+        senza, con = os.path.join(tmp, "senza.csv"), os.path.join(tmp, "con.csv")
+        X.salva_csv(giu_b[OHLCV], senza)
+        X.salva_csv(giu_b, con)
+        righe_s = open(senza, encoding="utf-8").read().splitlines()
+        righe_c = open(con, encoding="utf-8").read().splitlines()
+        check("E12. CSV con la colonna: l'intestazione ha TakerBuyVolume in fondo, le prime sei colonne sono il CSV di "
+              "sempre al carattere; leggi_csv da' le stesse cinque colonne al bit",
+              righe_c[0] == "Date,Open,High,Low,Close,Volume,TakerBuyVolume"
+              and [r.rsplit(",", 1)[0] for r in righe_c[1:]] == righe_s[1:]
+              and X.leggi_csv(con).equals(X.leggi_csv(senza)))
+        letta = X.leggi_volume_comprato(con)
+        check("E13. leggi_volume_comprato: la colonna al bit, con l'indice di leggi_csv; NaN su un CSV senza colonna",
+              letta.index.equals(X.leggi_csv(con).index)
+              and np.array_equal(letta.to_numpy(), giu_b[X.COLONNA_COMPRATO].to_numpy())
+              and X.leggi_volume_comprato(senza).isna().all() and len(X.leggi_volume_comprato(senza)) == len(giu_b))
+    inventato = giu_b.copy()
+    vol = inventato["Volume"].to_numpy()
+    col = inventato[X.COLONNA_COMPRATO].to_numpy().copy()
+    col[[3, 4]] = vol[[3, 4]] + 1.0                       # sopra il volume
+    col[10] = -0.5                                        # negativo
+    col[[0, 20, 21, len(col) - 1]] = np.nan               # mancanti, anche la prima e l'ultima barra
+    inventato[X.COLONNA_COMPRATO] = col
+    cv = X.controlla_volume_comprato(inventato)
+    check("E14. controlli del volume comprato su dati inventati: 2 sopra il volume, 1 negativo, 4 senza valore, prima "
+          "e ultima barra con il valore",
+          cv["barre"] == len(inventato) and cv["sopra_volume"] == 2 and cv["negativi"] == 1 and cv["senza_valore"] == 4
+          and cv["prima"] == inventato.index[1] and cv["ultima"] == inventato.index[-2], str(cv))
+    cv0 = X.controlla_volume_comprato(giu_b[OHLCV])
+    check("E15. senza la colonna: tutte le barre senza valore, nessuna prima/ultima",
+          cv0["senza_valore"] == len(giu_b) and cv0["prima"] is None and cv0["ultima"] is None
+          and cv0["sopra_volume"] == 0 and cv0["negativi"] == 0)
 
     # ------------------------------------------------------------- prepara --
     print("\nF · prepara su uno storico sintetico 24/7 (perpetual e spot)")
