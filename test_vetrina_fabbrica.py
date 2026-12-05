@@ -104,6 +104,16 @@ class _Exchange:
         raise ConnectionError("NetworkError: exchange irraggiungibile (collaudo)")
 
 
+class _Exchange12(_Exchange):
+    """(05/12, docs/87 §2) Come Binance con la risposta grezza: righe a 12 campi, il volume comprato (metà del volume) al
+    decimo."""
+
+    def fetch_ohlcv(self, simbolo, tf, since=None, limit=1000):
+        righe = super().fetch_ohlcv(simbolo, tf, since=since, limit=limit)
+        self.last_json_response = [[r[0], *map(repr, r[1:]), r[0] + 1, "0", 1, repr(r[5] / 2), "0", "0"] for r in righe]
+        return righe
+
+
 def _con_exchange(ex):
     """Il download della cella 1 (vf._scarica) con l'exchange finto `ex`: lo stesso aggiorna_per_lab, nessuna rete."""
     from engine.aggiorna_dati import aggiorna_per_lab
@@ -140,6 +150,7 @@ def esegui() -> int:
             r, conf = _celle(radice)
             _d1(radice)
             _dati_e_confini(radice)
+            _volume_comprato(radice)
             _c2(radice, r, conf)
             _s3(radice)
     finally:
@@ -553,6 +564,38 @@ def _dati_e_confini(radice):
           f"{primo.id_ricerca} e {secondo.id_ricerca}" if ok else f"{primo!r} {secondo!r}"[:300])
     vf._scarica = _con_exchange(_Exchange())
 
+
+
+def _volume_comprato(radice):
+    print("\n1 · Configura: il volume comprato a mercato (05/12, docs/87 §2)")
+    perp = "BINANCE_PERP_BTCUSDT"
+    d = os.path.join(radice, "volume_comprato")
+    # 2 decimali sui prezzi e 3 sul volume, come i CSV veri: con decimali lunghi read_csv non rilegge al bit e le barre
+    # si conterebbero come «prezzi diversi sull'exchange»
+    tutto = _mercato(minuti=60, extra=0).iloc[:3000].round({"Open": 2, "High": 2, "Low": 2, "Close": 2, "Volume": 3})
+    sintetici.scrivi_storico(d, perp, "H1", tutto.iloc[:-5])           # il CSV di prima: senza la colonna
+    vf._scarica = _con_exchange(_Exchange12(tutto))
+    r1, t1 = _parlato(vf.aggiorna_dati, d, perp, "H1")
+    r2, t2 = _parlato(vf.aggiorna_dati, d, perp, "H1")
+    _, t3 = _parlato(vf._volume_comprato, {perp: r2})
+    ok = isinstance(r1, dict) and isinstance(r2, dict)
+    check("VC1. CSV di prima su Binance: la cella 1 dice, sotto «Aggiorno …», che riscarica la storia per il volume "
+          "comprato, con il tempo; al lancio dopo non lo dice più; poi «Volume comprato a mercato: BTC completo»",
+          ok and "Riscarico la storia per il volume comprato a mercato: meno di un minuto" in t1
+          and t1.index("Aggiorno") < t1.index("Riscarico") and "Riscarico" not in t2
+          and r1["volume_comprato"]["senza_valore"] == 0 and r1["ohlcv_diversi"] == 0
+          and "Volume comprato a mercato: BTC completo (0 barre senza valore)." in t3, (t1 + t3)[-400:])
+    altre = {perp: {"volume_comprato": {"senza_valore": 12, "sopra_volume": 1, "negativi": 0}, "ohlcv_diversi": 2},
+             "BINANCE_PERP_ETHUSDT": {"volume_comprato": {"senza_valore": 0, "sopra_volume": 0, "negativi": 0},
+                                      "ohlcv_diversi": 0}}
+    _, t4 = _parlato(vf._volume_comprato, altre)
+    _, t5 = _parlato(vf._volume_comprato, {SPOT: {"volume_comprato": {"senza_valore": 10}, "ohlcv_diversi": 0}})
+    check("VC2. barre senza valore, comprato sopra il volume e prezzi diversi nel riscaricamento si dicono moneta per "
+          "moneta; su Bybit una riga sola: non lo dà",
+          "Volume comprato a mercato: BTC 12 barre senza valore; ETH completo." in t4
+          and "BTC: 1 barre con il comprato sopra il volume" in t4 and "BTC: 2 barre hanno oggi sull'exchange prezzi" in t4
+          and "Volume comprato a mercato: Bybit non lo dà" in t5, t4[-400:])
+    vf._scarica = _con_exchange(_Exchange())
 
 
 def _c2(radice, r, conf):

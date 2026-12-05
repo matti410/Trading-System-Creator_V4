@@ -90,6 +90,8 @@ In locale scrivi tu le modifiche nei file (docs/50 §9.1); la consegna "a parti"
   bloccano Colab), 16 symbol = Binance e Bybit x spot e perpetual x BTC, ETH, SOL, XRP, M15
   dal 2/1/2020, piu' BINANCE_PERP_ADAUSDT per la fabbrica (20/11/2026, docs/82 §14). Date gia' in UTC, nessun rollover. Solo le funzioni di ccxt ammesse qui sopra,
   MAI chiavi API, MAI funzioni di ordine o di saldo.
+  Dal 05/12/2026 i CSV di Binance hanno la colonna TakerBuyVolume (volume comprato a mercato, dalla risposta
+  grezza della stessa fetch_ohlcv; vuota su Bybit); leggi_csv non la legge (docs/87 §2).
   Costi: commissione taker per lato dal listino ufficiale, livello base (COMMISSIONI in
   engine/exchange.py); valori nuovi solo dal listino, con la fonte. Il funding dei perpetual
   e' contato dal 21/10/2026 (dati/<SYMBOL>_FUNDING.csv, docs/63 §5). Leva: mai oltre il

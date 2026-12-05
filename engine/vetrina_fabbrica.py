@@ -272,9 +272,13 @@ def aggiorna_dati(cartella_dati, symbol: str, timeframe: str) -> dict:
     (09/11) Cella 1, prima della config: aggiorna i CSV dall'exchange e dice fin dove arrivano i dati. Nessun
     interruttore. Se l'exchange non risponde o ccxt manca: un avviso e si usano i CSV fino all'ultimo salvataggio. Si
     ferma (ValueError «La cella si ferma») solo se il CSV non c'è e il download non riesce. Crea la cartella se manca.
+    (05/12, docs/87 §2) Se il CSV non ha ancora il volume comprato a mercato (su Binance), prima del download dice che
+    riscarica la storia per prenderlo, con il tempo stimato: succede una volta sola per moneta e timeframe.
     Ritorna {"aggiornati": bool, "ultima_barra": inizio dell'ultima barra chiusa, "fine": la sua chiusura, "esito",
-    "prima_barra": inizio della prima barra del CSV (14/11)}.
+    "prima_barra": inizio della prima barra del CSV (14/11), "volume_comprato": i controlli della colonna (None se il CSV
+    non c'è), "ohlcv_diversi": le barre con prezzi diversi sull'exchange viste nel riscaricamento}.
     """
+    from engine.aggiorna_dati import minuti_volume_comprato
     from engine.fabbrica.blocchi import MINUTI_TIMEFRAME
     cartella = str(cartella_dati)
     os.makedirs(cartella, exist_ok=True)
@@ -282,6 +286,10 @@ def aggiorna_dati(cartella_dati, symbol: str, timeframe: str) -> dict:
     print(f"Aggiorno {symbol} {timeframe} dall'exchange"
           + ("" if os.path.exists(percorso) else " (il file non c'è: lo scarico tutto dal 02/01/2020, ci vuole un po')")
           + "…", flush=True)
+    riscarico = minuti_volume_comprato(symbol, timeframe, cartella)
+    if riscarico > 0:
+        print(f"  Riscarico la storia per il volume comprato a mercato: {_minuti(riscarico)} (una volta sola; prezzi "
+              "e volume del file non cambiano)…", flush=True)
     try:
         esito = _scarica(symbol, timeframe, cartella)
     except FileNotFoundError as e:
@@ -301,7 +309,40 @@ def aggiorna_dati(cartella_dati, symbol: str, timeframe: str) -> dict:
         _avviso(f"Exchange non raggiungibile: uso i dati fino a {_data(fine)} UTC.")
         _nota(f"Motivo: {candele.get('errore')}")
     return {"aggiornati": aggiornati, "ultima_barra": ultima, "fine": fine, "esito": esito,
-            "prima_barra": _prima_data_csv(percorso)}
+            "prima_barra": _prima_data_csv(percorso), "volume_comprato": candele.get("volume_comprato"),
+            "ohlcv_diversi": candele.get("ohlcv_diversi", 0)}
+
+
+def _volume_comprato(dati: dict) -> None:
+    """
+    (05/12, docs/87 §2) Cella 1, una riga: il volume comprato a mercato delle monete (la colonna TakerBuyVolume dei
+    CSV), con le barre senza valore; un avviso se qualche barra non torna (comprato sopra il volume o negativo) o se il
+    riscaricamento ha visto prezzi diversi sull'exchange (contati, il file resta com'è). Bybit non lo dà.
+    """
+    from engine.exchange import ha_volume_comprato
+    corte = {m: m.rsplit("_", 1)[1].removesuffix("USDT") for m in dati}
+    binance = [m for m in dati if ha_volume_comprato(m)]
+    if not binance:
+        _nota("Volume comprato a mercato: Bybit non lo dà (la colonna dei CSV resta vuota).")
+        return
+    pezzi, strani = [], []
+    for m in binance:
+        v = dati[m].get("volume_comprato") or {}
+        senza = v.get("senza_valore")
+        pezzi.append(f"{corte[m]} " + ("non letto" if senza is None else "completo" if senza == 0
+                                       else f"{_f(senza)} barre senza valore"))
+        if v.get("sopra_volume") or v.get("negativi"):
+            strani.append(f"{corte[m]}: {_f(v.get('sopra_volume', 0))} barre con il comprato sopra il volume, "
+                          f"{_f(v.get('negativi', 0))} negative")
+        if dati[m].get("ohlcv_diversi"):
+            strani.append(f"{corte[m]}: {_f(dati[m]['ohlcv_diversi'])} barre hanno oggi sull'exchange prezzi o volume "
+                          "diversi dal file (il file resta com'è)")
+    if all(p.endswith(" completo") for p in pezzi):
+        _nota(f"Volume comprato a mercato: {', '.join(corte[m] for m in binance)} completo (0 barre senza valore).")
+    else:
+        _nota("Volume comprato a mercato: " + "; ".join(pezzi) + ".")
+    for s_ in strani:
+        _avviso(f"Volume comprato a mercato, {s_}.")
 
 
 def monete_da_testo(exchange: str, mercato: str, testo: str) -> list[str]:
@@ -340,6 +381,7 @@ def configura(cartella_dati, exchange: str, mercato: str, monete: str, timeframe
     if timeframe not in MINUTI_TIMEFRAME:
         raise ValueError(f"timeframe {timeframe!r}: usa uno di {list(MINUTI_TIMEFRAME)}.")
     dati = {m: aggiorna_dati(cartella_dati, m, timeframe) for m in simboli}
+    _volume_comprato(dati)
     prima = min(d["prima_barra"] for d in dati.values() if d["prima_barra"] is not None)
     standard = config is None
     if standard:

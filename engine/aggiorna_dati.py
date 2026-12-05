@@ -12,7 +12,11 @@ lo script e il Lab usano lo stesso codice.
     aggiorna_storico(symbol, timeframe, cartella)   le candele: se il CSV c'e'
         scarica solo le barre dopo l'ultima; se non c'e', tutto dal 2/1/2020.
         Salva il CSV ogni `salva_ogni` blocchi: un download interrotto riparte
-        dall'ultima barra salvata (docs/70 §1.3).
+        dall'ultima barra salvata (docs/70 §1.3). (05/12/2026, docs/87 §2) Su
+        Binance, se il CSV ha barre senza volume comprato (i CSV di prima, che
+        non hanno la colonna), prima riscarica la storia dalla prima di quelle
+        barre e ne prende SOLO la colonna: prezzi e volume del file restano al
+        bit; le barre con prezzi diversi sull'exchange si contano e basta.
     aggiorna_funding(symbol, cartella, timeframe)   il funding di un perpetual,
         con i controlli confrontati con le barre del timeframe scelto (lo
         script li faceva sempre su M15).
@@ -35,16 +39,20 @@ import os
 import time
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
-from .exchange import (TIMEFRAME_CCXT, apri_exchange, controlla_funding, controlla_storico, file_funding,
-                       ha_funding, leggi_csv, leggi_funding, parti_symbol, salva_csv, salva_funding,
+from .exchange import (COLONNA_COMPRATO, TIMEFRAME_CCXT, apri_exchange, controlla_funding, controlla_storico,
+                       controlla_volume_comprato, file_funding, ha_funding, ha_volume_comprato, leggi_csv,
+                       leggi_funding, leggi_volume_comprato, parti_symbol, salva_csv, salva_funding,
                        scarica_funding, scarica_storico)
 
 INIZIO = "2020-01-02"           # come i dati del broker (decisione di Mattia del 19/10/2026)
 INIZIO_FUNDING = "2019-12-25"   # una settimana prima delle barre: i primi tassi coprono le prime barre
 SALVA_OGNI = 100                # blocchi di fetch_ohlcv fra un salvataggio e l'altro (docs/70 §1.3)
 LIMITE = 1000                   # barre per richiesta, come scarica_storico
+SECONDI_RICHIESTA = 0.5         # una richiesta da 1.000 barre su Binance: 0,27-0,48 s misurati (docs/87 §2)
+OHLCV = ["Open", "High", "Low", "Close", "Volume"]
 
 
 def passo_timeframe(timeframe: str) -> pd.Timedelta:
@@ -67,6 +75,65 @@ def _exchange(symbol: str, aperti: dict | None):
     return aperti[p["ccxt_id"]]
 
 
+def _da_riscaricare(symbol: str, comprato: pd.Series) -> int:
+    """Le barre da riscaricare per il volume comprato: dalla prima senza valore alla fine; 0 se nessuna o non Binance."""
+    if not ha_volume_comprato(symbol):
+        return 0
+    senza = np.flatnonzero(comprato.isna().to_numpy())
+    return int(len(comprato) - senza[0]) if len(senza) else 0
+
+
+def minuti_volume_comprato(symbol: str, timeframe: str, cartella, limite: int = LIMITE) -> float:
+    """
+    (05/12/2026, docs/87 §2) Quanti minuti, circa, durera' il riscaricamento
+    del volume comprato al prossimo aggiornamento (0 = niente da riscaricare):
+    le barre senza valore, a blocchi di `limite`, SECONDI_RICHIESTA l'uno.
+    """
+    f = file_storico(symbol, timeframe, cartella)
+    if not f.exists() or not ha_volume_comprato(symbol):
+        return 0.0
+    barre = _da_riscaricare(symbol, leggi_volume_comprato(f))
+    return 0.0 if barre == 0 else -(-barre // int(limite)) * SECONDI_RICHIESTA / 60.0
+
+
+def volume_comprato_csv(f) -> dict:
+    """I controlli del volume comprato (exchange.controlla_volume_comprato) di un CSV delle candele."""
+    df = leggi_csv(f)
+    df[COLONNA_COMPRATO] = leggi_volume_comprato(f)
+    return controlla_volume_comprato(df)
+
+
+def _riscarica_comprato(symbol: str, timeframe: str, df: pd.DataFrame, f: Path, ex, salva_ogni: int, limite: int,
+                        verbose: bool, attesa: float) -> tuple[pd.DataFrame, int]:
+    """
+    Riempie la colonna del volume comprato di `df` riscaricando la storia dalla
+    prima barra senza valore all'ultima del file, a tappe, con il CSV salvato
+    dopo ogni tappa (un riscaricamento interrotto riparte da dove era). Prende
+    SOLO la colonna, e solo dove manca: prezzi e volume del file non si toccano.
+    Ritorna (df, ohlcv_diversi): le barre che l'exchange oggi da' con prezzi o
+    volume diversi dal file, contate e lasciate come sono.
+    """
+    passo = passo_timeframe(timeframe)
+    tappa = passo * int(limite) * int(salva_ogni)
+    da = df.index[len(df) - _da_riscaricare(symbol, df[COLONNA_COMPRATO])]
+    fine = df.index[-1] + passo
+    diversi = 0
+    while da < fine:
+        a = da + tappa if tappa < fine - da else fine
+        nuovo = scarica_storico(symbol, timeframe, da=da, a=a, ex=ex, limite=limite, verbose=verbose,
+                                attesa=attesa)
+        comuni = nuovo.index.intersection(df.index)
+        if len(comuni):
+            # rtol 1e-12: read_csv puo' rileggere un numero con l'ultima cifra binaria diversa; un prezzo cambiato
+            # sull'exchange differisce di molto di piu'
+            vecchi, nuovi = df.loc[comuni, OHLCV].to_numpy(), nuovo.loc[comuni, OHLCV].to_numpy()
+            diversi += int((~np.isclose(vecchi, nuovi, rtol=1e-12, atol=0)).any(axis=1).sum())
+            df[COLONNA_COMPRATO] = df[COLONNA_COMPRATO].fillna(nuovo[COLONNA_COMPRATO].reindex(df.index))
+            salva_csv(df, f)
+        da = a
+    return df, diversi
+
+
 def aggiorna_storico(symbol: str, timeframe: str, cartella, aperti: dict | None = None,
                      salva_ogni: int = SALVA_OGNI, limite: int = LIMITE, verbose: bool = True,
                      attesa: float = 2.0) -> dict:
@@ -75,15 +142,25 @@ def aggiorna_storico(symbol: str, timeframe: str, cartella, aperti: dict | None 
     controlli (exchange.controlla_storico), piu':
       nuove        quante barre in piu' rispetto a prima
       vecchia      l'ultima barra che c'era prima (None se il CSV non c'era)
+      volume_comprato  i controlli della colonna (exchange.controlla_volume_comprato)
+      ohlcv_diversi    le barre con prezzi diversi sull'exchange, viste nel riscaricamento
+                       del volume comprato (0 se non c'e' stato)
     Lavora a tappe di `salva_ogni` blocchi di `limite` barre: dopo ogni tappa
     con barre nuove il CSV si salva. Se una tappa fallisce l'errore sale, ma le
-    tappe prima sono gia' nel file.
+    tappe prima sono gia' nel file. Su Binance, prima, il riscaricamento della
+    sola colonna del volume comprato, se ci sono barre senza (docs/87 §2).
     """
     ex = _exchange(symbol, aperti)
     f = file_storico(symbol, timeframe, cartella)
     passo = passo_timeframe(timeframe)
     vecchio = leggi_csv(f) if f.exists() else None
     vuoto = vecchio is None or vecchio.empty
+    diversi = 0
+    if not vuoto:
+        vecchio[COLONNA_COMPRATO] = leggi_volume_comprato(f)
+        if _da_riscaricare(symbol, vecchio[COLONNA_COMPRATO]):
+            vecchio, diversi = _riscarica_comprato(symbol, timeframe, vecchio, f, ex, salva_ogni, limite, verbose,
+                                                   attesa)
     # come lo script: si riparte dall'ultima barra (riscaricata e tenuta nella versione nuova)
     da = pd.Timestamp(INIZIO, tz="UTC") if vuoto else vecchio.index[-1]
     tappa = passo * int(limite) * int(salva_ogni)
@@ -105,6 +182,8 @@ def aggiorna_storico(symbol: str, timeframe: str, cartella, aperti: dict | None 
     c = controlla_storico(df, timeframe)
     c["nuove"] = len(df) - (0 if vuoto else len(vecchio))
     c["vecchia"] = None if vuoto else vecchio.index[-1]
+    c["volume_comprato"] = controlla_volume_comprato(df)
+    c["ohlcv_diversi"] = diversi
     return c
 
 
@@ -151,6 +230,9 @@ def aggiorna_per_lab(symbol: str, timeframe: str, cartella, aperti: dict | None 
     perpetual), ciascuna:
         {"esito": "aggiornato" | "non aggiornato", "nome", "nuove", "dal", "al",
          "controlli" (sulle barre nuove), "errore" (il motivo, se non aggiornato)}
+    e, sulle candele, "volume_comprato" e "ohlcv_diversi" di aggiorna_storico
+    (05/12/2026, docs/87 §2; se l'aggiornamento non riesce, i controlli del
+    CSV che c'e', None se non c'e').
     Un errore di rete o dell'exchange non ferma: la parte resta «non
     aggiornato» con il motivo. Si ferma (FileNotFoundError) solo se il CSV
     delle candele non c'e' e non si riesce a scaricarlo.
@@ -166,10 +248,12 @@ def aggiorna_per_lab(symbol: str, timeframe: str, cartella, aperti: dict | None 
             c = aggiorna_storico(nome, timeframe, cartella, aperti=aperti, verbose=verbose, attesa=attesa)
         except Exception as e:                      # rete, manutenzione, exchange giu'
             return {"esito": "non aggiornato", "nome": nome, "nuove": 0, "errore": f"{type(e).__name__}: {e}"[:300],
-                    "al": c_prima, "c_esiste": f.exists()}
+                    "al": c_prima, "c_esiste": f.exists(),
+                    "volume_comprato": volume_comprato_csv(f) if f.exists() else None, "ohlcv_diversi": 0}
         return {"esito": "aggiornato", "nome": nome, "nuove": c["nuove"],
                 "dal": c["prima"] if c["vecchia"] is None else c["vecchia"], "al": c["ultima"],
-                "controlli": controlli_nuove(nome, timeframe, cartella, c["vecchia"]), "c_esiste": True}
+                "controlli": controlli_nuove(nome, timeframe, cartella, c["vecchia"]), "c_esiste": True,
+                "volume_comprato": c["volume_comprato"], "ohlcv_diversi": c["ohlcv_diversi"]}
 
     out["candele"] = candele(symbol)
     if not out["candele"]["c_esiste"]:

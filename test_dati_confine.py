@@ -11,6 +11,9 @@ Cosa verifica (i numeri sono quelli del docs/70 §8)
 A  l'aggiornamento con un exchange FINTO (nessuna rete): incrementale (1), solo
    barre chiuse (2), ripresa dopo un'interruzione (3), rete giu' (4), lo script
    e il Lab danno lo stesso file, funding e spot del perpetual, sola lettura (22);
+V  il volume comprato a mercato (05/12/2026, docs/87 §2): il riscaricamento della sola colonna
+   sui CSV di prima (prezzi e volume al bit, prezzi diversi contati, ripresa dopo un'interruzione,
+   Bybit senza), con exchange finti;
 B  il confine: fisso con barre nuove (5), uguale alla regola dell'80% sui CSV
    veri (6), unico fra timeframe (7) e fra dataset (8), l'impronta (9), il CSV
    piu' corto del confine (10), Colab senza studio (18), il taglio al funding (20);
@@ -117,6 +120,149 @@ class Finto:
         ms = (pd.DatetimeIndex(self.funding.index).as_unit("ns").asi8 // 1_000_000).astype(np.int64)
         sel = np.flatnonzero(ms >= since)[: int(limit)]
         return [{"timestamp": int(ms[k]), "fundingRate": float(self.funding["tasso"].iloc[k])} for k in sel]
+
+
+class Finto12(Finto):
+    """
+    (05/12/2026, docs/87 §2) Come Finto, ma come ccxt su Binance con enableLastJsonResponse: lascia in
+    last_json_response le righe grezze a 12 campi (testi, come l'API), con il volume comprato `comprato` al decimo.
+    """
+    def __init__(self, df, comprato, **k):
+        super().__init__(df, **k)
+        self.comprato = np.asarray(comprato, dtype=float)
+
+    def fetch_ohlcv(self, simbolo, tf, since=None, limit=1000):
+        righe = super().fetch_ohlcv(simbolo, tf, since=since, limit=limit)
+        i = int(np.searchsorted(self.ms, since))
+        self.last_json_response = [[r[0], *[repr(x) for x in r[1:]], r[0] + 1, "0", 1,
+                                    repr(float(self.comprato[i + j])), "0", "0"] for j, r in enumerate(righe)]
+        return righe
+
+
+class FintoBybit(Finto):
+    """Come ccxt su Bybit (v5): la risposta grezza e' un dizionario con righe di 7 campi, senza volume comprato."""
+    def fetch_ohlcv(self, simbolo, tf, since=None, limit=1000):
+        righe = super().fetch_ohlcv(simbolo, tf, since=since, limit=limit)
+        self.last_json_response = {"retCode": 0, "result": {"list": [[str(r[0]), *map(str, r[1:]), "0"]
+                                                                     for r in reversed(righe)]}}
+        return righe
+
+
+def sezione_v(check, errore, cartella, fonte, chiuse, adesso) -> None:
+    """
+    V · Il volume comprato a mercato (05/12/2026, docs/87 §2): il riscaricamento della sola colonna sui CSV di prima,
+    con exchange finti (nessuna rete).
+    """
+    from engine.fabbrica.dati import impronta_pezzo
+    print("\nV · Il volume comprato a mercato (docs/87 §2), con exchange finti")
+    SYM, BY = "BINANCE_PERP_BTCUSDT", "BYBIT_PERP_BTCUSDT"
+    COL, OHLCV = X.COLONNA_COMPRATO, ["Open", "High", "Low", "Close", "Volume"]
+    comprato = np.floor(fonte["Volume"].to_numpy() * np.random.default_rng(5).uniform(0, 1, len(fonte)) * 1000) / 1000
+    atteso = pd.Series(comprato, index=fonte.index)
+
+    def binance(**k):
+        return {"binanceusdm": Finto12(fonte, comprato, **k)}
+
+    # il CSV di oggi, senza la colonna, 30 barre indietro
+    oggi = cartella("v_oggi")
+    f = oggi / f"{SYM}_H4.csv"
+    X.salva_csv(chiuse.iloc[:-30], f)
+    testo_prima = f.read_text(encoding="utf-8").splitlines()
+    prima = X.leggi_csv(f)
+    stimati = AD.minuti_volume_comprato(SYM, "H4", oggi, limite=100)
+    r = muto(AD.aggiorna_storico, SYM, "H4", oggi, aperti=binance(), limite=100, salva_ogni=5)
+    dopo = X.leggi_csv(f)
+    testo_dopo = f.read_text(encoding="utf-8").splitlines()
+    n = len(testo_prima)
+    check("V1. CSV di oggi senza colonna: leggi_csv e impronta_pezzo identici al bit sulle barre di prima; nel file "
+          "prezzi e volume restano al carattere, la colonna nuova in fondo",
+          dopo.iloc[:len(prima)].equals(prima) and impronta_pezzo(dopo.iloc[:len(prima)]) == impronta_pezzo(prima)
+          and testo_dopo[0] == "Date,Open,High,Low,Close,Volume,TakerBuyVolume"
+          and [x.rsplit(",", 1)[0] for x in testo_dopo[1:n]] == testo_prima[1:])
+    letta = X.leggi_volume_comprato(f)
+    check("V2. la colonna e' completa e giusta su tutte le barre (vecchie e nuove), 30 barre nuove, nessun prezzo "
+          "diverso; i controlli tornano con il volume comprato",
+          r["nuove"] == 30 and r["ohlcv_diversi"] == 0 and letta.index.equals(chiuse.index)
+          and np.array_equal(letta.to_numpy(), atteso.loc[chiuse.index].to_numpy())
+          and r["volume_comprato"]["senza_valore"] == 0 and r["volume_comprato"]["sopra_volume"] == 0
+          and r["volume_comprato"]["ultima"] == chiuse.index[-1], str(r["volume_comprato"]))
+    stima_attesa = -(-(len(chiuse) - 30) // 100) * AD.SECONDI_RICHIESTA / 60
+    check("V3. il tempo stimato prima (barre senza valore / 100 per richiesta × 0,5 s) e zero dopo",
+          abs(stimati - stima_attesa) < 1e-12 and AD.minuti_volume_comprato(SYM, "H4", oggi) == 0.0,
+          f"{stimati:.2f} minuti")
+    ex2 = binance()
+    r2 = muto(AD.aggiorna_storico, SYM, "H4", oggi, aperti=ex2, limite=100)
+    check("V4. al lancio dopo niente riscaricamento: una richiesta sola (dall'ultima barra), file identico",
+          ex2["binanceusdm"].chiamate == 1 and r2["nuove"] == 0
+          and f.read_text(encoding="utf-8").splitlines() == testo_dopo)
+
+    # un file alterato a mano: 3 barre con prezzi diversi da quelli dell'exchange
+    alt = cartella("v_alterato")
+    fa = alt / f"{SYM}_H4.csv"
+    righe = testo_prima[:]
+    for k in (10, 500, 2000):
+        p = righe[k].split(",")
+        p[4] = f"{float(p[4]) + 1.5:.2f}"                      # il Close
+        righe[k] = ",".join(p)
+    fa.write_text("\n".join(righe) + "\n", encoding="utf-8")
+    alterato = X.leggi_csv(fa)
+    ra = muto(AD.aggiorna_storico, SYM, "H4", alt, aperti=binance(), limite=100, salva_ogni=5)
+    check("V5. file alterato a mano: le 3 barre con prezzi diversi si contano (ohlcv_diversi) e restano come sono",
+          ra["ohlcv_diversi"] == 3 and X.leggi_csv(fa).iloc[:len(alterato)].equals(alterato), f"{ra['ohlcv_diversi']}")
+
+    # riscaricamento interrotto a meta': una tappa = 5 blocchi da 100 barre; guasto alla chiamata 23
+    rot = cartella("v_rotto")
+    fr = rot / f"{SYM}_H4.csv"
+    X.salva_csv(chiuse.iloc[:-30], fr)
+    check("V6. riscaricamento interrotto: l'errore sale",
+          errore(lambda: AD.aggiorna_storico(SYM, "H4", rot, aperti=binance(guasto_dopo=22), limite=100, salva_ogni=5,
+                                             attesa=0.001), RuntimeError, "irraggiungibile"))
+    parziale = X.leggi_volume_comprato(fr)
+    check("V6b. ... ma le tappe finite sono nel file (4 tappe = 2.000 barre con il valore), prezzi invariati",
+          int(parziale.notna().sum()) == 2000 and parziale.iloc[:2000].notna().all()
+          and X.leggi_csv(fr).equals(prima), f"{int(parziale.notna().sum())} barre con il valore")
+    ex_r = binance()
+    muto(AD.aggiorna_storico, SYM, "H4", rot, aperti=ex_r, limite=100, salva_ogni=5)
+    check("V6c. il lancio dopo riparte dalla prima barra senza valore e da' lo stesso file di un riscaricamento "
+          "senza interruzioni",
+          fr.read_bytes() == f.read_bytes()
+          and ex_r["binanceusdm"].chiamate == -(-(len(chiuse) - 30 - 2000) // 100) + 1, f"{ex_r['binanceusdm'].chiamate} chiamate")
+
+    # Bybit: niente volume comprato, niente riscaricamento
+    by = cartella("v_bybit")
+    fy = by / f"{BY}_H4.csv"
+    X.salva_csv(chiuse.iloc[:-30], fy)
+    ey = FintoBybit(fonte, ident="bybit")
+    ry = muto(AD.aggiorna_storico, BY, "H4", by, aperti={"bybit": ey}, limite=100)
+    testo_y = fy.read_text(encoding="utf-8").splitlines()
+    check("V7. Bybit (7 campi): nessun riscaricamento (una richiesta), colonna vuota nel CSV, candele identiche a oggi",
+          ey.chiamate == 1 and ry["nuove"] == 30 and testo_y[0].endswith(",TakerBuyVolume")
+          and all(x.endswith(",") for x in testo_y[1:]) and X.leggi_csv(fy).equals(X.leggi_csv(f))
+          and ry["volume_comprato"]["senza_valore"] == len(chiuse)
+          and AD.minuti_volume_comprato(BY, "H4", by) == 0.0)
+
+    # da zero: la colonna arriva con le candele
+    zero = cartella("v_zero")
+    rz = muto(AD.aggiorna_storico, SYM, "H4", zero, aperti=binance(), limite=100, salva_ogni=5)
+    check("V8. CSV che non c'e': il download completo ha gia' la colonna, identico al file riscaricato",
+          rz["volume_comprato"]["senza_valore"] == 0 and (zero / f"{SYM}_H4.csv").read_bytes() == f.read_bytes())
+
+    # aggiorna_per_lab passa i controlli; rete giu': i controlli del CSV che c'e'
+    lab = cartella("v_lab")
+    X.salva_csv(chiuse.iloc[:-30], lab / f"{SYM}_H4.csv")
+    orari = pd.date_range("2019-12-25", adesso.tz_convert(None), freq="8h", tz="UTC")
+    funding = pd.DataFrame({"tasso": 1e-4}, index=orari)
+    rl = muto(AD.aggiorna_per_lab, SYM, "H4", lab, aperti={"binanceusdm": Finto12(fonte, comprato, funding=funding)})
+    giu = muto(AD.aggiorna_per_lab, SYM, "H4", lab, aperti={"binanceusdm": Finto(fonte, sempre_giu=True)},
+               attesa=0.001)
+    check("V9. aggiorna_per_lab: «volume_comprato» e «ohlcv_diversi» sulle candele; con la rete giu' i controlli del "
+          "CSV che c'e'",
+          rl["candele"]["volume_comprato"]["senza_valore"] == 0 and rl["candele"]["ohlcv_diversi"] == 0
+          and giu["candele"]["esito"] == "non aggiornato" and giu["candele"]["volume_comprato"]["senza_valore"] == 0
+          and giu["candele"]["volume_comprato"]["barre"] == len(chiuse))
+    consentite = {"load_markets", "fetch_ohlcv", "fetch_funding_rate_history"}
+    check("V10. sola lettura: il riscaricamento usa solo fetch_ohlcv",
+          set(ex_r["binanceusdm"].funzioni) <= consentite and set(ey.funzioni) == {"fetch_ohlcv"})
 
 
 def parlato(f, *a, **k):
@@ -449,6 +595,8 @@ def esegui() -> int:
               usate <= consentite and "fetch_ohlcv" in usate, ", ".join(sorted(usate)))
         check("A23. (29/10/2026, docs/77) spot_della_coppia non c'è più: l'aggiornamento di un perpetual non "
               "cerca lo spot", not hasattr(AD, "spot_della_coppia"))
+
+        sezione_v(check, errore, cartella, fonte, chiuse, adesso)      # 05/12/2026, docs/87 §2
 
         # ------------------------------------------------------------ confine --
         print("\nB · Il confine dello studio")

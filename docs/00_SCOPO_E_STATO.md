@@ -66,6 +66,15 @@ PR #117): `engine/generatore/`, si lancia con `python -m engine.generatore --n N
 Dal 17/11 nel Lab: campo `trigger_generati` della schermata 1, di base `tutti` (tutto il catalogo generato, sullo spot i long;
 nomi = solo quelli; vuoto = Lab di prima), contati tutti nelle prove; la 2c mostra i primi `quanti_migliori` (15) per lato più
 il riepilogo dei misurati (PR #118 e successiva). Nomi con `python -m engine.generatore --elenco`.
+**Incarico 86 (05/12/2026): flusso degli scambi e intraday senza limite di durata** (`86_INCARICO_FLUSSO_INTRADAY.md`;
+proposta `87_PROPOSTA_FLUSSO_INTRADAY.md`, decisa il 05/12, PR #128). Fase A fatta il 05/12, fuori dal repo (`87` §6.1);
+dopo, Mattia ha deciso il funding nella rosa meno quello della stessa ora e la Fase B su M30, H1, H2 (`86` decisioni 11 e
+12). Lavoro 1 (05/12, ramo `volume-comprato`): i CSV delle candele di Binance hanno una colonna in più, `TakerBuyVolume`, il
+volume comprato a mercato di ogni barra, letto dalla risposta grezza della stessa `fetch_ohlcv` (`enableLastJsonResponse`);
+su Bybit la colonna resta vuota. `leggi_csv` non la legge: Lab, Grid Search e fabbrica non cambiano in nessun numero. Sui
+CSV di prima il primo aggiornamento riscarica la storia e ne prende solo la colonna (prezzi e volume del file restano al
+bit; BTC M15 circa 2 minuti, una volta sola); la cella 1 della fabbrica lo dice e poi mostra «Volume comprato a mercato:
+… completo». Dopo: lavoro 2 (le colonne di flusso), Fase B, lavoro 3 (`87` §7).
 Regola di progetto: la pipeline il più semplice possibile (`CLAUDE.md`). **Eccezione: in
 `engine/fabbrica/` i parametri si ottimizzano (`docs/81_FABBRICA`).** Il catalogo dei trigger intraday (`78`, `79`) è unito (PR #97): 12 trigger nuovi
 E46–E52, E50 spento come doppione di E3.
