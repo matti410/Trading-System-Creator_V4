@@ -602,6 +602,34 @@ Con il funding intero gli short passavano per il funding incassato, non per il t
 costo 0,020, funding incassato 0,074, netto +0,014). Per questo Mattia ha scelto la regola 4 nuova (`86` decisione 11)
 e la Fase B su M30, H1, H2 (`86` decisione 12). Numeri senza verdetto.
 
+**Dopo la Fase A: i resoconti del 05 e 06/12** (fuori repo, in `Analisi_fabbrica_fuori_repo/`; solo pezzo di ricerca,
+salvo il test della regola; nessuna riga nel conto; numeri senza verdetto).
+
+- **Fase B** (`20261205_fase_B_flusso`): **la parte del flusso è sbagliata**. Le maschere delle 36 configurazioni erano
+  allineate per posizione invece che per data e ora: ogni evento del flusso è misurato 300 barre dopo. Valgono le soglie
+  e i trigger di prezzo.
+- **Fase B corretta** (`20261206_misure_rapide/resoconto_fase_B_corretta.md`): flusso allineato per data e ora, costo
+  taker, funding relativo. Trigger × lato che passano ad almeno uno degli 8 orizzonti (t netto ≥ 1,96 e due metà nette
+  positive), long / short:
+
+| | flusso | attesi per sola fortuna, per lato | trigger di prezzo | attesi per sola fortuna, per lato |
+|---|---|---|---|---|
+| M30 | 0 / 1 | 3,2 | 7 / 3 | 160,5 |
+| H1 | 2 / 1 | 3,1 | 24 / 9 | 151,2 |
+| H2 | 1 / 1 | 3,0 | 48 / 14 | 154,2 |
+
+- **Misure rapide** (`20261206_misure_rapide/resoconto_misure_rapide.md`). Misura 1, il flusso per decili su tutte le
+  barre: differenze alto − basso con |t| ≥ 1,96 in **112 su 384** (89 positive, 23 negative; attese per sola fortuna
+  19,2). Misura 2, la rosa con tre costi (taker / maker / zero; il maker è un limite superiore: ogni ordine limite
+  eseguito): trigger di prezzo che passano, long e short insieme, M30 10 / 61 / 586, H1 33 / 123 / 352, H2 62 / 164 / 450.
+- **Test di una regola sola** (`20261206_test_regola_flusso/resoconto_test.md`): `sbil_14` in H1, long nel decile 10 e
+  short nel decile 1, uscita dopo 8 barre, costo taker e funding veri; netto medio per trade (long e short insieme):
+
+| pezzo | trade | netto ATR | netto bp | lordo bp |
+|---|---|---|---|---|
+| ricerca | 5.623 | +0,0044 | −1,73 | +12,11 |
+| selezione | 2.019 | +0,0095 | +0,92 | +11,99 |
+
 ---
 
 ## §7 · Ordine e tempi di lavoro
