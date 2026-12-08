@@ -78,7 +78,9 @@ def _fotografia(cartella, salta="fabbrica"):
 def _cfg(symbol, blocchi, confini, **altro):
     cfg = config_standard([symbol], "M15", seme=0, processi=1)
     cfg["confini"] = dict(confini)
-    cfg["blocchi"] = {k: v for k, v in cfg["blocchi"].items() if k in blocchi}
+    # X3 e X1 non sono più nella config standard (docs/89 §3 passo 7): scritti a mano, con i valori standard
+    cfg["blocchi"] = {**{k: v for k, v in cfg["blocchi"].items() if k in blocchi},
+                      **{k: {} for k in blocchi if k not in cfg["blocchi"]}}
     cfg.update(altro)
     return cfg
 
@@ -368,7 +370,9 @@ def esegui() -> int:
                                           canale_barre=20)
         cfg_v = _cfg(SPOT, ("E47", "DONCHIAN", "RSI_RIENTRO", "F3_VOLUME_ABOVE_AVG", "X0"), confini_v)
         cfg_v["qualita_1"]["trade_min"] = 30
-        cfg_v["budget"].update({"teorie_turno_2": 4, "teorie_passo_2": 4})
+        cfg_v["budget"].update({"teorie_turno_2": 4, "teorie_passo_2": 4, "totale": 100_000})
+        cfg_v["portafoglio"] = {"long": ["E47", "DONCHIAN", "RSI_RIENTRO"], "short": []}
+        cfg_v["durata"] = {"long": 16, "short": 16}
         V = os.path.join(radice, "V")
         sintetici.scrivi_storico(V, SPOT, "M15", df_v)
         sintetici.scrivi_storico(V, PERP, "M15", df_p)               # un altro dataset accanto
@@ -386,7 +390,7 @@ def esegui() -> int:
         canale_v = valori_v.get("DONCHIAN", {}).get("canale_barre")
         durata_v = valori_v.get("X0", {}).get("durata_barre")
         check("25. la teoria piantata passa la selezione: DONCHIAN long scelta, canale 20 (il valore standard, fermo) e "
-              "durata 16, l'orizzonte della rosa più vicino ai 12 piantati (docs/82 §16), t sopra 1,96",
+              "durata 16, la durata del lato scritta alla cella 3 (docs/89), t sopra 1,96",
               primo is not None and primo["teoria"].startswith("L|DONCHIAN|") and canale_v == 20
               and durata_v == 16 and primo["t"] >= 1.96 and primo["esito"] == "scelta",
               f"{primo['teoria'] if primo is not None else '-'}: canale {canale_v}, durata {durata_v}, "
@@ -408,8 +412,9 @@ def esegui() -> int:
               sorted(righe_sel["id_strategia"]) == sorted(e.sopravvissute["id_strategia"])
               and len(righe_sel) == len(tab) and (righe_sel["fase"] == "selezione").all())
         k = registro.conto_prove(V, [SPOT], "M15")
-        check("29. conto delle prove: totale dell'asset e soglia corrispondente accanto al test, solo da leggere",
-              e.conto["asset"] == k == len(csv_v) and e.conto["questa_ricerca"] == k
+        check("29. conto delle prove: totale dell'asset (con le prove della classifica) e soglia corrispondente accanto "
+              "al test, solo da leggere", e.conto["asset"] == k == len(csv_v) + len(e.classifica)
+              and e.conto["questa_ricerca"] == len(csv_v)
               and (tab["prove_asset"] == k).all() and np.allclose(tab["soglia_da_leggere"], soglia_rumore(k))
               and list(tab.columns).index("soglia_da_leggere") == list(tab.columns).index("test") + 2,
               f"k = {k}, soglia {soglia_rumore(k):.2f}")

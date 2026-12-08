@@ -23,6 +23,10 @@ I dati della fabbrica in tre pezzi (docs/82 P1, lavoro L3a).
   giovane ha solo meno barre (i suoi dati possono partire dopo l'inizio della ricerca). Ogni pezzo di ogni moneta deve
   avere almeno due barre. L'orologio comune (§14.2): il numero della barra viene dall'ora, (ora − prima ora della
   lista) / durata della barra, così una moneta più giovane o con barre mancanti resta allineata per ora.
+- Flusso nuovo (docs/89 §3 passo 1, 08/12): i pezzi hanno anche il volume comprato a mercato (TakerBuyVolume, NaN dove
+  manca e su Bybit), che entra nell'impronta del pezzo (D12). indicatori_fabbrica(grezzo) = gli indicatori di sempre
+  (aggiungi_indicatori sulle sole 5 colonne OHLCV) più le colonne di flusso (indicatori.colonne_flusso, finestre
+  FINESTRE_ML), agganciate per data e ora: la usano ricerca, selezione, cassaforte e in-sample.
 """
 from __future__ import annotations
 
@@ -34,7 +38,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from engine.exchange import controlla_storico, copertura_funding, ha_funding, leggi_csv
+from engine.exchange import controlla_storico, copertura_funding, ha_funding, leggi_csv, leggi_volume_comprato
 from engine.livelli import GIORNATA_UTC, imposta_giornata
 from engine.quarantena import imposta_rollover, passo_barre
 from engine.simboli import da_exchange, info_symbol
@@ -44,6 +48,8 @@ from .blocchi import MINUTI_TIMEFRAME
 PEZZI = ("ricerca", "selezione", "cassaforte")
 APERTI = ("ricerca", "selezione")
 COLONNE = ("Open", "High", "Low", "Close", "Volume")
+COMPRATO = "TakerBuyVolume"                     # exchange.COLONNA_COMPRATO: il volume comprato a mercato
+COLONNE_FLUSSO = ("sbil", "accordo", "assorb", "pct")   # da indicatori.colonne_flusso; «delta» no: è in monete
 
 
 def _utc(t) -> pd.Timestamp:
@@ -102,13 +108,31 @@ class PermessoCassaforte:
 
 
 def impronta_pezzo(df: pd.DataFrame) -> str:
-    """L'impronta (sha256) di un pezzo: istanti delle barre e prezzi OHLCV, byte per byte."""
+    """L'impronta (sha256) di un pezzo: istanti delle barre, prezzi OHLCV e volume comprato a mercato (D12), byte per
+    byte."""
     h = hashlib.sha256()
     h.update(np.ascontiguousarray(pd.DatetimeIndex(df.index).as_unit("ns").asi8).tobytes())
-    for col in COLONNE:
+    for col in (*COLONNE, COMPRATO):
         h.update(col.encode("utf-8"))
         h.update(np.ascontiguousarray(df[col].to_numpy(dtype=np.float64)).tobytes())
     return h.hexdigest()
+
+
+def indicatori_fabbrica(grezzo: pd.DataFrame) -> pd.DataFrame:
+    """
+    (docs/89 §2 e §3 passo 1) Gli indicatori della fabbrica: aggiungi_indicatori sulle sole colonne OHLCV (se vedesse il
+    volume comprato toglierebbe le barre dove manca), più le colonne di flusso sbil_W, accordo_W, assorb_W, pct_W con W
+    in FINESTRE_ML, calcolate sul grezzo intero e agganciate PER DATA E ORA alle barre rimaste (aggiungi_indicatori
+    toglie il riscaldamento in testa). Senza la colonna del volume comprato le colonne di flusso sono vuote (NaN). Il
+    volume comprato resta accanto (serve all'impronta dei pezzi, impronta_pezzo).
+    """
+    from engine.indicatori import FINESTRE_ML, aggiungi_indicatori, colonne_flusso
+    df = aggiungi_indicatori(grezzo[list(COLONNE)])
+    sorgente = grezzo[["Close", "Volume"]].copy()
+    sorgente[COMPRATO] = grezzo[COMPRATO] if COMPRATO in grezzo.columns else np.nan
+    flusso = colonne_flusso(sorgente, FINESTRE_ML)
+    nomi = [f"{c}_{w}" for w in FINESTRE_ML for c in COLONNE_FLUSSO]
+    return df.join(sorgente[[COMPRATO]], how="left").join(flusso[nomi], how="left")
 
 
 def _taglia(df: pd.DataFrame, da: pd.Timestamp, a: pd.Timestamp) -> pd.DataFrame:
@@ -128,7 +152,8 @@ def percorso_storico(symbol: str, timeframe: str, cartella) -> str:
 
 
 def _leggi(symbol: str, timeframe: str, cartella) -> pd.DataFrame:
-    """Lo storico intero, con i controlli di vetrina.carica_storico per i symbol da exchange."""
+    """Lo storico intero, con i controlli di vetrina.carica_storico per i symbol da exchange, e il volume comprato a
+    mercato (exchange.leggi_volume_comprato: NaN dove manca)."""
     if not da_exchange(symbol):
         raise ValueError(f"{symbol!r} non è un symbol da exchange (SIMBOLI_EXCHANGE in engine/simboli.py): "
                          "la fabbrica lavora solo sulle crypto da exchange.")
@@ -144,6 +169,7 @@ def _leggi(symbol: str, timeframe: str, cartella) -> pd.DataFrame:
     attesa = pd.Timedelta(minutes=MINUTI_TIMEFRAME[timeframe])
     if len(df) < 2 or passo_barre(df.index) != attesa:
         raise ValueError(f"{percorso}: le barre non sono da {timeframe}.")
+    df[COMPRATO] = leggi_volume_comprato(percorso).reindex(df.index)
     return df
 
 

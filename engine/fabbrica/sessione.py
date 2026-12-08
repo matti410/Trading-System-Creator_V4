@@ -11,10 +11,14 @@ cambiarle.
         vetrina_verifica.lente(ss[symbol], mostra_trigger=False)    # 8b, su una moneta
     # all'uscita (anche dopo un errore) le condizioni temporanee escono dal catalogo: chiudi(s)
 
-- In-sample = ricerca + selezione (gli indicatori su quei due pezzi, i trade finiscono all'ultima barra della
-  selezione); out-of-sample = la cassaforte, con i trade della cassaforte (cassaforte.EsitoCassaforte.trade) e le barre
-  del pezzo di cassaforte, che ha gli indicatori calcolati su tutti e tre i pezzi. Come nel Lab, il money management si
-  calibra sull'in-sample e la cassaforte fa da out-of-sample.
+- In-sample = ricerca + selezione (gli indicatori su quei due pezzi, dati.indicatori_fabbrica, i trade finiscono
+  all'ultima barra della selezione); out-of-sample = la cassaforte, con i trade della cassaforte
+  (cassaforte.EsitoCassaforte.trade) e le barre del pezzo di cassaforte, che ha gli indicatori calcolati su tutti e tre
+  i pezzi. Così per la verifica e per lo stress test.
+- Il money management (D17, docs/88 §4, 08/12): la percentuale si sceglie con il Monte Carlo sui SOLI trade della
+  selezione (quelli dall'inizio della selezione in poi, presi dai trade in-sample, calcolati come sempre) e si applica
+  al fuori campione = selezione + cassaforte, una curva sola; la cassaforte è la verifica pulita. Nella funzione del
+  Lab «in-sample» = la selezione, «out-of-sample» = selezione + cassaforte (tabella_lista).
 - Più monete (docs/82 §14.4): il money management è quello del Lab (vetrina.money_management_trade) sulla tabella dei
   trade di TUTTE le monete, in ordine d'ingresso, con le colonne ingresso, uscita e giorno e i lotti di ogni moneta
   (money_management.py, colonne facoltative): ogni trade prende i lotti dal capitale dei trade già chiusi in quel
@@ -40,11 +44,10 @@ import pandas as pd
 
 from engine import registry as reg
 from engine.exchange import solo_long
-from engine.indicatori import aggiungi_indicatori
 
 from .blocchi import MINUTI_TIMEFRAME, blocchi_da_config
 from .cache import BARRE_FINESTRA_SOGLIE, LAG_SOGLIE, Cache
-from .dati import imposta_mercato_crypto
+from .dati import Confini, imposta_mercato_crypto, indicatori_fabbrica
 from .selezione import strategia_da_riga
 from .valutatore import Costi, Valutatore, trade_completi
 
@@ -104,7 +107,7 @@ def in_sample(config: dict, pezzi, strategia, blocchi: dict | None = None) -> Si
     funding_is = [f for f in (pezzi.funding["ricerca"], pezzi.funding["selezione"]) if f is not None]
     costi_is = dict(costi_storico(symbol, grezzo_is, funding=pd.concat(funding_is) if funding_is else None,
                                   df_prezzo=grezzo_is)[0])
-    df_is = aggiungi_indicatori(grezzo_is)
+    df_is = indicatori_fabbrica(grezzo_is)
     cache_is = Cache(df_is, LIMITE_CACHE_MB)
     v_is = Valutatore(list(blocchi.values()), cache_is, Costi(df_is, costi_is))
     return SimpleNamespace(df=df_is, cache=cache_is, costi=costi_is, trades=trade_completi(strategia, v_is, costi_is))
@@ -150,7 +153,7 @@ def apri_sessione(esito, id_strategia: str, moneta: str):
     finestra = BARRE_FINESTRA_SOGLIE                # docs/82 §16, D4 = A: 500 barre su ogni timeframe
     s.fabbrica = {"prefisso": prefisso, "finestra": finestra, "lag": LAG_SOGLIE, "strategia": st,
                   "id_strategia": id_strategia, "id_ricerca": esito.ingressi[0]["id_ricerca"], "tratto": esito.tratto,
-                  "moneta": moneta}
+                  "moneta": moneta, "inizio_selezione": Confini.da_config(config["confini"]).limiti()["selezione"][0]}
     try:
         nomi = _registra(prefisso, st, cache_is, cache_tutto, pezzo.inizio, blocchi)
         s.fabbrica["nomi"] = dict(nomi)          # blocco -> nome temporaneo nel catalogo (L5b: per i nomi brevi)
@@ -196,29 +199,42 @@ def sessioni(esito, id_strategia: str):
 
 
 # ------------------------------------------------------------------ money management (schermata 7, §14.4)
-def tabella_lista(ss: dict, misura: str, periodo: str) -> pd.DataFrame:
-    """
-    La tabella dei trade di tutte le monete per money_management.py (engine/mm_adattatore.tabella_trade per ogni moneta,
-    con i suoi pip, costi, lotti e ATR sullo storico intero), in ordine d'ingresso (a parità, nell'ordine della lista),
-    con le colonne facoltative di §14.4: ingresso, uscita, giorno (UTC) e i lotti della moneta di ogni trade.
-    `periodo` = "is" o "oos".
-    """
+def _tabella_moneta(s, m: str, misura: str, trades, df) -> pd.DataFrame:
+    """engine/mm_adattatore.tabella_trade dei trade di una moneta, con i suoi pip, costi, lotti e ATR sullo storico
+    intero (s.df, come il Lab con storia=s.df)."""
     from engine.indicatori import atr_giornaliero_chiuso
     from engine.simboli import lotti_symbol
+    u = s.uscite
+    t = _originali["tabella_trade"](trades, df, symbol=m, pip=s.fs.pip_size, commission=s.fs.commission or 0.0,
+                                     spread_pips=0.0, perc_sl=u["perc_sl"], n_barre_long=u["n_barre_long"],
+                                     n_barre_short=u["n_barre_short"], finestra=s.fabbrica["finestra"],
+                                     lag=s.fabbrica["lag"], cartella=s.cartella, misura=misura,
+                                     atr=atr_giornaliero_chiuso(s.df))
+    lim = lotti_symbol(m)
+    return t.assign(moneta=m, lotto_minimo=float(lim["minimo"]), lotto_passo=float(lim["passo"]),
+                    lotto_massimo=float(lim["massimo"]))
+
+
+def _dalla_selezione(t: pd.DataFrame, inizio) -> pd.DataFrame:
+    """Le righe della tabella con l'ingresso dall'inizio della selezione in poi."""
+    return t[pd.DatetimeIndex(t["entrata"]) >= inizio] if len(t) else t
+
+
+def tabella_lista(ss: dict, misura: str, periodo: str) -> pd.DataFrame:
+    """
+    La tabella dei trade di tutte le monete per money_management.py (_tabella_moneta per ogni moneta), in ordine
+    d'ingresso (a parità, nell'ordine della lista), con le colonne facoltative di §14.4: ingresso, uscita, giorno (UTC)
+    e i lotti della moneta di ogni trade. `periodo` (D17, docs/88 §4): "is" = i trade della selezione (dall'inizio
+    della selezione, fra i trade in-sample), su cui si sceglie la percentuale; "oos" = selezione + cassaforte.
+    """
     _salva_originali()
     parti = []
     for m, s in ss.items():
-        u = s.uscite
-        trades, df = (s.trades_is, s.df_is) if periodo == "is" else (s.trades_oos, s.df_oos)
-        # l'ATR sullo storico intero della moneta (s.df), come il Lab con storia=s.df
-        t = _originali["tabella_trade"](trades, df, symbol=m, pip=s.fs.pip_size, commission=s.fs.commission or 0.0,
-                                         spread_pips=0.0, perc_sl=u["perc_sl"], n_barre_long=u["n_barre_long"],
-                                         n_barre_short=u["n_barre_short"], finestra=s.fabbrica["finestra"],
-                                         lag=s.fabbrica["lag"], cartella=s.cartella, misura=misura,
-                                         atr=atr_giornaliero_chiuso(s.df))
-        lim = lotti_symbol(m)
-        parti.append(t.assign(moneta=m, lotto_minimo=float(lim["minimo"]), lotto_passo=float(lim["passo"]),
-                              lotto_massimo=float(lim["massimo"])))
+        selezione = _dalla_selezione(_tabella_moneta(s, m, misura, s.trades_is, s.df_is), s.fabbrica["inizio_selezione"])
+        parti.append(selezione)
+        if periodo == "oos":
+            parti.append(_tabella_moneta(s, m, misura, s.trades_oos, s.df_oos))
+    parti = [p for p in parti if len(p)] or parti[:1]
     tab = pd.concat(parti, ignore_index=True) if parti else pd.DataFrame()
     if len(tab):
         tab = tab.sort_values("entrata", kind="mergesort").reset_index(drop=True)
@@ -242,8 +258,9 @@ def _tabelle_lista(ss: dict):
     """
     Per il tempo del blocco, le tre funzioni di engine/mm_adattatore.py che money_management_trade chiama danno la lista
     (§14.4): tabella_trade la tabella di tutte le monete (tabella_lista; il primo argomento è «is» o «oos»),
-    trade_per_anno i trade in-sample di tutte le monete diviso gli anni dell'in-sample, limiti_symbol i limiti della
-    prima moneta per la leva (i lotti di ogni trade vengono dalle colonne lotto_*). All'uscita tornano quelle di prima.
+    trade_per_anno i trade della selezione di tutte le monete diviso gli anni della selezione (D17), limiti_symbol i
+    limiti della prima moneta per la leva (i lotti di ogni trade vengono dalle colonne lotto_*). All'uscita tornano
+    quelle di prima.
     """
     from engine import mm_adattatore as ad
     _salva_originali()
@@ -257,8 +274,9 @@ def _tabelle_lista(ss: dict):
 
     def per_anno(trades, df):
         primo = next(iter(ss.values()))
-        anni = (primo.df_is.index[-1] - primo.df_is.index[0]).total_seconds() / (365.25 * 86400)
-        n = sum(len(s.trades_is) for s in ss.values())
+        inizio = primo.fabbrica["inizio_selezione"]
+        anni = (primo.df_is.index[-1] - inizio).total_seconds() / (365.25 * 86400)
+        n = sum(int((pd.DatetimeIndex(s.trades_is["EntryTime"]) >= inizio).sum()) for s in ss.values())
         return n / anni if anni > 0 else float("nan")
 
     def limiti(symbol, leva=True, valore_leva=None):
@@ -278,7 +296,8 @@ def money_management(ss: dict, capitale: float = 10_000.0, drawdown_max_pct: flo
     """
     Schermata 7 per la fabbrica, su tutte le monete insieme (docs/82 §14.4): vetrina.money_management_trade (la funzione
     che la schermata del Lab chiama) sulla tabella della lista (_tabelle_lista), con la finestra delle soglie in barre
-    del timeframe e il lag della fabbrica. Salva in s.mm di ogni Sessione, come il Lab.
+    del timeframe e il lag della fabbrica. D17: «in-sample» = la selezione, «out-of-sample» = selezione + cassaforte
+    (le date passate vanno dall'inizio della selezione). Salva in s.mm di ogni Sessione, come il Lab.
     simulazioni: None = quelle del Lab (vetrina.SIMULAZIONI_MM); meno solo nei collaudi.
     """
     from engine.vetrina import SIMULAZIONI_MM, money_management_trade
@@ -289,7 +308,8 @@ def money_management(ss: dict, capitale: float = 10_000.0, drawdown_max_pct: flo
     titolo = f"{', '.join(m.rsplit('_', 1)[1][:-4] for m in ss)} · {primo.filtro}"
     with _tabelle_lista(ss):
         out = money_management_trade(
-            primo.symbol, "is", primo.df_is, "oos", primo.df_oos, pip=primo.fs.pip_size,
+            primo.symbol, "is", primo.df_is.loc[primo.fabbrica["inizio_selezione"]:], "oos",
+            primo.df.loc[primo.fabbrica["inizio_selezione"]:], pip=primo.fs.pip_size,
             commission=primo.fs.commission or 0.0, spread_pips=0.0, perc_sl=u["perc_sl"],
             n_barre_long=u["n_barre_long"], n_barre_short=u["n_barre_short"], finestra=primo.fabbrica["finestra"],
             lag=primo.fabbrica["lag"], cartella=primo.cartella, capitale=capitale, drawdown_max_pct=drawdown_max_pct,

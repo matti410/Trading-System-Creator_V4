@@ -7,7 +7,8 @@ Si lancia da terminale, dalla cartella del progetto:
 
 Prima controlla il file (celle, testi, chiamate); poi esegue il notebook intero con nbclient, due volte di fila, su
 una cartella di dati SINTETICI e una config ridotta. Le impostano i collaudi su una copia del notebook, cambiando i
-valori dei campi e la cartella dei dati: il notebook vero non ha campi in più e non viene modificato. Servono
+valori dei campi e la cartella dei dati, e riducendo la config della cella 1 con poche righe nell'Avvio della copia:
+il notebook vero non ha campi in più e non viene modificato. Servono
 nbclient e un kernel di Jupyter (ipykernel). Stampa una riga per collaudo e alla fine «RISULTATO: n/n test superati».
 
     python test_notebook_fabbrica.py --copia [cartella]
@@ -30,7 +31,7 @@ import pandas as pd
 
 from engine.fabbrica import registro, sintetici
 from engine.fabbrica.cassaforte import ESITO, INGRESSO
-from engine.fabbrica.config import cartella_asset, config_standard
+from engine.fabbrica.config import cartella_asset
 from engine.fabbrica.schede import FRASE_FINALE
 
 warnings.simplefilter("ignore")
@@ -40,11 +41,11 @@ NOTEBOOK = os.path.join(QUI, "Fabbrica_Strategie_Crypto.ipynb")
 SPOT = "BYBIT_SPOT_ETHUSDT"
 CONFINI = {"inizio": "2024-01-01 00:00", "ricerca_ore": 3000, "selezione_ore": 2000, "cassaforte_ore": 500}
 # docs/82 §12: con i valori standard ADX 14 sopra 25 è vero quasi sempre sul mercato sintetico ed esce come degenere;
-# TREND_CONTEXT dà il secondo filtro al turno 2 (come test_vetrina_fabbrica.py)
-BLOCCHI = ("DONCHIAN", "RSI_RIENTRO", "F3_VOLUME_ABOVE_AVG", "ADX", "TREND_CONTEXT", "X0", "X3")
-FUNZIONI = {"configura", "ricerca", "imbuto", "strategie_rimaste", "cassaforte", "mm_e_stress", "schede"}
-TITOLI = ["Avvio", "1 · Configura", "2 · La ricerca", "3 · L'imbuto", "4 · Le strategie rimaste", "5 · La cassaforte",
-          "6 · MM, stress test e verifica dei trade", "7 · Le schede"]
+# TREND_CONTEXT dà il secondo filtro al turno 2; X3 scritta a mano (come test_vetrina_fabbrica.py)
+BLOCCHI = ("DONCHIAN", "RSI_RIENTRO", "E5", "F3_VOLUME_ABOVE_AVG", "ADX", "TREND_CONTEXT", "X0", "X3")
+FUNZIONI = {"classifica", "curva", "ricerca", "imbuto", "strategie_rimaste", "cassaforte", "mm_e_stress", "schede"}
+TITOLI = ["Avvio", "1 · Dati e classifica", "2 · Portafoglio e curva", "3 · La ricerca", "4 · L'imbuto",
+          "5 · Le strategie rimaste", "7 · La cassaforte", "8 · MM, stress test e verifica dei trade", "9 · Le schede"]
 ESITI: list[bool] = []
 # (09/11) La cella 1 aggiorna i dati a ogni avvio: nella copia di collaudo l'exchange non risponde (nessuna rete) e la
 # cella usa il CSV sintetico, con l'avviso. Stesso aggiorna_per_lab, con un exchange finto.
@@ -55,6 +56,21 @@ SENZA_RETE = (
     "        raise ConnectionError('NetworkError: exchange irraggiungibile (collaudo)')\n"
     "_vf._scarica = lambda s, t, c: _ad.aggiorna_per_lab(s, t, c, aperti={k: _Giu() for k in set(_ex.CCXT_ID.values())},\n"
     "                                                    verbose=False, attesa=0.0)\n")
+# (08/12, docs/89) La cella 1 non ha una config da scrivere: nella copia di collaudo l'Avvio riduce la config che la
+# cella 1 prepara (confini scritti, solo i blocchi di BLOCCHI, 30 trade, budget piccoli), come test_vetrina_fabbrica.py.
+RIDOTTA = (
+    f"_BLOCCHI, _CONFINI = {BLOCCHI!r}, {CONFINI!r}                # collaudo: config ridotta\n"
+    "import engine.fabbrica.config as _cfg_mod\n"
+    "_vero_studio = _vf._studio\n"
+    "def _studio_ridotto(*a, **k):\n"
+    "    c, p, d = _vero_studio(*a, **k)\n"
+    "    c = dict(c, blocchi={**{n: v for n, v in c['blocchi'].items() if n in _BLOCCHI},\n"
+    "                         **{n: {} for n in _BLOCCHI if n not in c['blocchi']}})\n"
+    "    c['qualita_1'] = dict(c['qualita_1'], trade_min=30)\n"
+    "    c['budget'] = dict(c['budget'], teorie_turno_2=4, teorie_passo_2=4)\n"
+    "    return _cfg_mod.controlla_config(c), p, d\n"
+    "_vf._studio = _studio_ridotto\n"
+    "_cfg_mod.confini_standard = lambda *a, **k: dict(_CONFINI)\n")
 
 
 def check(nome: str, ok: bool, dettaglio: str = "") -> None:
@@ -91,7 +107,7 @@ def _file(nb):
     check("1. formato valido, nessun output salvato, link di Colab a questo notebook",
           not errore_validazione(nb) and all(not c.outputs and c.execution_count is None for c in codice)
           and "blob/main/Fabbrica_Strategie_Crypto.ipynb" in nb.cells[0].source)
-    check("2. le celle di codice sono Avvio e le schermate da 1 a 7, in ordine", [_titolo(c) for c in codice] == TITOLI,
+    check("2. le celle di codice sono Avvio e le celle da 1 a 9 (la 6, il ML, è solo una nota), in ordine", [_titolo(c) for c in codice] == TITOLI,
           f"{[_titolo(c) for c in codice]}")
     corti, lunghi = [], []
     for i, c in enumerate(nb.cells):
@@ -109,7 +125,8 @@ def _file(nb):
     glossario = next(c.source for c in nb.cells if c.cell_type == "markdown" and c.source.startswith("## Glossario"))
     sigle = ("**bp", "**EV:**", "**MM", "**t:**", "**Drawdown:**", "**Funding:**", "**In-sample",
              "**Asset:**", "**Cassaforte:**", "**Famiglia:**", "**Altopiano:**", "**Imbuto:**", "**Turno:**",
-             "**Valore standard:**", "**Lista di monete:**", "**ATR:**", "**Trade sovrapposti:**")
+             "**Valore standard:**", "**Lista di monete:**", "**ATR:**", "**Trade sovrapposti:**", "**H teorico:**",
+             "**Classifica:**", "**Portafoglio:**", "**Curva dell'orizzonte:**", "**Flusso:**")
     check("4. il glossario in testa spiega le sigle e le parole usate nelle celle; lo zoom non c'è più (docs/82 §16)",
           all(s in glossario for s in sigle) and "**Zoom:**" not in glossario and "zoom" not in glossario.lower(),
           f"mancano: {[s for s in sigle if s not in glossario]}")
@@ -121,15 +138,23 @@ def _file(nb):
         ok = (len(albero.body) == 1 and isinstance(albero.body[0], (ast.Assign, ast.Expr))
               and isinstance(albero.body[0].value, ast.Call) and albero.body[0].value.func.id in FUNZIONI)
         chiamate.append(ok)
-    check("5. nelle celle da 1 a 7 solo i campi e una chiamata a una funzione di engine/vetrina_fabbrica.py",
-          all(chiamate) and len(chiamate) == 7)
+    check("5. nelle celle da 1 a 9 solo i campi e una chiamata a una funzione di engine/vetrina_fabbrica.py",
+          all(chiamate) and len(chiamate) == 8)
     testi = "\n".join(c.source for c in nb.cells)
     cella5 = next(nb.cells[i - 1].source + nb.cells[i].source for i, c in enumerate(nb.cells)
-                  if c.cell_type == "code" and _titolo(c) == "5 · La cassaforte")
-    check("6. (10/11) la 5 non ha frase di conferma né avviso «una volta sola»; nessun rimando alle schermate del Lab; "
+                  if c.cell_type == "code" and _titolo(c) == "7 · La cassaforte")
+    ml = next((c.source for c in nb.cells if c.cell_type == "markdown" and c.source.startswith("## 6 · Il ML")), "")
+    check("6b. (docs/89) la 6 · Il ML è solo una nota (lavoro B): nessuna cella di codice; da nessuna parte la rosa o il "
+          "gemello", ml and "lavoro B" in ml and "rosa" not in testi_tutti(nb) and "gemello" not in testi_tutti(nb))
+    check("6. (10/11) la 7 non ha frase di conferma né avviso «una volta sola»; nessun rimando alle schermate del Lab; "
           "timeframe da M1 a D1 nella 1", "UNA VOLTA SOLA" not in cella5 and "frase" not in cella5.lower()
           and "schermata" not in testi.lower()
           and '["M1", "M5", "M15", "M30", "H1", "H4", "D1"]' in testi)
+
+
+def testi_tutti(nb) -> str:
+    """Il testo di tutte le celle, in minuscolo."""
+    return "\n".join(c.source for c in nb.cells).lower()
 
 
 def errore_validazione(nb) -> str:
@@ -151,11 +176,6 @@ def _cambia(sorgente: str, vecchio: str, nuovo: str) -> str:
 def _copia_di_collaudo(nb, dati: str):
     """La copia che gira: campi di collaudo, cartella sintetica, config ridotta e meno simulazioni."""
     import copy
-    cfg = config_standard([SPOT], "M15", seme=0, processi=2)
-    cfg["confini"] = dict(CONFINI)
-    cfg["blocchi"] = {k: v for k, v in cfg["blocchi"].items() if k in BLOCCHI}
-    cfg["qualita_1"]["trade_min"] = 30
-    cfg["budget"].update({"teorie_turno_2": 4, "teorie_passo_2": 4})
     nb = copy.deepcopy(nb)
     per = {_titolo(c): c for c in nb.cells if c.cell_type == "code"}
     a = per["Avvio"]
@@ -164,16 +184,21 @@ def _copia_di_collaudo(nb, dati: str):
                        'warnings.simplefilter("ignore")' + "\n" + f"os.chdir({QUI!r})      # copia di collaudo: il progetto")
     a.source = _cambia(a.source, "DATI_DIR = cartella_dati_avvio(os.getcwd(), False, DATI_DRIVE, False)",
                        f"DATI_DIR = {dati!r}")
-    a.source = _cambia(a.source, "pronto = avvio(", SENZA_RETE + "pronto = avvio(")
-    c1 = per["1 · Configura"]
+    a.source = _cambia(a.source, "pronto = avvio(", SENZA_RETE + RIDOTTA + "pronto = avvio(")
+    c1 = per["1 · Dati e classifica"]
     for v, n in (('exchange = "BINANCE"', 'exchange = "BYBIT"'), ('mercato = "PERP"', 'mercato = "SPOT"'),
-                 ('monete = "BTC, ETH, XRP, SOL, ADA"', 'monete = "ETH"'), ("processi = 3", "processi = 2")):
+                 ('monete = "BTC, ETH, XRP, SOL, ADA"', 'monete = "ETH"'), ("orizzonte = 21", "orizzonte = 16"),
+                 ("processi = 3", "processi = 2")):
         c1.source = _cambia(c1.source, v, n)
-    c1.source = _cambia(c1.source, "processi=processi)",
-                        f"processi=processi, config=__import__('json').loads({json.dumps(cfg)!r}), data='20260101')")
-    c5 = per["5 · La cassaforte"]
+    c2 = per["2 · Portafoglio e curva"]
+    c2.source = _cambia(c2.source, "quanti_long = 10", "quanti_long = 2")
+    c3 = per["3 · La ricerca"]
+    for v, n in (("orizzonte_long = 21", "orizzonte_long = 16"), ("orizzonte_short = 21", "orizzonte_short = 8"),
+                 ("orizzonte_short=orizzonte_short)", "orizzonte_short=orizzonte_short, data='20260101')")):
+        c3.source = _cambia(c3.source, v, n)
+    c5 = per["7 · La cassaforte"]
     c5.source = _cambia(c5.source, 'strategie = ""', 'strategie = "tutte le scelte"')
-    c6 = per["6 · MM, stress test e verifica dei trade"]
+    c6 = per["8 · MM, stress test e verifica dei trade"]
     c6.source = _cambia(c6.source, 'trade_da_vedere = ""', 'trade_da_vedere = "1"')
     c6.source = _cambia(c6.source, "trade_da_vedere=trade_da_vedere)",
                         "trade_da_vedere=trade_da_vedere, simulazioni=300, simulazioni_stress=500)")
@@ -226,45 +251,51 @@ def _esecuzione(nb):
               not any("ERRORE" in x for x in t.values()))
         check("8. Avvio: fabbrica pronta con la macchina scritta nel campo, il file sintetico trovato",
               "Fabbrica pronta" in t["Avvio"] and "collaudo" in t["Avvio"] and SPOT in t["Avvio"])
-        check("9. 1 · Configura: ricerca nuova, i tre pezzi, la cassaforte chiusa, i blocchi tolti, la rosa dei trigger "
-              "e le teorie dei due turni", "(nuova)" in t["1 · Configura"]
-              and "chiusa" in t["1 · Configura"] and "Blocchi tolti" in t["1 · Configura"]
-              and "Rosa dei trigger (4, 16, 32 barre)" in t["1 · Configura"] and "Turno 1:" in t["1 · Configura"]
-              and "turno 2: al massimo" in t["1 · Configura"])
-        check("10. 2 · La ricerca: finita, con le prove e i valori degeneri", "finita" in t["2 · La ricerca"]
-              and "prove in questa ricerca" in t["2 · La ricerca"])
-        immagine = any("image/png" in o.get("data", {}) for o in uscite["3 · L'imbuto"].get("outputs", []))
-        check("11. 3 · L'imbuto: la figura e la tabella dei passi, con la rosa e i due turni; «altopiano: teorie» al posto "
-              "dello zoom (docs/82 §16)", immagine
-              and "cassaforte: entrate" in t["3 · L'imbuto"] and "turno 2: tenute" in t["3 · L'imbuto"]
-              and "rosa: trigger nella ricerca" in t["3 · L'imbuto"] and "altopiano: teorie" in t["3 · L'imbuto"]
-              and "zoom" not in t["3 · L'imbuto"])
-        check("12. 4 · Le strategie rimaste: la tabella con le regole in parole",
-              "Le strategie rimaste" in t["4 · Le strategie rimaste"] and "Entra long" in t["4 · Le strategie rimaste"])
-        check("13. 5 · La cassaforte: le scelte entrano e si vede l'esito", "La cassaforte · tratto" in t["5 · La cassaforte"]
-              and ("passa" in t["5 · La cassaforte"]))
-        sei = t["6 · MM, stress test e verifica dei trade"]
-        check("14. 6: money management, stress test, verifica e lente; nessun rimando alle schermate del Lab, nessun "
+        uno, due, tre = t["1 · Dati e classifica"], t["2 · Portafoglio e curva"], t["3 · La ricerca"]
+        check("9. 1 · Dati e classifica: classifica nuova, i tre pezzi, la cassaforte chiusa, i blocchi tolti, la "
+              "classifica a 16 barre", "(nuova)" in uno and "chiusa" in uno and "Blocchi tolti" in uno
+              and "Classifica a 16 barre, pezzo di ricerca, prima dei costi:" in uno)
+        figura_2 = any("image/png" in o.get("data", {}) for o in uscite["2 · Portafoglio e curva"].get("outputs", []))
+        check("9b. 2 · Portafoglio e curva: il portafoglio e la figura della curva", figura_2
+              and "Il portafoglio long" in due and "vai alla 3" in due)
+        check("10. 3 · La ricerca: le durate, le teorie dei due turni, finita, con le prove e i valori degeneri",
+              "16 barre long, 8 barre short" in tre and "Turno 1:" in tre and "turno 2: al massimo" in tre
+              and "finita" in tre and "prove in questa ricerca" in tre)
+        immagine = any("image/png" in o.get("data", {}) for o in uscite["4 · L'imbuto"].get("outputs", []))
+        check("11. 4 · L'imbuto: la figura e la tabella dei passi, con la classifica, il portafoglio e i due turni",
+              immagine and "cassaforte: entrate" in t["4 · L'imbuto"] and "turno 2: tenute" in t["4 · L'imbuto"]
+              and "classifica: trigger misurati" in t["4 · L'imbuto"] and "portafoglio: trigger" in t["4 · L'imbuto"]
+              and "altopiano: teorie" in t["4 · L'imbuto"] and "zoom" not in t["4 · L'imbuto"])
+        check("12. 5 · Le strategie rimaste: la tabella con le regole in parole",
+              "Le strategie rimaste" in t["5 · Le strategie rimaste"] and "Entra long" in t["5 · Le strategie rimaste"])
+        check("13. 7 · La cassaforte: le scelte entrano e si vede l'esito", "La cassaforte · tratto" in t["7 · La cassaforte"]
+              and ("passa" in t["7 · La cassaforte"]))
+        sei = t["8 · MM, stress test e verifica dei trade"]
+        check("14. 8: money management, stress test, verifica e lente; nessun rimando alle schermate del Lab, nessun "
               "FAB_SES", "money management" in sei and "stress test" in sei and "Controllo automatico" in sei
               and "Trigger scattato" in sei and "schermat" not in sei.lower() and "FAB_SES" not in sei)
-        check("15. 7 · Le schede: la prima scheda è mostrata e finisce con la frase", FRASE_FINALE in t["7 · Le schede"]
-              and "## Regole" in t["7 · Le schede"])
+        check("15. 9 · Le schede: la prima scheda è mostrata e finisce con la frase", FRASE_FINALE in t["9 · Le schede"]
+              and "## Regole" in t["9 · Le schede"])
         base = cartella_asset(dati, [SPOT], "M15")
         prima = {k: _eventi(base, k) for k in (INGRESSO, ESITO)}
-        id_r = next(d for d in os.listdir(base) if os.path.isdir(os.path.join(base, d)))
+        id_r = next(d for d in os.listdir(base) if os.path.isdir(os.path.join(base, d)) and not d.startswith("studio_"))
+        id_s = next(d for d in os.listdir(base) if d.startswith("studio_"))
         prove_prima = _righe(os.path.join(base, id_r, "prove_collaudo.csv"))
+        prove_studio = _righe(os.path.join(base, id_s, "prove_collaudo.csv"))
         try:
             di_nuovo = {k: _testo_uscite(c) for k, c in _gira(_copia_di_collaudo(nb, dati)).items()}
         except Exception as e:  # noqa: BLE001
             check("16. il notebook rilanciato da capo gira", False, f"{type(e).__name__}: {e}"[:400])
             return
-        check("16. rilanciato da capo: stessa ricerca (riprende), nessuna prova in più; la 5 con gli stessi numeri fa "
-              "un ingresso nuovo in cassaforte (10/11), con il suo esito",
-              "già esiste: riprende" in di_nuovo["1 · Configura"]
-              and "La cassaforte · tratto" in di_nuovo["5 · La cassaforte"]
+        check("16. rilanciato da capo: la classifica riletta, stessa ricerca (riprende), nessuna prova in più né nella "
+              "ricerca né nella classifica; la 7 con gli stessi numeri fa un ingresso nuovo in cassaforte (10/11), con "
+              "il suo esito", "(riletta)" in di_nuovo["1 · Dati e classifica"]
+              and "già esiste: riprende" in di_nuovo["3 · La ricerca"]
+              and "La cassaforte · tratto" in di_nuovo["7 · La cassaforte"]
               and {k: _eventi(base, k) for k in (INGRESSO, ESITO)} == {k: v + 1 for k, v in prima.items()}
-              and _righe(os.path.join(base, id_r, "prove_collaudo.csv")) == prove_prima,
-              f"{prima[INGRESSO]} ingressi, {prove_prima} righe di prove")
+              and _righe(os.path.join(base, id_r, "prove_collaudo.csv")) == prove_prima
+              and _righe(os.path.join(base, id_s, "prove_collaudo.csv")) == prove_studio,
+              f"{prima[INGRESSO]} ingressi, {prove_prima} righe di prove, {prove_studio} della classifica")
         schede = os.listdir(os.path.join(base, id_r, "schede"))
         check("17. le schede .md e .json sono nella cartella della ricerca, il notebook vero è rimasto senza output",
               any(x.endswith(".md") for x in schede) and any(x.endswith(".json") for x in schede)

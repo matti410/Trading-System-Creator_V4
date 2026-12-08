@@ -26,9 +26,8 @@ Il valutatore della fabbrica (docs/82 P4, lavoro L3a; più monete, §14): da una
   Il t (t_sovrapposti): stagionalita.errore_sovrapposti con le barre d'ingresso sull'orologio, H = le barre massime
   dell'uscita e la correzione n/(n-1), come event_study: due trade di qualunque moneta a meno di H barre contano per
   intero. Senza trade a meno di H barre il t è giudizio.t_stat, al bit.
-- Il gemello (29/11, docs/82 §16 parte B, gemello.py): `segnali` dà anche le barre candidate (dove la strategia potrebbe
-  entrare senza il trigger), e trade, netti, per_trade e valuta accettano i segnali dati al posto di quelli della
-  strategia (facoltativo: senza, tutto come prima, al bit).
+- trade, netti, per_trade e valuta accettano i segnali dati al posto di quelli della strategia (facoltativo: senza,
+  tutto come prima, al bit); dal 08/12 il gemello non c'è più (docs/89), i segnali dati restano per il ML.
 """
 from __future__ import annotations
 
@@ -261,9 +260,8 @@ class Valutatore:
 
     def segnali(self, s: Strategia) -> dict:
         """
-        Le colonne che il motore riceve: segnale, regola d'uscita, barre, stop e target del lato. In più (docs/82 §16, il
-        gemello) «candidate»: le barre dove la strategia potrebbe entrare senza il trigger (filtri veri, fuori dalla
-        quarantena, stop e target noti alla barra d'ingresso). segnale = trigger e candidate.
+        Le colonne che il motore riceve: segnale, regola d'uscita, barre, stop e target del lato. Segnale = trigger,
+        filtri veri, fuori dalla quarantena, stop e target noti alla barra d'ingresso.
         """
         c, lato = self.cache, s.lato
         trigger = self.blocchi[s.trigger].maschera(c, lato, s.valori_di(s.trigger) or None)
@@ -279,15 +277,14 @@ class Valutatore:
             ok &= ~np.isnan(soglie["sl"])
         if _acceso(vu["target"]):
             ok &= ~np.isnan(soglie["tp"])
-        candidate = filtri & self._utili & _alla_barra_dopo(ok)
-        seg = np.ascontiguousarray(trigger & candidate)
+        seg = np.ascontiguousarray(trigger & filtri & self._utili & _alla_barra_dopo(ok))
         return {"segnale": seg, "regola": np.ascontiguousarray(regola, dtype=np.bool_), "barre": soglie["barre"],
                 "sl": np.ascontiguousarray(soglie["sl"], dtype=np.float64),
-                "tp": np.ascontiguousarray(soglie["tp"], dtype=np.float64), "candidate": candidate}
+                "tp": np.ascontiguousarray(soglie["tp"], dtype=np.float64)}
 
     def trade(self, s: Strategia, segnale: np.ndarray | None = None) -> tuple:
-        """(lato, barra d'ingresso, barra d'uscita, prezzo d'ingresso, prezzo d'uscita) dei trade chiusi. `segnale`
-        (il gemello, docs/82 §16): i segnali da usare al posto di quelli della strategia; None = quelli della strategia."""
+        """(lato, barra d'ingresso, barra d'uscita, prezzo d'ingresso, prezzo d'uscita) dei trade chiusi. `segnale`:
+        i segnali da usare al posto di quelli della strategia; None = quelli della strategia."""
         g = self.segnali(s)
         if segnale is not None:
             segnale = np.ascontiguousarray(segnale, dtype=np.bool_)
@@ -347,7 +344,7 @@ class ValutatoreLista:
 
     def per_trade(self, s: Strategia, segnali: dict | None = None) -> dict:
         """{symbol: {"eb", "pos", "atr", "bp"}}: i trade di ogni moneta (barra d'ingresso, barra sull'orologio, netto in
-        ATR e in bp). `segnali` (il gemello) = {symbol: segnale} al posto di quelli della strategia."""
+        ATR e in bp). `segnali` = {symbol: segnale} al posto di quelli della strategia."""
         out = {}
         for m in self.monete:
             v = self.per_moneta[m]

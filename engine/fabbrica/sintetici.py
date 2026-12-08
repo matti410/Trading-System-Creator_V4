@@ -1,8 +1,10 @@
 """
-Dati sintetici per i collaudi della fabbrica (lavori L3 e seguenti), come funzioni_prova.py per L1.
+Dati sintetici per i collaudi della fabbrica (lavori L3 e seguenti).
 
 Nessun dato vero, nessuna prova: barre inventate con regimi di tendenza e di volatilità, scritte nei CSV che la
-fabbrica legge (stesso formato di scarica_dati_crypto.py), più un funding inventato ogni 8 ore.
+fabbrica legge (stesso formato di scarica_dati_crypto.py), più un funding inventato ogni 8 ore. Dal 08/12 (docs/89 §9)
+sui symbol di Binance scrivi_storico aggiunge il volume comprato a mercato inventato (volume_comprato, con un suo
+generatore: OHLCV restano quelli di prima, al bit); su Bybit la colonna resta vuota, come nei CSV veri.
 
     df = mercato(20_000, seme=0, minuti=15, inizio="2024-01-01", prezzo=30_000)
     scrivi_storico(cartella, "BINANCE_PERP_BTCUSDT", "M15", df)
@@ -120,11 +122,27 @@ def mercato_con_generato(nome: str, n: int = 20_300, seme: int = 1, minuti: int 
     return mercato(n, seme=seme, minuti=minuti, inizio=inizio, prezzo=prezzo, spinta=extra[:n])
 
 
-def scrivi_storico(cartella, symbol: str, timeframe: str, df: pd.DataFrame) -> str:
-    """dati/<SYMBOL>_<TIMEFRAME>.csv: Date in UTC senza fuso scritto, Open, High, Low, Close, Volume."""
+def volume_comprato(df: pd.DataFrame, seme: int = 0) -> np.ndarray:
+    """Il volume comprato a mercato inventato: il volume × una quota attorno a metà (da 0,05 a 0,95), con un generatore
+    suo (30.000 + seme): i prezzi non cambiano."""
+    r = np.random.default_rng(30_000 + int(seme))
+    quota = np.clip(0.5 + 0.12 * r.standard_normal(len(df)), 0.05, 0.95)
+    return np.round(df["Volume"].to_numpy(dtype=float) * quota, 2)
+
+
+def scrivi_storico(cartella, symbol: str, timeframe: str, df: pd.DataFrame, seme: int = 0) -> str:
+    """dati/<SYMBOL>_<TIMEFRAME>.csv: Date in UTC senza fuso scritto, Open, High, Low, Close, Volume, TakerBuyVolume
+    (quello di `df` se c'è, altrimenti volume_comprato; vuota su Bybit, come scarica_dati_crypto.py)."""
+    from engine.exchange import COLONNA_COMPRATO, ha_volume_comprato
     os.makedirs(str(cartella), exist_ok=True)
     percorso = os.path.join(str(cartella), f"{symbol}_{timeframe}.csv")
     out = df[["Open", "High", "Low", "Close", "Volume"]].copy()
+    if not ha_volume_comprato(symbol):
+        out[COLONNA_COMPRATO] = np.nan
+    elif COLONNA_COMPRATO in df.columns:
+        out[COLONNA_COMPRATO] = df[COLONNA_COMPRATO].to_numpy(dtype=float)
+    else:
+        out[COLONNA_COMPRATO] = volume_comprato(df, seme)
     out.index = pd.DatetimeIndex(out.index).tz_convert("UTC").tz_localize(None)
     out.index.name = "Date"
     out.to_csv(percorso)

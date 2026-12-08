@@ -1,46 +1,39 @@
 """
-La ricerca della fabbrica (docs/82 P4, P5, P6, P7, lavori L3b e L4a; C2, docs/82 §11; §13; §16): la rosa dei trigger,
-passo 1 in due turni, altopiano, selezione, ripresa.
+La ricerca della fabbrica (docs/82 P4–P7, §11, §14; dal 08/12 il flusso nuovo, docs/89): la classifica dei trigger,
+i due turni, l'altopiano, la selezione, la ripresa.
 
-    esito = lancia(config, cartella_dati)     # salva la config, legge i pezzi, prova, scrive; se interrotta riprende
-    esito.imbuto                              # turno 1 → turno 2 → altopiano → selezione → scelte
-    esito.rosa                                # la rosa dei trigger: una riga per trigger misurato e orizzonte
-    esito.sopravvissute                       # una riga per teoria che regge l'altopiano
-    esito.selezione.tabella                   # una riga per sopravvissuta sul pezzo di selezione (selezione.py)
-    esito.conto                               # le prove di questa ricerca, dell'asset e la soglia, solo da leggere
+    studio = studia(config, pezzi, cartella_dati)   # cella 1: degeneri e classifica, salvati in studio_<impronta>/
+    curva = curva_portafoglio(studio, portafoglio)  # cella 2: la curva dell'orizzonte del portafoglio
+    esito = lancia(config, cartella_dati)           # cella 3: salva la config, prova, scrive; se interrotta riprende
+    esito.imbuto                                    # classifica → portafoglio → turno 1 → turno 2 → altopiano → selezione
+    esito.sopravvissute                             # una riga per teoria che regge l'altopiano
+    esito.selezione.tabella                         # una riga per sopravvissuta sul pezzo di selezione (selezione.py)
+    esito.conto                                     # le prove di questa ricerca, dell'asset e la soglia, solo da leggere
 
-Avvio (prepara, docs/82 §13 e §14). Sul solo pezzo di ricerca di ogni moneta della lista, una moneta alla volta:
-valori degeneri e «STATO» (generatore.togli_degeneri: una combinazione degenere su una moneta esce per tutte), i segnali
-compressi dei trigger e i contributi di ogni barra; poi la rosa su tutta la lista (generatore.rosa_dei_trigger, con
-rosa_lista.py): entra chi è nella rosa ad almeno un orizzonte; tutti i filtri rimasti; teorie del turno 1, budget
-massimo. Dal 22/11 (§15) la rosa è al netto del costo di andata e ritorno di ogni moneta (i costi del pezzo di ricerca,
-gli stessi del valutatore) e decide il test individuale (t netto >= selezione.soglia_test, 1,96). Ogni trigger
-misurato, per ogni orizzonte, è una prova (fase «rosa»).
-S2 (§14.8): la rosa e i valori degeneri si salvano nella cartella della ricerca (FILE_ROSA, con le impronte della
-config e dei dati): la cella 1 li calcola e li salva, la cella 2 li rilegge invece di rifarli. S4 (§15, 22/11): le
-prove della rosa le scrive scrivi_rosa, cioè già la cella 1, una volta sola (la cella 2 le ritrova); se nessun trigger
-entra, prepara si ferma con NessunTrigger, che porta la rosa misurata, e chi la chiama scrive le prove prima di
-fermarsi (scrivi_prove_rosa).
+La classifica (studia, docs/89 §3 passi 3 e 4). Sul solo pezzo di ricerca di ogni moneta della lista
+(dati.indicatori_fabbrica), una moneta alla volta: valori degeneri e «STATO» (generatore.togli_degeneri: una
+combinazione degenere su una moneta esce per tutte), i segnali compressi dei trigger e il guadagno lordo di ogni barra
+all'H teorico (classifica.base_moneta); poi la classifica su tutta la lista (generatore.classifica_dei_trigger). Tutto si
+salva in dati/fabbrica/<LISTA>_<TF>/studio_<impronta>/ (config.impronta_studio: la config senza portafoglio, durata,
+budget e processi) con le impronte dei dati, e si rilegge; lì vanno anche le prove della classifica, una per trigger e
+lato misurato (fase «classifica»), che il conto legge come le altre. La cartella non ha config.json: non è una ricerca.
 
-Le uscite sul valore standard (docs/82 §16, parte A, decisioni di Mattia del 29/11). Ogni uscita dura quanto
-l'orizzonte della rosa a cui il trigger della teoria è entrato (se è entrato a più orizzonti, tutti: da 1 a 3 punti
-per teoria, generatore.orizzonti_rosa), stop al 90° percentile delle escursioni di 500 barre, target spento. Lo zoom non
-c'è più: dopo i due turni le teorie migliori vanno direttamente all'altopiano.
+Il portafoglio e la durata (docs/89 §3 passi 4–7). La ricerca prova solo i trigger del portafoglio (config
+«portafoglio», scelti da Mattia alla cella 2) con tutti i filtri rimasti; ogni uscita dura l'H del suo lato (config
+«durata», cella 3), stop al 90° percentile delle escursioni di 500 barre, target spento. Una teoria = un punto solo.
 
-Passo 1 (P4). Sul solo pezzo di ricerca, una teoria alla volta, al massimo `per_teoria_passo_1` prove: griglia
-completa se i punti ammessi ci stanno (con la config standard sempre: 1–3 punti, 3 prove al massimo), altrimenti il
-genetico tarato in ampiezza (AMPIEZZA, solo per una config scritta a mano con più valori). L'obiettivo è il t netto di
-ogni strategia calcolabile; la condizione di qualità 1 decide solo alla fine (07/11): la teoria è tenuta se almeno una
-strategia passa e vale il t della migliore fra quelle che passano. C2 (docs/82 §11.4): il passo 1 si fa in due turni.
-Turno 1: le teorie T+U e T+F+U (passo_1.jsonl, fase «passo_1»). Turno 2: alle `teorie_turno_2` teorie T+F tenute con
-quel t più alto (i due lati insieme, a parità l'id più piccolo) si aggiunge un secondo filtro, tutti quelli compatibili
-(turno_2.jsonl, fase «passo_1_turno_2»); stesso passo 1. All'altopiano vanno le `teorie_passo_2` teorie tenute dei due
-turni insieme con quel t più alto (a parità, l'id più piccolo).
+Passo 1 (P4). Sul solo pezzo di ricerca, una teoria alla volta: la griglia completa (con la config della versione 8,
+un punto). L'obiettivo è il t netto; la condizione di qualità 1 decide: la teoria è tenuta se la sua strategia passa
+e vale il suo t. C2 (docs/82 §11.4): il passo 1 si fa in due turni. Turno 1: le teorie T+U e T+F+U (passo_1.jsonl,
+fase «passo_1»). Turno 2: alle `teorie_turno_2` teorie T+F tenute con il t più alto (i due lati insieme, a parità
+l'id più piccolo) si aggiunge un secondo filtro, tutti quelli compatibili (turno_2.jsonl, fase «passo_1_turno_2»).
+All'altopiano vanno le `teorie_passo_2` teorie tenute dei due turni insieme con il t più alto (a parità, l'id più
+piccolo).
 
 Passo 2, l'altopiano (P5, docs/82 §16.2). Le candidate sono le strategie della teoria che passano la condizione 1, dalla
 migliore, fino a `candidati_max`. Per ognuna si provano i vicini, un numero alla volta (vicini: durata ±15% alla barra
-più vicina, stop 90 → 80 e 95, i quattro blocchi come §12, il target senza vicini) e si giudica (giudica_altopiano): la
-prima che regge è la scelta; se nessuna regge, la teoria esce (passo_2.jsonl).
+più vicina, stop 90 → 80 e 95, i quattro blocchi come §12; target e confini del flusso senza vicini) e si giudica
+(giudica_altopiano): la prima che regge è la scelta; se nessuna regge, la teoria esce (passo_2.jsonl).
 
 Le prove (P7). Ogni strategia valutata è una riga nel file delle prove. Una strategia già vista nella stessa teoria
 (stessa impronta, id_strategia) non si rivaluta e non si conta. Una combinazione proposta dall'altopiano passa prima da
@@ -51,16 +44,9 @@ La selezione (P6, L4a). Finito l'altopiano, le sopravvissute vanno sul pezzo di 
 l'esito si scrive in selezione.json; alla ripresa si rilegge. Il conto delle prove dell'asset e la soglia che gli
 corrisponde stanno accanto al test individuale, solo da leggere (P7).
 
-Il gemello a ingresso casuale (docs/82 §16, parte B). Dopo la selezione, per ogni strategia della tabella della
-selezione (le sopravvissute dell'altopiano, scartate comprese: G3 = A), il gemello (gemello.py) su ricerca e su
-selezione, 50 estrazioni con il seme dell'id della strategia: si scrive in gemello.json (FILE_GEMELLO) e alla ripresa si
-rilegge. Solo da leggere: nessuna riga nel file delle prove, nessun esito dipende dal gemello. Gira nel processo
-principale, con 1 o 3 processi gli stessi numeri.
-
-Ripresa e processi. Il seme di una teoria nasce da seme della ricerca + id della teoria: il risultato non dipende
-dall'ordine né dal numero di processi. Ogni teoria finita si scrive su disco, nell'ordine delle teorie; alla ripresa si
-saltano quelle già scritte, e il risultato è identico bit per bit. Le teorie del turno 2 nascono solo dai risultati del
-turno 1, che sono su disco: alla ripresa si ricalcolano uguali. Ogni processo imposta da sé il mercato crypto
+Ripresa e processi. Ogni teoria finita si scrive su disco, nell'ordine delle teorie; alla ripresa si saltano quelle già
+scritte, e il risultato è identico bit per bit, con 1 o più processi. Le teorie del turno 2 nascono solo dai risultati
+del turno 1, che sono su disco: alla ripresa si ricalcolano uguali. Ogni processo imposta da sé il mercato crypto
 (dati.imposta_mercato_crypto). Nessuna lettura o scrittura fuori da dati/fabbrica/<LISTA>_<TIMEFRAME>/.
 
 Più monete (docs/82 §14): ogni processo tiene le monete della lista e una cache sola per la lista (cache.MemoriaComune)
@@ -81,23 +67,21 @@ import numpy as np
 import pandas as pd
 
 from engine.giudizio import soglia_rumore
-from engine.indicatori import aggiungi_indicatori
 from engine.simboli import pip_symbol
-from engine.stagionalita import barre_settimana
 
-from . import gemello as gem_mod
 from . import registro
 from . import selezione as sel_mod
-from .blocchi import BARRE_MINIME, CALCOLI_NUOVI, MINUTI_TIMEFRAME, PERCENTILI_STOP, blocchi_da_config
+from .blocchi import BARRE_MINIME, CALCOLI_NUOVI, PERCENTILI_STOP, blocchi_da_config
 from .cache import Cache, MemoriaComune
+from .classifica import base_moneta, curva_orizzonte
 from .config import (budget_massimo, cartella_asset, controlla_budget, controlla_config, impronta_config,
-                     salva_config)
-from .dati import Confini, carica_pezzi, imposta_mercato_crypto, orologio
-from .generatore import (NOME_LATO, ControlloDegenerazione, ControlloLista, SpazioTeoria, Teoria, filtri_rimasti,
-                         lati_config, resoconto_teorie, richieste_degeneri, rosa_dei_trigger, seme_teoria,
-                         orizzonti_rosa, segnali_trigger, teorie_turno_1, teorie_turno_2, togli_degeneri)
-from .ottimizzatore import AMPIEZZA, Categoria, Spazio, genetico
-from .rosa_lista import base_moneta
+                     impronta_studio, salva_config)
+from .dati import Confini, carica_pezzi, imposta_mercato_crypto, indicatori_fabbrica
+from .generatore import (LATI, NOME_LATO, ControlloDegenerazione, ControlloLista, SpazioTeoria, Teoria,
+                         classifica_dei_trigger, disponibile, filtri_rimasti, lati_config, orizzonti_portafoglio,
+                         resoconto_teorie, richieste_degeneri, segnali_trigger, teorie_turno_1, teorie_turno_2,
+                         togli_degeneri)
+from .ottimizzatore import Categoria
 from .valutatore import Costi, Strategia, ValutatoreLista, id_strategia, obiettivo, qualita_1
 
 LIMITE_CACHE_MB = 1500          # per processo: indicatori, maschere e soglie già calcolati
@@ -105,24 +89,9 @@ PEZZO = "ricerca"
 FILE_PASSO_1, FILE_PASSO_2, FILE_STATO = "passo_1.jsonl", "passo_2.jsonl", "stato.json"
 FILE_TURNO_2 = "turno_2.jsonl"                 # C2: il turno 2 del passo 1, una teoria alla volta come il turno 1
 FASE_TURNO_1, FASE_TURNO_2 = "passo_1", "passo_1_turno_2"
-FASE_ROSA = "rosa"                             # docs/82 §13: una prova per trigger misurato e orizzonte
-NESSUN_TRIGGER = ("nessun trigger è nella rosa, né long né short, sul pezzo di ricerca: la ricerca non può partire "
-                  "(non resta un trigger).")
+FASE_CLASSIFICA = "classifica"                 # docs/89 §6: una prova per trigger e lato misurato
 FILE_SELEZIONE = "selezione.json"
-FILE_ROSA = "rosa.json"                        # S2 (docs/82 §14.8): la rosa e i valori degeneri, salvati dalla cella 1
-FILE_GEMELLO = "gemello.json"                  # docs/82 §16, parte B: il gemello di ogni strategia, solo da leggere
-
-
-class NessunTrigger(ValueError):
-    """
-    (docs/82 §15, S3 e S4) Nessun trigger nella rosa, né long né short: il messaggio di sempre (NESSUN_TRIGGER), più la
-    rosa misurata (una riga per trigger e orizzonte) e il costo medio di ogni moneta, per la riga della cella 1 e per
-    scrivere le prove nel conto prima di fermarsi.
-    """
-
-    def __init__(self, rosa: list, costo_rosa: dict):
-        super().__init__(NESSUN_TRIGGER)
-        self.rosa, self.costo_rosa = rosa, costo_rosa
+FILE_STUDIO = "studio.json"                    # docs/89 §3 passo 4: degeneri e classifica, nella cartella studio_…
 
 
 def _arrotonda(x: float) -> int:
@@ -132,28 +101,6 @@ def _arrotonda(x: float) -> int:
 
 def _finito(x) -> bool:
     return x is not None and isinstance(x, (int, float)) and math.isfinite(x)
-
-
-# ------------------------------------------------------------------ il genetico con le prove contate
-def cerca(funzione: Callable[[dict], tuple], spazio: Spazio, prove: int, seme: int, opzioni) -> None:
-    """
-    Il genetico di L1 con `prove` valutazioni CONTATE. `funzione(punto) -> (valore, contata)`: un punto degenere o già
-    visto torna con contata=False e non consuma il budget. Il genetico si riprende dal suo stato con un budget più
-    grande (identico a una corsa sola, L1) finché le contate arrivano a `prove` o lo spazio finisce.
-    """
-    contate = [0]
-
-    def f(punto):
-        valore, contata = funzione(punto)
-        contate[0] += bool(contata)
-        return valore
-
-    stato, chiamate = None, 0
-    while contate[0] < prove:
-        esito = genetico(f, spazio, chiamate + (prove - contate[0]), seme, opzioni, stato)
-        if esito.valutazioni == chiamate or esito.esaurito:
-            break
-        chiamate, stato = esito.valutazioni, esito.stato
 
 
 # ------------------------------------------------------------------ l'altopiano
@@ -303,8 +250,8 @@ class _Lavoro:
     """
     Quello che serve a un processo per lavorare sulle teorie (docs/82 §14): le monete della lista con una cache sola
     (MemoriaComune, col tetto di oggi), il controllo dei valori degeneri sulla lista, il valutatore della lista.
-    `dfs` e `costi` = {symbol: …}, nell'ordine della lista. `orizzonti` (docs/82 §16) = generatore.orizzonti_rosa: le
-    durate delle uscite di ogni trigger.
+    `dfs` e `costi` = {symbol: …}, nell'ordine della lista. `orizzonti` (docs/89) = generatore.orizzonti_portafoglio:
+    la durata delle uscite di ogni trigger.
     """
 
     def __init__(self, config: dict, dfs: dict, costi: dict, rimaste: dict, esiti: dict | None = None,
@@ -328,31 +275,15 @@ class _Lavoro:
 
     # -------------------------------------------------------------- passo 1
     def passo_1(self, teoria: Teoria, fase: str = FASE_TURNO_1) -> dict:
-        """Il passo 1 di una teoria; `fase` è quella scritta su ogni prova (C2: «passo_1» o «passo_1_turno_2»)."""
+        """Il passo 1 di una teoria, la griglia completa (con la versione 8 un punto); `fase` è quella scritta su ogni
+        prova (C2: «passo_1» o «passo_1_turno_2»)."""
         st = SpazioTeoria(teoria, self.blocchi, self.rimaste, self.orizzonti)
         pt = _ProveTeoria(self, teoria)
-        seme = seme_teoria(self.config["seme"], teoria.id)
-        budget = self.config["budget"]["per_teoria_passo_1"]
-        degeneri = [0]
-
-        def f(punto):
-            valori = st.valori(punto)
-            if not st.ammesso(valori):           # tolta all'avvio come degenere: non consuma una prova
-                degeneri[0] += 1
-                return math.nan, False
-            return pt.valuta(valori, fase, controlla=False)
-
-        ammessi = st.quanti_ammessi()
-        if ammessi <= budget:
-            modo = "griglia completa"
-            for punto in st.punti_ammessi():
-                f(punto)
-        else:
-            modo = "genetico"
-            cerca(f, st.spazio, budget, seme, AMPIEZZA)
+        punti = st.punti_ammessi()
+        for punto in punti:
+            pt.valuta(st.valori(punto), fase, controlla=False)
         migliore = _in_ordine_di_t(pt.nuove, 1, solo_passano=True)
-        return {"teoria": teoria.id, "seme": seme, "modo": modo, "punti_ammessi": ammessi,
-                "degeneri_proposti": degeneri[0], "prove": pt.nuove,
+        return {"teoria": teoria.id, "punti_ammessi": len(punti), "prove": pt.nuove,
                 "migliore": migliore[0]["id"] if migliore else None, "t": migliore[0]["t"] if migliore else None}
 
     # -------------------------------------------------------------- passo 2: l'altopiano (docs/82 §16, senza zoom)
@@ -430,17 +361,176 @@ def _in_ordine(funzione, compiti: list, prep: "Preparazione", processi: int):
         yield from pool.imap(funzione, compiti, chunksize=1)
 
 
+# ------------------------------------------------------------------ la classifica (docs/89 §3 passi 3–5)
+@dataclass
+class Studio:
+    """
+    La cella 1 (docs/89): la config (portafoglio ancora vuoto), la cartella studio_<impronta>, i pezzi, il pezzo di
+    ricerca di ogni moneta con gli indicatori (`dfs`) e i suoi costi, i blocchi, i valori degeneri (`rimaste`,
+    `tolte`) e la classifica (generatore.COLONNE_CLASSIFICA). `letto` = True se riletto dal disco.
+    """
+    config: dict
+    cartella: str
+    pezzi: object
+    dfs: dict
+    costi: dict
+    blocchi: list
+    rimaste: dict
+    tolte: list
+    classifica: pd.DataFrame
+    letto: bool
+    durata_s: float
+
+
+def cartella_studio(config: dict, cartella_dati) -> str:
+    """dati/fabbrica/<LISTA>_<TF>/studio_<impronta_studio[:12]>."""
+    return os.path.join(cartella_asset(cartella_dati, config["monete"], config["timeframe"]),
+                        "studio_" + impronta_studio(config)[:12])
+
+
+def _impronte_studio(config: dict, pezzi) -> dict:
+    """Quello da cui dipendono classifica e valori degeneri: la config (senza le scelte) e i pezzi di ricerca."""
+    return {"impronta_studio": impronta_studio(config),
+            "impronte_ricerca": {m: pezzi[m].impronte["ricerca"] for m in config["monete"]}}
+
+
+def righe_prove_classifica(id_studio: str, classifica: pd.DataFrame) -> list[dict]:
+    """Le prove della classifica (docs/89 §6): una per trigger e lato misurato, «CLASSIFICA_H21_E36_short»; trade =
+    eventi, ev_atr = il guadagno medio lordo, t = NaN (la classifica non ha un t)."""
+    H = classifica.attrs["orizzonte"]
+    return [{"id_ricerca": id_studio, "pezzo": PEZZO, "fase": FASE_CLASSIFICA, "teoria": FASE_CLASSIFICA,
+             "id_strategia": f"CLASSIFICA_H{H}_{r['blocco']}_{r['lato']}", "trade": int(r["eventi"]),
+             "ev_atr": float(r["lordo_atr"]), "t": math.nan} for r in classifica.to_dict("records")]
+
+
+def _leggi_studio(cartella: str, config: dict, pezzi):
+    """(rimaste, tolte, classifica) dal file della cella 1, se c'è e se le impronte sono quelle; altrimenti None."""
+    percorso = os.path.join(cartella, FILE_STUDIO)
+    if not os.path.exists(percorso):
+        return None
+    with open(percorso, encoding="utf-8") as f:
+        dati = json.loads(f.read())
+    if {k: dati.get(k) for k in ("impronta_studio", "impronte_ricerca")} != _impronte_studio(config, pezzi):
+        return None
+    from .generatore import COLONNE_CLASSIFICA
+    rimaste = {(n, int(lato)): tuple(comb) for n, lato, comb in dati["rimaste"]}
+    classifica = pd.DataFrame(dati["classifica"], columns=COLONNE_CLASSIFICA)
+    # «simile» resta com'è stata scritta: il nome del trigger o None (pandas legge null come NaN)
+    classifica["simile"] = pd.Series([x["simile"] for x in dati["classifica"]], dtype=object)
+    classifica.attrs["orizzonte"] = int(config["classifica"]["orizzonte"])
+    return rimaste, list(dati["tolte"]), classifica
+
+
+def _scrivi_studio(cartella: str, config: dict, pezzi, rimaste: dict, tolte: list, classifica: pd.DataFrame) -> None:
+    os.makedirs(cartella, exist_ok=True)
+    percorso = os.path.join(cartella, FILE_STUDIO)
+    contenuto = {**_impronte_studio(config, pezzi),
+                 "rimaste": [[n, lato, [dict(c) for c in comb]] for (n, lato), comb in rimaste.items()],
+                 "tolte": tolte, "classifica": classifica.to_dict("records")}
+    with open(percorso + ".tmp", "w", encoding="utf-8") as f:
+        f.write(registro.json_riga(contenuto) + "\n")
+    os.replace(percorso + ".tmp", percorso)
+
+
+def studia(config: dict, pezzi, cartella_dati, dfs: dict | None = None, caches: dict | None = None,
+           controllo: ControlloLista | None = None) -> Studio:
+    """
+    La cella 1 (docs/89 §3 passi 3 e 4; vedi la testa del file): valori degeneri e classifica sul pezzo di ricerca,
+    o riletti da studio.json se le impronte sono quelle. Le prove della classifica si scrivono nel conto ogni volta
+    (quelle già scritte si saltano: mai due volte). `dfs`, `caches`, `controllo`: quelli della ricerca, se ci sono già
+    (prepara); altrimenti si fanno qui.
+    """
+    t0 = time.perf_counter()
+    controlla_config(config)
+    imposta_mercato_crypto()
+    monete = list(config["monete"])
+    if dfs is None:
+        dfs = {m: indicatori_fabbrica(pezzi[m].ricerca) for m in monete}
+    costi = {m: pezzi[m].costi(PEZZO) for m in monete}
+    blocchi = blocchi_da_config(config)
+    cartella = cartella_studio(config, cartella_dati)
+    letto = _leggi_studio(cartella, config, pezzi)
+    if letto is not None:
+        rimaste, tolte, classifica = letto
+    else:
+        if caches is None:
+            comune = MemoriaComune(LIMITE_CACHE_MB)
+            caches = {m: Cache(dfs[m], LIMITE_CACHE_MB, comune) for m in monete}
+        controllo = controllo or ControlloLista({m: ControlloDegenerazione(caches[m]) for m in monete})
+        lati = lati_config(config)
+        H = int(config["classifica"]["orizzonte"])
+        richieste = richieste_degeneri(blocchi, lati)
+        basi, segnali = {}, {}
+        for m in monete:                       # una moneta alla volta (docs/82 §14.7)
+            controllo.controlli[m].esiti(richieste)
+            segnali[m] = segnali_trigger(blocchi, caches[m], lati)
+            basi[m] = base_moneta(dfs[m], pip_symbol(m), [H], costi[m]["commission"],
+                                  costi[m].get("spread_passo_pips") or 0.0)
+        rimaste, tolte = togli_degeneri(blocchi, caches, lati, controllo)
+        classifica = classifica_dei_trigger(blocchi, lati, rimaste, basi, segnali, config["classifica"])
+        classifica.attrs["orizzonte"] = H
+        del basi, segnali
+        _scrivi_studio(cartella, config, pezzi, rimaste, tolte, classifica)
+    registro.FileProve(cartella).aggiungi(righe_prove_classifica(os.path.basename(cartella), classifica))
+    return Studio(config, cartella, pezzi, dfs, costi, blocchi, rimaste, tolte, classifica, letto is not None,
+                  time.perf_counter() - t0)
+
+
+def curva_portafoglio(studio: Studio, portafoglio: dict) -> pd.DataFrame:
+    """
+    (docs/89 §3 passo 5) La curva dell'orizzonte dei trigger del `portafoglio` ({1: [...], -1: [...]}), da 1 a 2 × H
+    teorico (classifica.curva_orizzonte), sul pezzo di ricerca dello studio. Le maschere sono quelle della classifica
+    (valori centrali), rifatte qui per i soli trigger del portafoglio.
+    """
+    import numpy as np
+    per_nome = {b.nome: b for b in studio.blocchi}
+    monete = list(studio.config["monete"])
+    comune = MemoriaComune(LIMITE_CACHE_MB)
+    eventi = {}
+    for lato, nomi in portafoglio.items():
+        eventi[lato] = {}
+        for m in monete:
+            cache = Cache(studio.dfs[m], LIMITE_CACHE_MB, comune)
+            barre = [np.flatnonzero(per_nome[n].maschera(cache, lato, per_nome[n].centrali() if per_nome[n].parametri
+                                                         else None)) for n in nomi]
+            eventi[lato][m] = np.concatenate(barre) if barre else np.zeros(0, dtype=np.int64)
+    costi = {m: Costi(studio.dfs[m], studio.costi[m]) for m in monete}
+    return curva_orizzonte(studio.dfs, {m: pip_symbol(m) for m in monete}, eventi,
+                           2 * int(studio.config["classifica"]["orizzonte"]), costi)
+
+
 # ------------------------------------------------------------------ la preparazione
+def conti_ricerca(config: dict, blocchi, rimaste: dict) -> dict:
+    """
+    Senza dati, dai valori degeneri dello studio: i blocchi tenuti ({lato: trigger del portafoglio + filtri rimasti}),
+    le teorie del turno 1, le T+F, i filtri del lato che ne ha di più, il turno 2 al massimo e il massimo del budget
+    (config.budget_massimo). La cella 3 ne fa il tetto; prepara lo controlla.
+    """
+    lati = lati_config(config)
+    filtri = filtri_rimasti(blocchi, lati, rimaste)
+    for lato in lati:
+        for n in config["portafoglio"][NOME_LATO[lato]]:
+            if not disponibile(n, lato, rimaste):
+                raise ValueError(f"portafoglio: {n} {NOME_LATO[lato]} è uscito con i valori degeneri: toglilo "
+                                 "(rilancia la cella 2).")
+    tenuti = {lato: list(config["portafoglio"][NOME_LATO[lato]]) + filtri[lato] for lato in lati}
+    teorie = teorie_turno_1(config, blocchi, tenuti)
+    per_nome = {b.nome: b for b in blocchi}
+    teorie_tf = sum(1 for t in teorie if len(t.filtri) == 1)
+    filtri_max = max(sum(1 for n in tenuti[lato] if per_nome[n].tipo == "filtro") for lato in lati)
+    return {"tenuti": tenuti, "teorie": teorie, "teorie_tf": teorie_tf, "filtri_max": filtri_max,
+            "turno_2_massimo": massimo_turno_2(config, teorie_tf, filtri_max),
+            "massimo": budget_massimo(len(teorie), config, teorie_tf, filtri_max)}
+
+
 @dataclass
 class Preparazione:
     """
-    Indicatori, valori degeneri, rosa dei trigger, teorie del turno 1 e budget: tutto quello che si fa prima della prima
-    prova. `dfs` e `costi` = {symbol: …} (il pezzo di ricerca di ogni moneta, con gli indicatori). `tenuti` = {lato: i
-    trigger nella rosa e i filtri rimasti}; `rosa` = una riga per trigger misurato e orizzonte; `teorie` = quelle del
-    turno 1; `turno_2_massimo` = le teorie del turno 2 al massimo; `rosa_letta` = True se rosa e valori degeneri vengono
-    dal file salvato dalla cella 1 (S2). `costo_rosa` = {symbol: {"atr", "bp"}}: il costo medio di andata e ritorno di un
-    evento della rosa (§15), vuoto se la rosa è riletta. `orizzonti` (§16) = {(trigger, lato): orizzonti a cui è nella
-    rosa}: le durate delle uscite.
+    Indicatori, valori degeneri e classifica (dallo studio), teorie del turno 1 e budget: tutto quello che si fa prima
+    della prima prova. `dfs` e `costi` = {symbol: …} (il pezzo di ricerca di ogni moneta, con gli indicatori).
+    `tenuti` = {lato: i trigger del portafoglio e i filtri rimasti}; `classifica` = la tabella dello studio; `teorie` =
+    quelle del turno 1; `turno_2_massimo` = le teorie del turno 2 al massimo; `studio_letto` = True se la classifica
+    viene dal file della cella 1. `orizzonti` = {(trigger, lato): (H del lato,)}: le durate delle uscite.
     """
     config: dict
     dfs: dict
@@ -455,10 +545,9 @@ class Preparazione:
     lavoro: _Lavoro
     durata_s: float
     tenuti: dict = field(default_factory=dict)
-    rosa: list = field(default_factory=list)
+    classifica: pd.DataFrame = field(default_factory=pd.DataFrame)
     turno_2_massimo: int = 0
-    rosa_letta: bool = False
-    costo_rosa: dict = field(default_factory=dict)
+    studio_letto: bool = False
     orizzonti: dict = field(default_factory=dict)
 
     def per_processi(self) -> tuple:
@@ -472,111 +561,33 @@ def massimo_turno_2(config: dict, teorie_tf: int, filtri_lato_max: int) -> int:
     return min(config["budget"]["teorie_turno_2"], teorie_tf) * max(filtri_lato_max - 1, 0)
 
 
-# ------------------------------------------------------------------ la rosa salvata (S2, docs/82 §14.8)
-def _impronta_rosa(config: dict, pezzi) -> dict:
-    """Quello da cui dipendono rosa e valori degeneri: la config e i pezzi di ricerca delle monete."""
-    return {"impronta_config": impronta_config(config),
-            "impronte_ricerca": {m: pezzi[m].impronte["ricerca"] for m in config["monete"]}}
-
-
-def scrivi_prove_rosa(cartella_ricerca: str, rosa: list[dict]) -> int:
-    """S4 (docs/82 §15): le prove della rosa nel conto della ricerca, una per trigger misurato e orizzonte; quelle già
-    scritte si saltano (mai due volte). Ritorna quante sono nuove."""
-    return registro.FileProve(cartella_ricerca).aggiungi(righe_prove_rosa(os.path.basename(cartella_ricerca), rosa))
-
-
-def scrivi_rosa(cartella_ricerca: str, config: dict, pezzi, prep: "Preparazione") -> str:
-    """S2: la rosa e i valori degeneri nella cartella della ricerca, con le impronte (config e dati). Non sovrascrive.
-    S4: scrive anche le prove della rosa nel conto (scrivi_prove_rosa), una volta sola."""
-    scrivi_prove_rosa(cartella_ricerca, prep.rosa)
-    percorso = os.path.join(cartella_ricerca, FILE_ROSA)
-    if os.path.exists(percorso):
-        return percorso
-    contenuto = {**_impronta_rosa(config, pezzi),
-                 "rimaste": [[n, lato, [dict(c) for c in comb]] for (n, lato), comb in prep.rimaste.items()],
-                 "tolte": prep.tolte, "rosa": prep.rosa,
-                 "entrano": {str(lato): [n for n in prep.tenuti[lato] if prep.lavoro.per_nome[n].tipo == "trigger"]
-                             for lato in prep.lati}}
-    with open(percorso + ".tmp", "w", encoding="utf-8") as f:
-        f.write(registro.json_riga(contenuto) + "\n")
-    os.replace(percorso + ".tmp", percorso)
-    return percorso
-
-
-def leggi_rosa(cartella_ricerca: str | None, config: dict, pezzi):
-    """S2: (rimaste, tolte, entrano, rosa) dal file della cella 1, se c'è e se le impronte sono quelle; altrimenti None."""
-    if not cartella_ricerca:
-        return None
-    percorso = os.path.join(cartella_ricerca, FILE_ROSA)
-    if not os.path.exists(percorso):
-        return None
-    with open(percorso, encoding="utf-8") as f:
-        dati = json.loads(f.read())
-    if {k: dati.get(k) for k in ("impronta_config", "impronte_ricerca")} != _impronta_rosa(config, pezzi):
-        return None
-    rimaste = {(n, int(lato)): tuple(comb) for n, lato, comb in dati["rimaste"]}
-    entrano = {int(lato): list(v) for lato, v in dati["entrano"].items()}
-    return rimaste, list(dati["tolte"]), entrano, list(dati["rosa"])
-
-
-def prepara(config: dict, pezzi, controlla: bool = True, cartella_ricerca: str | None = None) -> Preparazione:
+def prepara(config: dict, pezzi, cartella_dati) -> Preparazione:
     """
-    Sul solo pezzo di ricerca di ogni moneta: valori degeneri e «STATO», la rosa dei trigger (docs/82 §13, §14 e §15:
-    al netto dei costi del pezzo di ricerca, t netto >= la soglia del test individuale), poi le teorie del turno 1 e il
-    budget massimo. Si ferma con NessunTrigger (la rosa misurata in mano) se nessun trigger è nella rosa su nessun lato.
-    `controlla`=False (cella 1, config standard): il massimo non si confronta con il totale, perché il totale (il tetto, D6) si calcola
-    da questo massimo. `cartella_ricerca` (S2): se lì c'è la rosa salvata dalla cella 1 con le stesse impronte, si
-    rilegge invece di rifarla. La preparazione va una moneta alla volta e tiene solo i segnali compressi e i
-    contributi di ogni barra (§14.7).
+    Sul solo pezzo di ricerca di ogni moneta: lo studio (valori degeneri e classifica, riletti dalla cartella della
+    cella 1 se le impronte sono quelle, altrimenti rifatti), poi le teorie del turno 1 dei trigger del portafoglio e il
+    budget massimo, che non deve superare il totale della config (controlla_budget).
     """
     t0 = time.perf_counter()
     imposta_mercato_crypto()
     monete = list(config["monete"])
-    dfs = {m: aggiungi_indicatori(pezzi[m].ricerca) for m in monete}
+    dfs = {m: indicatori_fabbrica(pezzi[m].ricerca) for m in monete}
     comune = MemoriaComune(LIMITE_CACHE_MB)
     caches = {m: Cache(dfs[m], LIMITE_CACHE_MB, comune) for m in monete}
-    blocchi = blocchi_da_config(config)
-    lati = lati_config(config)
     controllo = ControlloLista({m: ControlloDegenerazione(caches[m]) for m in monete})
-    costi = {m: pezzi[m].costi(PEZZO) for m in monete}
-    salvata = leggi_rosa(cartella_ricerca, config, pezzi)
-    costo_rosa = {}
-    if salvata is not None:
-        rimaste, tolte, entrano, rosa = salvata
-    else:
-        minuti = MINUTI_TIMEFRAME[config["timeframe"]]
-        oro = orologio({m: dfs[m].index for m in monete}, minuti)
-        n_orologio = int(max(int(o[-1]) for o in oro.values())) + 1
-        settimana = barre_settimana(dfs[monete[0]].index)
-        richieste = richieste_degeneri(blocchi, lati)
-        basi, segnali = {}, {}
-        for m in monete:                       # una moneta alla volta (§14.7)
-            controllo.controlli[m].esiti(richieste)
-            segnali[m] = segnali_trigger(blocchi, caches[m], lati)
-            basi[m] = base_moneta(dfs[m], pip_symbol(m), config["rosa"]["orizzonti_barre"], oro[m], n_orologio // 2,
-                                  costi[m]["commission"], costi[m].get("spread_passo_pips") or 0.0)
-            costo_rosa[m] = basi[m]["costo_medio"]
-        rimaste, tolte = togli_degeneri(blocchi, caches, lati, controllo)
-        entrano, rosa = rosa_dei_trigger(blocchi, lati, rimaste, basi, segnali, config["rosa"], n_orologio, settimana,
-                                         sel_mod.soglia_test(config["test_individuale"]["alfa"]), config["processi"])
-        del basi, segnali
-    if not any(entrano.values()):
-        raise NessunTrigger(rosa, costo_rosa)
-    filtri = filtri_rimasti(blocchi, lati, rimaste)
-    tenuti = {lato: entrano[lato] + filtri[lato] for lato in lati}
-    teorie = teorie_turno_1(config, blocchi, tenuti)
-    if not teorie:
-        raise ValueError("nessuna teoria: tutti i blocchi sono usciti o la config non ne forma nessuna.")
+    studio = studia(config, pezzi, cartella_dati, dfs, caches, controllo)
+    blocchi, lati, rimaste = studio.blocchi, lati_config(config), studio.rimaste
+    conti = conti_ricerca(config, blocchi, rimaste)
+    if not conti["teorie"]:
+        raise ValueError("nessuna teoria: il portafoglio è vuoto (alla cella 2 scegli almeno un trigger) o tutti i "
+                         "blocchi sono usciti.")
+    tenuti, teorie = conti["tenuti"], conti["teorie"]
     resoconto = resoconto_teorie(config, blocchi, tenuti, rimaste, teorie)
-    per_nome = {b.nome: b for b in blocchi}
-    teorie_tf = sum(1 for t in teorie if len(t.filtri) == 1)
-    filtri_max = max(sum(1 for n in tenuti[lato] if per_nome[n].tipo == "filtro") for lato in lati)
-    massimo = (controlla_budget if controlla else budget_massimo)(len(teorie), config, teorie_tf, filtri_max)
-    orizzonti = orizzonti_rosa(rosa)               # docs/82 §16: le durate delle uscite di ogni trigger
-    lavoro = _Lavoro(config, dfs, costi, rimaste, caches=caches, controllo=controllo, orizzonti=orizzonti)
-    return Preparazione(config, dfs, costi, blocchi, lati, rimaste, tolte, teorie, resoconto, massimo, lavoro,
-                        time.perf_counter() - t0, tenuti, rosa, massimo_turno_2(config, teorie_tf, filtri_max),
-                        salvata is not None, costo_rosa, orizzonti)
+    massimo = controlla_budget(len(teorie), config, conti["teorie_tf"], conti["filtri_max"])
+    orizzonti = orizzonti_portafoglio(config)
+    lavoro = _Lavoro(config, dfs, studio.costi, rimaste, caches=caches, controllo=controllo, orizzonti=orizzonti)
+    return Preparazione(config, dfs, studio.costi, blocchi, lati, rimaste, studio.tolte, teorie, resoconto, massimo,
+                        lavoro, time.perf_counter() - t0, tenuti, studio.classifica, conti["turno_2_massimo"],
+                        studio.letto, orizzonti)
 
 
 # ------------------------------------------------------------------ i file della ricerca
@@ -600,13 +611,6 @@ def _scrivi_stato(cartella: str, stato: dict) -> None:
     os.replace(percorso + ".tmp", percorso)
 
 
-def righe_prove_rosa(id_ricerca: str, rosa: list[dict]) -> list[dict]:
-    """Le prove della rosa (docs/82 §13): una per trigger misurato e orizzonte, «ROSA_H16_E36_short»."""
-    return [{"id_ricerca": id_ricerca, "pezzo": PEZZO, "fase": FASE_ROSA, "teoria": FASE_ROSA,
-             "id_strategia": f"ROSA_H{r['orizzonte']}_{r['blocco']}_{r['lato']}", "trade": r["eventi"],
-             "ev_atr": r["scarto_atr"], "t": r["t"]} for r in rosa]
-
-
 def _righe_prove(id_ricerca: str, teoria: str, righe) -> list[dict]:
     return [{"id_ricerca": id_ricerca, "pezzo": PEZZO, "fase": r["fase"], "teoria": teoria, "id_strategia": r["id"],
              "trade": r["trade"], "ev_atr": r["ev_atr"], "t": r["t"]} for r in righe]
@@ -624,8 +628,8 @@ def _evento_avvio(id_ricerca, config, pezzi, prep: Preparazione) -> dict:
     return {"tipo": "avvio_ricerca", "id_ricerca": id_ricerca, "impronta_config": impronta_config(config),
             "monete": list(config["monete"]), "timeframe": config["timeframe"], "impronte_dati": pezzi.impronte,
             "barre": {"ricerca": pezzi.barre("ricerca"), "selezione": pezzi.barre("selezione")},
-            "teorie": prep.resoconto, "rosa_entrano": [r for r in prep.rosa if r["nella_rosa"]],
-            "rosa_misurati": len(prep.rosa), "degeneri_avvio": prep.tolte,
+            "teorie": prep.resoconto, "classifica_misurati": len(prep.classifica),
+            "portafoglio": config["portafoglio"], "durata": config["durata"], "degeneri_avvio": prep.tolte,
             "tenuti": {NOME_LATO[lato]: n for lato, n in prep.tenuti.items()}, "turno_2_massimo": prep.turno_2_massimo,
             "budget_massimo": prep.budget_massimo}
 
@@ -663,20 +667,19 @@ class EsitoRicerca:
     tempi: dict = field(default_factory=dict)
     selezione: "sel_mod.Selezione | None" = None
     conto: dict = field(default_factory=dict)
-    rosa: list = field(default_factory=list)               # docs/82 §13: una riga per trigger misurato e orizzonte
-    gemello: dict = field(default_factory=dict)            # docs/82 §16: {id_strategia: {"ricerca": …, "selezione": …}}
+    classifica: pd.DataFrame = field(default_factory=pd.DataFrame)    # docs/89: la classifica dello studio
 
 
 def _tabelle(ris_1: list[dict], ris_2: list[dict], al_passo_2: list[str], ris_t2: list[dict] = ()):
     """passo_1: una riga per teoria dei due turni (colonna «turno»: 1 o 2); passo_2; le sopravvissute."""
     entrano = set(al_passo_2)
-    p1 = pd.DataFrame([{"teoria": r["teoria"], "turno": turno, "modo": r["modo"], "punti_ammessi": r["punti_ammessi"],
-                        "prove": len(r["prove"]), "degeneri_proposti": r["degeneri_proposti"],
-                        "tenuta": r["migliore"] is not None, "t": r["t"] if r["t"] is not None else math.nan,
-                        "id_strategia": r["migliore"], "al_passo_2": r["teoria"] in entrano}
+    p1 = pd.DataFrame([{"teoria": r["teoria"], "turno": turno, "punti_ammessi": r["punti_ammessi"],
+                        "prove": len(r["prove"]), "tenuta": r["migliore"] is not None,
+                        "t": r["t"] if r["t"] is not None else math.nan, "id_strategia": r["migliore"],
+                        "al_passo_2": r["teoria"] in entrano}
                        for turno, ris in ((1, ris_1), (2, ris_t2)) for r in ris],
-                      columns=["teoria", "turno", "modo", "punti_ammessi", "prove", "degeneri_proposti", "tenuta", "t",
-                               "id_strategia", "al_passo_2"])
+                      columns=["teoria", "turno", "punti_ammessi", "prove", "tenuta", "t", "id_strategia",
+                               "al_passo_2"])
     righe = []
     for r in ris_2:
         s = r["scelta"] or {}
@@ -712,7 +715,7 @@ def _degeneri_altopiano(ris_2: list[dict], tolte: list[dict]) -> list[dict]:
 def lancia(config: dict, cartella_dati, *, ferma_dopo: int | None = None, verbose: bool = True,
            data: str | None = None, avanzamento: Callable[[dict], None] | None = None) -> EsitoRicerca:
     """
-    La ricerca: turno 1, turno 2, altopiano, selezione (vedi la testa del file). Se la stessa config è già stata
+    La ricerca: studio (riletto), turno 1, turno 2, altopiano, selezione (vedi la testa del file). Se la stessa config è già stata
     lanciata, riprende da dove era. `ferma_dopo` = fermati dopo tante teorie, contate su turni e passo 2 (per i
     collaudi della ripresa). `avanzamento` (L5a, 08/11): chiamata dopo ogni teoria scritta con {fase («turno 1»,
     «turno 2», «altopiano»), numero, totale, prove, prove_ora, secondi, budget_massimo}; prove_ora = le prove di questa
@@ -725,16 +728,11 @@ def lancia(config: dict, cartella_dati, *, ferma_dopo: int | None = None, verbos
     base = cartella_asset(cartella_dati, monete, timeframe)
     cartella = os.path.join(base, id_ricerca)
     pezzi = carica_pezzi(monete, timeframe, Confini.da_config(config["confini"]), cartella_dati)
-    try:
-        prep = prepara(config, pezzi, cartella_ricerca=cartella)
-    except NessunTrigger as e:              # S4 (docs/82 §15): i trigger misurati entrano nel conto anche così
-        scrivi_prove_rosa(cartella, e.rosa)
-        raise
-    scrivi_rosa(cartella, config, pezzi, prep)     # S4: anche le prove della rosa, già scritte dalla cella 1 (mai due)
+    prep = prepara(config, pezzi, cartella_dati)
     _registra_avvio(base, _evento_avvio(id_ricerca, config, pezzi, prep))
     prove = registro.FileProve(cartella)
     per_id = {t.id: t for t in prep.teorie}
-    tempi = {"preparazione_s": prep.durata_s, "rosa_letta": prep.rosa_letta}
+    tempi = {"preparazione_s": prep.durata_s, "studio_letto": prep.studio_letto}
     fatte_ora = [0]                  # teorie finite in questa chiamata, turni e passo 2
     prove_prima = len(prove)
 
@@ -825,17 +823,12 @@ def lancia(config: dict, cartella_dati, *, ferma_dopo: int | None = None, verbos
     selezione = _selezione(cartella, vive, pezzi, config, id_ricerca, prove)
     pezzi.verifica_impronte()
     tempi["selezione_s"] = time.perf_counter() - t0
-    # ---------------------------------------------------------- il gemello a ingresso casuale (docs/82 §16, parte B)
-    t0 = time.perf_counter()
-    gemelli = _gemelli(cartella, selezione, pezzi, config, prep)
-    pezzi.verifica_impronte()
-    tempi["gemello_s"] = time.perf_counter() - t0
     k = registro.conto_prove(cartella_dati, monete, timeframe)
     conto = {"questa_ricerca": sum(1 for c in prove.chiavi if c[0] == id_ricerca), "asset": k,
              "soglia_da_leggere": soglia_rumore(k, config["test_individuale"]["alfa"]) if k else None}
     selezione = sel_mod.con_conto(selezione, conto)
     esito = _esito(id_ricerca, cartella, True, prep, ris_1, ris_2, al_passo_2, prove, t_inizio, tempi, selezione,
-                   conto, ris_t2=ris_t2, n_turno_2=len(teorie_2), gemello=gemelli)
+                   conto, ris_t2=ris_t2, n_turno_2=len(teorie_2))
     if not any(e.get("tipo") == "fine_ricerca" and e.get("id_ricerca") == id_ricerca
                and e.get("macchina") == registro.macchina() for e in registro.leggi_registro(base)):
         registro.scrivi_evento(base, {
@@ -867,45 +860,15 @@ def _selezione(cartella, vive, pezzi, config, id_ricerca, prove) -> "sel_mod.Sel
                              per_moneta=pd.DataFrame(dati["per_moneta"], columns=sel_mod.COLONNE_MONETA))
 
 
-def _gemelli(cartella, selezione, pezzi, config, prep: Preparazione) -> dict:
-    """
-    (docs/82 §16, parte B) Il gemello di ogni strategia della tabella della selezione, su ricerca e su selezione, scritto
-    una volta in gemello.json e da lì riletto (ripresa). Nessuna prova. Ritorna {id_strategia: {"ricerca", "selezione"}}.
-    """
-    percorso = os.path.join(cartella, FILE_GEMELLO)
-    ids = list(selezione.tabella["id_strategia"])
-    if not os.path.exists(percorso):
-        monete, timeframe = config["monete"], config["timeframe"]
-        v_ric = prep.lavoro.valutatore
-        v_sel = (sel_mod.valutatore_lista(config, {m: sel_mod.pezzo_selezione(pezzi[m]) for m in monete})
-                 if ids else None)
-        righe = []
-        for r in selezione.tabella.to_dict("records"):
-            s = sel_mod.strategia_da_riga(r, monete, timeframe)
-            righe.append({"id_strategia": r["id_strategia"], **{
-                pezzo: gem_mod.gemello(v, s, gem_mod.ESTRAZIONI, gem_mod.seme_gemello(config["seme"], r["id_strategia"],
-                                                                                     pezzo))
-                for pezzo, v in (("ricerca", v_ric), ("selezione", v_sel))}})
-        testo = registro.json_riga({"estrazioni": gem_mod.ESTRAZIONI, "strategie": righe})
-        with open(percorso + ".tmp", "w", encoding="utf-8") as f:
-            f.write(testo + "\n")
-        os.replace(percorso + ".tmp", percorso)
-    with open(percorso, encoding="utf-8") as f:
-        dati = json.loads(f.read())
-    if [x["id_strategia"] for x in dati["strategie"]] != ids:
-        raise ValueError(f"{percorso}: le strategie non sono quelle della selezione di questa ricerca: la ripresa si ferma.")
-    return {x["id_strategia"]: {"ricerca": x["ricerca"], "selezione": x["selezione"]} for x in dati["strategie"]}
-
-
 def _esito(id_ricerca, cartella, finita, prep, ris_1, ris_2, al_passo_2, prove, t_inizio, tempi, selezione=None,
-           conto=None, ris_t2=(), n_turno_2: int | None = None, gemello: dict | None = None) -> EsitoRicerca:
-    """L'esito, anche a metà. imbuto (C2, §13): rosa_misurati e rosa_entrano (trigger), turno_1 (teorie),
+           conto=None, ris_t2=(), n_turno_2: int | None = None) -> EsitoRicerca:
+    """L'esito, anche a metà. imbuto (docs/89): classifica (trigger e lati misurati), portafoglio (trigger), turno_1 (teorie),
     turno_1_tenute, turno_2 (teorie; 0 finché il turno 1 non è finito), turno_2_tenute, passo_2 (teorie fatte
     all'altopiano, docs/82 §16), altopiano (quelle che reggono), e a ricerca finita selezione e scelte."""
     p1, p2, vive = _tabelle(ris_1, ris_2, al_passo_2, ris_t2)
     tenute = p1.groupby("turno")["tenuta"].sum() if len(p1) else {}
-    imbuto = {"rosa_misurati": len({(r["lato"], r["blocco"]) for r in prep.rosa}),
-              "rosa_entrano": len({(r["lato"], r["blocco"]) for r in prep.rosa if r["nella_rosa"]}),
+    imbuto = {"classifica": len(prep.classifica),
+              "portafoglio": sum(len(v) for v in prep.config["portafoglio"].values()),
               "turno_1": len(prep.teorie), "turno_1_tenute": int(tenute.get(1, 0)) if len(p1) else 0,
               "turno_2": int(n_turno_2 or 0), "turno_2_tenute": int(tenute.get(2, 0)) if len(p1) else 0,
               "passo_2": len(ris_2), "altopiano": len(vive)}
@@ -916,4 +879,4 @@ def _esito(id_ricerca, cartella, finita, prep, ris_1, ris_2, al_passo_2, prove, 
     return EsitoRicerca(id_ricerca, cartella, finita, imbuto, p1, p2, vive,
                         sum(1 for k in prove.chiavi if k[0] == id_ricerca), prep.budget_massimo, prep.tolte,
                         _degeneri_altopiano(ris_2, prep.tolte), prep.resoconto, time.perf_counter() - t_inizio, tempi,
-                        selezione, dict(conto or {}), list(prep.rosa), dict(gemello or {}))
+                        selezione, dict(conto or {}), prep.classifica)

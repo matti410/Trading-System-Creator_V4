@@ -33,6 +33,15 @@ La config della fabbrica (docs/82 P2 e §6, lavoro L3a).
   del trigger, stop 90, target spento), lo zoom non c'è più: nel `budget` escono `giri_zoom` e `prove_per_giro`,
   `per_teoria_passo_1` vale 3 (al massimo tre orizzonti per teoria). budget_massimo = (turno 1 + turno 2 al massimo) ×
   prove per teoria + teorie all'altopiano × (prove dell'altopiano + 2).
+- Dal 08/12 (docs/89, decisioni di Mattia in docs/88 §4) solo la versione 8, il flusso nuovo. Il campo `rosa` diventa
+  `classifica` = {orizzonte (l'H teorico della cella 1, in barre), min_eventi, catalogo_generato}; campi nuovi
+  `portafoglio` = {"long": [trigger], "short": [trigger]} (i nomi scelti alla cella 2) e `durata` = {"long": H, "short":
+  H} (cella 3). Escono `orizzonti_barre`, `soglia_famiglia`, `rho_max` e, nel budget, `per_teoria_passo_1` (il
+  genetico non c'è più): una teoria = un punto solo, ogni parametro ha un valore (la durata ha l'H dei due lati, la
+  teoria tiene quello del suo). budget_massimo = turno 1 + turno 2 al massimo + teorie all'altopiano × (prove
+  dell'altopiano + 2). I filtri di flusso entrano con i loro confini (soglie_flusso, calcolati dalla cella 1 sul pezzo
+  di ricerca di tutte le monete). impronta_studio = l'impronta senza le scelte delle celle 2 e 3 (portafoglio, durata)
+  e senza budget e processi: la cartella della classifica.
 """
 from __future__ import annotations
 
@@ -45,35 +54,36 @@ import os
 
 from engine.exchange import simboli_exchange, solo_long
 
-from .blocchi import (MINUTI_TIMEFRAME, MOTIVI_ESCLUSIONE, ORIZZONTI_STANDARD, USCITE_CATALOGO, VALORI_STANDARD,
-                      VALORI_STANDARD_USCITA, blocchi_da_config, trigger_generati)
+from .blocchi import (FILTRI_FLUSSO, LIMITE_LOGICO, MINUTI_TIMEFRAME, MOTIVI_ESCLUSIONE, MOTIVO_SENZA_FLUSSO,
+                      ORIZZONTE_STANDARD, USCITE_CATALOGO, VALORI_STANDARD, VALORI_STANDARD_USCITA, blocchi_da_config,
+                      trigger_generati)
 from .dati import Confini
 
 # 3 dal 15/11 (docs/82 §12, D4 = A): i quattro blocchi con parametri sul valore standard. 4 dal 20/11 (docs/82 §13):
 # tutti i trigger, del catalogo e generati, passano dalla rosa del Lab (campo «rosa»). 5 dal 20/11 (docs/82 §14): una
 # lista di monete, l'ATR che decide, la condizione 2 senza P(EV<0). 6 dal 22/11 (docs/82 §15): la rosa al netto del
 # costo di andata e ritorno, decide il test individuale (niente BH, il campo «rosa» senza «q»). 7 dal 29/11 (docs/82
-# §16): le uscite sul valore standard e niente zoom (il budget senza «giri_zoom» e «prove_per_giro»). Una strada sola:
-# le ricerche delle versioni precedenti restano su disco e nel conto, le celle 4–7 su una di esse si fermano con
-# «rilancia la cella 2».
-VERSIONE = 7
-CAMPI = ("versione", "monete", "timeframe", "confini", "lati", "blocchi", "rosa", "modelli", "qualita_1", "qualita_2",
-         "altopiano", "test_individuale", "budget", "seme", "processi")
+# §16): le uscite sul valore standard e niente zoom (il budget senza «giri_zoom» e «prove_per_giro»). 8 dal 08/12
+# (docs/89): il flusso nuovo (classifica, portafoglio, durata dei lati, filtri di flusso, niente genetico). Una strada
+# sola: le ricerche delle versioni precedenti restano su disco e nel conto, le celle 4–9 su una di esse si fermano con
+# «ricerca non trovata».
+VERSIONE = 8
+CAMPI = ("versione", "monete", "timeframe", "confini", "lati", "blocchi", "classifica", "portafoglio", "durata",
+         "modelli", "qualita_1", "qualita_2", "altopiano", "test_individuale", "budget", "seme", "processi")
 SOTTOCAMPI = {
     "qualita_1": ("trade_min", "ev_min", "peso_max", "totale_su_dd_min"),
     "qualita_2": ("trade_min", "peso_max", "totale_su_dd_min"),
     "altopiano": ("variazione_ore", "spostamento_min_barre", "mediana_min", "peggiore_min", "candidati_max",
                   "prove_max"),
     "test_individuale": ("alfa",),
-    "budget": ("totale", "per_teoria_passo_1", "teorie_turno_2", "teorie_passo_2"),
-    "rosa": ("orizzonti_barre", "soglia_famiglia", "rho_max", "min_eventi", "catalogo_generato"),
+    "budget": ("totale", "teorie_turno_2", "teorie_passo_2"),
+    "classifica": ("orizzonte", "min_eventi", "catalogo_generato"),
+    "portafoglio": ("long", "short"),
+    "durata": ("long", "short"),
 }
-# La rosa dei trigger (docs/82 §13, 20/11): la regola della rosa del Lab (engine/rosa.py), scritta per intero nella
-# config, così se un giorno cambia un valore cambia anche l'impronta. Gli orizzonti sono in barre, su ogni timeframe.
-# Dal 22/11 (§15) la soglia è quella del test individuale (`test_individuale.alfa`): il BH e il suo «q» non ci sono più.
-# Dal 29/11 (§16) gli orizzonti sono anche le durate delle uscite: ogni teoria ha quelli a cui il suo trigger è entrato.
-ROSA_STANDARD = {"orizzonti_barre": list(ORIZZONTI_STANDARD), "soglia_famiglia": 0.6, "rho_max": 0.3, "min_eventi": 200,
-                 "catalogo_generato": 1}
+# La classifica dei trigger (docs/89 §3 passo 3): l'H teorico (in barre, su ogni timeframe), il minimo di eventi
+# (sommando le monete) e la versione del catalogo generato, scritti per intero nella config.
+MIN_EVENTI = 200
 FILTRI_MAX = 2                         # i modelli di docs/82 P3: T+U, T+F+U, T+F+F+U
 # docs/82 §14.1: la lista di base, Binance perp. «BTC» = una moneta sola.
 MONETE_STANDARD = ("BTC", "ETH", "XRP", "SOL", "ADA")
@@ -81,12 +91,14 @@ MONETE_STANDARD = ("BTC", "ETH", "XRP", "SOL", "ADA")
 # la cella 1 calcola i confini con confini_standard, fino all'ultima mezzanotte UTC chiusa del CSV.
 CONFINI_STANDARD = {"inizio": "2020-01-02 00:00", "ricerca_ore": 30624, "selezione_ore": 17177.75,
                     "cassaforte_ore": 11779.5}
-# La lista di P-L2 (docs/82 §8), la config standard fino a C1: i 14 trigger e filtri più le tre uscite.
+# La lista di P-L2 (docs/82 §8), la config standard fino a C1: i 14 trigger e filtri più le tre uscite (storia).
 BLOCCHI_P_L2 = ("E5", "E36", "E47", "E49", "E51", "RSI_RIENTRO", "DONCHIAN", "F2_MID_VOLATILITY", "F3_VOLUME_ABOVE_AVG",
                 "TREND_CONTEXT", "F25_CHOP_TREND", "F20_SESSION_OVERLAP", "ADX", "ATR_RELATIVO", "X0", "X3", "X1")
 # I blocchi della config standard (C2, docs/82 §11.2), scritti per intero: tutti i trigger del catalogo in ordine di
 # numero, RSI e Donchian; i filtri del catalogo (F36 escluso; le coppie con un verso nel posto del loro primo numero, i
-# due VWAP in fondo), ADX e ATR relativo; le tre uscite. L'ordine è quello delle teorie e dei filtri nell'id della teoria.
+# due VWAP in fondo), ADX e ATR relativo; l'uscita X0 (docs/89 §3 passo 7: X1 e X3 restano nel catalogo). I filtri di
+# flusso (FILTRI_FLUSSO) entrano dopo ATR_RELATIVO quando la cella 1 dà i confini. L'ordine è quello delle teorie e
+# dei filtri nell'id della teoria.
 BLOCCHI_STANDARD = (
     "E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8", "E9", "E10", "E11", "E12", "E13", "E16", "E19", "E21", "E22", "E23",
     "E24", "E25", "E26", "E27", "E28", "E29", "E30", "E31", "E32", "E33", "E34", "E35", "E36", "E37", "E38", "E39", "E40",
@@ -97,7 +109,7 @@ BLOCCHI_STANDARD = (
     "F25_CHOP_TREND", "F25_CHOP_RANGE", "F26_VARIANCE_RATIO_TREND", "VFI_SIGN", "F29_RVOL_LOW", "F32_KER_RANGE",
     "F35_JDH_REGIME_TREND", "F39_INSIDE_DAY", "ALGOX_STATE", "VWAP_GAP_WIDENING", "VWAP_SESSION_CLOSE", "ADX",
     "ATR_RELATIVO",
-    "X0", "X3", "X1")
+    "X0")
 TETTO_ARROTONDA = 10_000               # D6: il tetto è il massimo arrotondato in su ai 10.000
 
 
@@ -163,8 +175,8 @@ def solo_long_lista(monete) -> bool:
 def controlla_config(config: dict) -> dict:
     """Controlla campi e intervalli; si ferma con un errore che dice cosa manca o cosa è fuori posto."""
     if isinstance(config, dict) and "versione" in config and config["versione"] != VERSIONE:
-        _errore(f"versione {config['versione']!r}: questa fabbrica legge solo la versione {VERSIONE} (docs/82 §16): "
-                "una ricerca di una versione precedente resta su disco e nel conto, rilancia la cella 2 per una "
+        _errore(f"versione {config['versione']!r}: questa fabbrica legge solo la versione {VERSIONE} (docs/89): "
+                "una ricerca di una versione precedente resta su disco e nel conto, rilancia le celle 1–3 per una "
                 "ricerca nuova")
     _campi(config, CAMPI, "la config")
     controlla_monete(config["monete"])
@@ -194,7 +206,8 @@ def controlla_config(config: dict) -> dict:
             _errore(f"filtri di un modello = [minimo, massimo], da 0 a {FILTRI_MAX}: {f!r}")
     for nome, sotto in SOTTOCAMPI.items():
         _campi(config[nome], sotto, nome)
-    _controlla_rosa(config["rosa"])
+    _controlla_classifica(config["classifica"])
+    _controlla_scelte(config, blocchi)
     q1, q2, alt, bud = config["qualita_1"], config["qualita_2"], config["altopiano"], config["budget"]
     for q, nome in ((q1, "qualita_1"), (q2, "qualita_2")):
         _intero(q["trade_min"], f"{nome}.trade_min", 2)
@@ -208,7 +221,8 @@ def controlla_config(config: dict) -> dict:
     _intero(alt["candidati_max"], "altopiano.candidati_max", 1)
     _intero(alt["prove_max"], "altopiano.prove_max", 0)
     _numero(config["test_individuale"]["alfa"], "test_individuale.alfa", 0.0, 1.0, aperto_sotto=True)
-    for k in SOTTOCAMPI["budget"]:
+    _intero(bud["totale"], "budget.totale", 0)
+    for k in ("teorie_turno_2", "teorie_passo_2"):
         _intero(bud[k], f"budget.{k}", 1)
     _intero(config["seme"], "seme", 0)
     _intero(config["processi"], "processi", 1)
@@ -217,34 +231,48 @@ def controlla_config(config: dict) -> dict:
     return config
 
 
-def _controlla_rosa(rosa: dict) -> None:
+def _controlla_classifica(classifica: dict) -> None:
     from engine.generatore.catalogo import VERSIONE as VERSIONE_CATALOGO
-    o = rosa["orizzonti_barre"]
-    if not isinstance(o, list) or not o or len(set(o)) != len(o):
-        _errore(f"rosa.orizzonti_barre deve essere una lista di orizzonti diversi, non {o!r}")
-    for h in o:
-        _intero(h, "rosa.orizzonti_barre", 1)
-    _numero(rosa["soglia_famiglia"], "rosa.soglia_famiglia", 0.0, 1.0, aperto_sotto=True)
-    _numero(rosa["rho_max"], "rosa.rho_max", 0.0, 1.0)
-    _intero(rosa["min_eventi"], "rosa.min_eventi", 1)
-    if rosa["catalogo_generato"] != VERSIONE_CATALOGO:
-        _errore(f"rosa.catalogo_generato = {rosa['catalogo_generato']!r}: questa fabbrica legge il catalogo generato "
-                f"versione {VERSIONE_CATALOGO}")
+    _intero(classifica["orizzonte"], "classifica.orizzonte (l'H teorico, in barre)", 1)
+    _intero(classifica["min_eventi"], "classifica.min_eventi", 1)
+    if classifica["catalogo_generato"] != VERSIONE_CATALOGO:
+        _errore(f"classifica.catalogo_generato = {classifica['catalogo_generato']!r}: questa fabbrica legge il catalogo "
+                f"generato versione {VERSIONE_CATALOGO}")
+
+
+def _controlla_scelte(config: dict, blocchi) -> None:
+    """Portafoglio e durata (docs/89 §4): per lato trigger della config, senza doppioni; H interi; una teoria = un
+    punto solo (ogni parametro ha un valore; la durata dell'uscita ha l'H dei due lati)."""
+    per_nome = {b.nome: b for b in blocchi}
+    for lato, verso in (("long", 1), ("short", -1)):
+        _intero(config["durata"][lato], f"durata.{lato} (in barre)", 1)
+        nomi = config["portafoglio"][lato]
+        if not isinstance(nomi, list) or not all(isinstance(n, str) for n in nomi) or len(set(nomi)) != len(nomi):
+            _errore(f"portafoglio.{lato} deve essere una lista di nomi di trigger, senza doppioni, non {nomi!r}")
+        for n in nomi:
+            if n not in per_nome or per_nome[n].tipo != "trigger":
+                _errore(f"portafoglio.{lato}: {n!r} non è un trigger dei blocchi della config")
+            if verso not in per_nome[n].lati or lato not in config["lati"]:
+                _errore(f"portafoglio.{lato}: {n} non esiste sul lato {lato}")
+    for b in blocchi:
+        for p, valori in b.griglia.items():
+            if len(valori) != 1 and not (b.tipo == "uscita" and p == "durata_barre"):
+                _errore(f"{b.nome}.{p} ha {len(valori)} valori: una teoria è un punto solo, un valore per parametro "
+                        "(docs/89 §3 passo 6)")
 
 
 def budget_massimo(n_teorie: int, config: dict, teorie_tf: int = 0, filtri_lato_max: int = 0) -> int:
     """
-    Il conto dei massimi per teoria (docs/82 §5, §11.5 e §16.3): turno 1 (`n_teorie` × prove per teoria), turno 2
-    (min(`teorie_turno_2`, `teorie_tf`) × (`filtri_lato_max` − 1) × prove per teoria, se i modelli ammettono due
-    filtri), poi altopiano, selezione e cassaforte sulle `teorie_passo_2` (non più delle teorie dei due turni). Dal
-    29/11 niente zoom. `teorie_tf` = le teorie T+F del turno 1; `filtri_lato_max` = i filtri tenuti del lato che ne ha
-    di più. Con la config standard su H4 (§16.3): (1.260 + 4.200) × 3 + 150 × 60 + 2 × 150 = 25.680.
+    Il conto dei massimi (docs/82 §5 e §11.5, docs/89 §3 passo 6): una prova per teoria (un punto solo), turno 1
+    (`n_teorie`) e turno 2 (min(`teorie_turno_2`, `teorie_tf`) × (`filtri_lato_max` − 1), se i modelli ammettono due
+    filtri), poi altopiano, selezione e cassaforte sulle `teorie_passo_2` (non più delle teorie dei due turni).
+    `teorie_tf` = le teorie T+F del turno 1; `filtri_lato_max` = i filtri tenuti del lato che ne ha di più.
     """
     b, alt = config["budget"], config["altopiano"]
     due = any(m["filtri"][1] >= 2 for m in config["modelli"])
     turno_2 = min(b["teorie_turno_2"], teorie_tf) * max(filtri_lato_max - 1, 0) if due else 0
     t2 = min(b["teorie_passo_2"], n_teorie + turno_2)
-    return (n_teorie + turno_2) * b["per_teoria_passo_1"] + t2 * alt["prove_max"] + 2 * t2
+    return n_teorie + turno_2 + t2 * alt["prove_max"] + 2 * t2
 
 
 def tetto_budget(massimo: int) -> int:
@@ -257,14 +285,14 @@ def controlla_budget(n_teorie: int, config: dict, teorie_tf: int = 0, filtri_lat
     massimo = budget_massimo(n_teorie, config, teorie_tf, filtri_lato_max)
     if massimo > config["budget"]["totale"]:
         _errore(f"con {n_teorie} teorie al turno 1 i massimi fanno {massimo} prove, oltre il totale di "
-                f"{config['budget']['totale']}: riduci blocchi o prove per teoria")
+                f"{config['budget']['totale']}: riduci i trigger del portafoglio o i filtri")
     return massimo
 
 
 def massimo_senza_dati(config: dict) -> int:
     """
-    Il massimo con tutti i blocchi della config, come se nessuno uscisse per i valori degeneri o per la rosa: non
-    è mai più piccolo di quello della ricerca vera. Serve a config_standard quando non ha i dati.
+    Il massimo con i trigger del portafoglio e tutti i filtri della config, come se nessuno uscisse per i valori
+    degeneri: non è mai più piccolo di quello della ricerca vera. Serve a config_standard quando non ha i dati.
     """
     from .generatore import _filtri_modelli, lati_config
     blocchi = blocchi_da_config(config)
@@ -272,7 +300,7 @@ def massimo_senza_dati(config: dict) -> int:
     uscite = sum(1 for b in blocchi if b.tipo == "uscita")
     n1 = tf = f_max = 0
     for lato in lati_config(config):
-        t = sum(1 for b in blocchi if b.tipo == "trigger" and lato in b.lati)
+        t = len(config["portafoglio"]["long" if lato == 1 else "short"])
         f = sum(1 for b in blocchi if b.tipo == "filtro")
         n1 += t * ((0 in k) + (f if 1 in k else 0)) * uscite
         tf += t * (f if 1 in k else 0) * uscite
@@ -291,11 +319,20 @@ def _testo(config: dict) -> str:
 
 
 FUORI_IMPRONTA = ("processi",)       # campi che non cambiano i risultati (docs/82 §6, 08/11)
+# (docs/89) La classifica non dipende dalle scelte delle celle 2 e 3, dal budget né dal seme: stessa classifica, stessa
+# cartella, e le sue prove si contano una volta.
+FUORI_STUDIO = ("processi", "seme", "portafoglio", "durata", "budget")
 
 
 def impronta_config(config: dict) -> str:
     """sha256 del contenuto in forma ordinata (chiavi in ordine), seme compreso, senza i campi di FUORI_IMPRONTA."""
     contenuto = {k: v for k, v in config.items() if k not in FUORI_IMPRONTA}
+    return hashlib.sha256(_testo(contenuto).encode("utf-8")).hexdigest()
+
+
+def impronta_studio(config: dict) -> str:
+    """(docs/89 §3 passo 4) L'impronta della classifica: la config senza i campi di FUORI_STUDIO."""
+    contenuto = {k: v for k, v in config.items() if k not in FUORI_STUDIO}
     return hashlib.sha256(_testo(contenuto).encode("utf-8")).hexdigest()
 
 
@@ -388,16 +425,50 @@ def confini_standard(timeframe: str, ultima_barra, prima_barra=None) -> dict:
             "cassaforte_ore": in_ore(barre - b2)}
 
 
-def config_standard(monete, timeframe: str = "M15", seme: int = 0, processi: int = 3,
-                    confini: dict | None = None, totale: int | None = None) -> dict:
+def soglie_flusso(dfs) -> dict:
     """
-    La config di §6, versione 7 (docs/82 §14, §15 e §16), sulla lista `monete` (symbol interi, stesso exchange e
-    mercato), con tutti i blocchi di BLOCCHI_STANDARD ammessi sul timeframe e i loro valori standard (RSI_RIENTRO,
-    DONCHIAN, ADX e ATR_RELATIVO un valore solo per parametro, in barre; le uscite stop 90 e target spento, la durata
-    dagli orizzonti della rosa), più tutti i trigger generati dopo DONCHIAN, e la regola della rosa (ROSA_STANDARD). I
-    blocchi del catalogo che su quel timeframe non scattano restano fuori (blocchi.py li fermerebbe). `confini` (09/11):
-    quelli calcolati da confini_standard sui dati; senza, la prima finestra (CONFINI_STANDARD). `totale`: il tetto del
-    budget calcolato dalla cella 1 sui blocchi tenuti (D6); senza, il tetto del massimo con tutti i blocchi.
+    (docs/89 §3 passo 8) I confini dei filtri di flusso, una volta, sul pezzo di ricerca di tutte le monete insieme
+    (`dfs` = i df con le colonne di dati.indicatori_fabbrica): i due terzili di sbil_14 e di pct_14, la mediana di
+    assorb_14; i NaN non contano. {"sbil": [t1, t2], "pct": [t1, t2], "assorb": mediana}. Si scrivono nella config:
+    selezione e cassaforte li leggono, non li ricalcolano mai.
+    """
+    import numpy as np
+    from .blocchi import FINESTRA_FLUSSO
+    dfs = list(dfs.values()) if isinstance(dfs, dict) else list(dfs)
+
+    def tutte(c):
+        return np.concatenate([d[f"{c}_{FINESTRA_FLUSSO}"].to_numpy(dtype=float) for d in dfs])
+    out = {c: [float(x) for x in np.nanquantile(tutte(c), [1 / 3, 2 / 3])] for c in ("sbil", "pct")}
+    out["assorb"] = float(np.nanmedian(tutte("assorb")))
+    if not all(math.isfinite(x) for x in (*out["sbil"], *out["pct"], out["assorb"])):
+        _errore("confini del flusso non calcolabili: il pezzo di ricerca non ha il volume comprato a mercato")
+    return out
+
+
+def blocchi_flusso(soglie: dict) -> dict:
+    """I 10 filtri di flusso con i confini di soglie_flusso, scritti per intero (blocchi.FILTRI_FLUSSO)."""
+    out = {}
+    for nome, (colonna, _, regola) in FILTRI_FLUSSO.items():
+        s = soglie.get(colonna)
+        basso, alto = (s[0], s[1]) if isinstance(s, (list, tuple)) else (s, s)
+        out[nome] = {"sotto": {"sotto": [basso]}, "fascia": {"da": [basso], "a": [alto]}, "da": {"da": [alto]},
+                     "si": {}, "no": {}}[regola]
+    return out
+
+
+def config_standard(monete, timeframe: str = "M15", seme: int = 0, processi: int = 3,
+                    confini: dict | None = None, totale: int | None = None, orizzonte: int = ORIZZONTE_STANDARD,
+                    flusso: dict | None = None, portafoglio: dict | None = None, durata: dict | None = None) -> dict:
+    """
+    La config della versione 8 (docs/89) sulla lista `monete` (symbol interi, stesso exchange e mercato), con tutti i
+    blocchi di BLOCCHI_STANDARD ammessi sul timeframe e i loro valori standard (RSI_RIENTRO, DONCHIAN, ADX e
+    ATR_RELATIVO un valore solo per parametro, in barre; l'uscita X0 stop 90 e target spento), più tutti i trigger
+    generati dopo DONCHIAN e, con `flusso` (i confini di soglie_flusso), i 10 filtri di flusso dopo ATR_RELATIVO. I
+    blocchi del catalogo che su quel timeframe non scattano restano fuori (blocchi.py li fermerebbe). `confini`: quelli
+    calcolati da confini_standard sui dati; senza, la prima finestra (CONFINI_STANDARD). `orizzonte` = l'H teorico
+    della cella 1; `portafoglio` = {"long": [...], "short": [...]} (cella 2; vuoto senza); `durata` = {"long": H,
+    "short": H} (cella 3; senza, l'H teorico). `totale`: il tetto del budget calcolato dalla cella 3 (D6); senza, il
+    tetto del massimo senza dati.
     """
     blocchi = {}
     for nome in BLOCCHI_STANDARD:
@@ -406,37 +477,44 @@ def config_standard(monete, timeframe: str = "M15", seme: int = 0, processi: int
         except ValueError:
             continue
         # valori scritti per intero: se un giorno cambia un valore nel codice, cambia anche l'impronta. I quattro blocchi
-        # con parametri hanno il loro valore standard, in barre (docs/82 §12); le uscite stop e target standard, la
-        # durata dalla rosa (docs/82 §16)
+        # con parametri hanno il loro valore standard, in barre (docs/82 §12); l'uscita stop e target standard, la
+        # durata dal campo «durata» (docs/89)
         griglie = VALORI_STANDARD.get(nome, VALORI_STANDARD_USCITA if nome in USCITE_CATALOGO else {})
         blocchi[nome] = copy.deepcopy({k: list(v) for k, v in griglie.items()})
         if nome == "DONCHIAN":                   # docs/82 §13: i trigger generati, dopo quelli del catalogo
             blocchi.update({g: {} for g in trigger_generati()})
+        if nome == "ATR_RELATIVO" and flusso is not None:      # docs/89 §3 passo 8: i filtri di flusso
+            blocchi.update(blocchi_flusso(flusso))
     monete = controlla_monete(monete)
+    lati = ["long"] if solo_long_lista(monete) else ["long", "short"]
     config = {
         "versione": VERSIONE, "monete": monete, "timeframe": timeframe,
         "confini": dict(CONFINI_STANDARD if confini is None else confini),
-        "lati": ["long"] if solo_long_lista(monete) else ["long", "short"],
+        "lati": lati,
         "blocchi": blocchi,
-        "rosa": copy.deepcopy(ROSA_STANDARD),
+        "classifica": {"orizzonte": int(orizzonte), "min_eventi": MIN_EVENTI, "catalogo_generato": 1},
+        "portafoglio": {"long": list((portafoglio or {}).get("long", [])),
+                        "short": list((portafoglio or {}).get("short", []))},
+        "durata": {"long": int((durata or {}).get("long", orizzonte)), "short": int((durata or {}).get("short", orizzonte))},
         "modelli": [{"trigger": 1, "filtri": [0, 2], "uscite": 1}],
         "qualita_1": {"trade_min": 100, "ev_min": 0, "peso_max": 0.10, "totale_su_dd_min": 1.0},
         "qualita_2": {"trade_min": 50, "peso_max": 0.15, "totale_su_dd_min": 0.5},
         "altopiano": {"variazione_ore": 0.15, "spostamento_min_barre": 1, "mediana_min": 0.7, "peggiore_min": 0.4,
                       "candidati_max": 3, "prove_max": 60},
         "test_individuale": {"alfa": 0.05},
-        "budget": {"totale": 0, "per_teoria_passo_1": 3, "teorie_turno_2": 150, "teorie_passo_2": 150},
+        "budget": {"totale": 0, "teorie_turno_2": 150, "teorie_passo_2": 150},
         "seme": seme, "processi": processi,
     }
     config["budget"]["totale"] = int(totale) if totale is not None else tetto_budget(massimo_senza_dati(config))
     return config
 
 
-def blocchi_esclusi(timeframe: str) -> list[dict]:
+def blocchi_esclusi(timeframe: str, monete=None) -> list[dict]:
     """
     I blocchi standard che config_standard lascia fuori su `timeframe`, con il motivo (L5a, 08/11): blocco, tipo del
     motivo (limite logico, approssimazione esclusa per scelta, escluso solo dall'elenco) e spiegazione. Si ferma se un
-    blocco tolto non ha il suo motivo in blocchi.MOTIVI_ESCLUSIONE: nessun blocco esce in silenzio.
+    blocco tolto non ha il suo motivo in blocchi.MOTIVI_ESCLUSIONE: nessun blocco esce in silenzio. Con `monete` su
+    Bybit (docs/89 §3 passo 8) anche i 10 filtri di flusso, con il motivo: Bybit non dà il volume comprato a mercato.
     """
     if timeframe not in MINUTI_TIMEFRAME:
         raise ValueError(f"timeframe {timeframe!r} non previsto: {sorted(MINUTI_TIMEFRAME)}")
@@ -449,6 +527,10 @@ def blocchi_esclusi(timeframe: str) -> list[dict]:
             raise ValueError(f"{nome} esce dalla config su {timeframe} senza un motivo in MOTIVI_ESCLUSIONE.")
         tipo, motivo = MOTIVI_ESCLUSIONE[(nome, timeframe)]
         out.append({"blocco": nome, "tipo": tipo, "motivo": motivo})
+    if monete is not None:
+        from engine.exchange import ha_volume_comprato
+        if not ha_volume_comprato(list(monete)[0]):
+            out += [{"blocco": nome, "tipo": LIMITE_LOGICO, "motivo": MOTIVO_SENZA_FLUSSO} for nome in FILTRI_FLUSSO]
     return out
 
 

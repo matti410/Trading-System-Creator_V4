@@ -1,6 +1,7 @@
 """
 Suite di collaudo del generatore della fabbrica (docs/82 P3 e P-L2, lavoro L3a; C2, docs/82 §11.4; §13): valori
-degeneri e «STATO», la rosa dei trigger (§13.6), teorie del turno 1 e del turno 2, spazio del passo 1.
+degeneri e «STATO», la classifica dei trigger e il portafoglio (docs/89 §3 passi 3, 4 e 6), teorie del turno 1 e del
+turno 2, spazio del passo 1.
 
 Si lancia da terminale, dalla cartella del progetto:
 
@@ -23,11 +24,12 @@ from engine.fabbrica import generatore as gen
 from engine.fabbrica import sintetici
 from engine.fabbrica.blocchi import FAMIGLIA_ADX_ATR, Blocco, blocchi_da_config, trigger_generati
 from engine.fabbrica.cache import Cache
-from engine.fabbrica.config import ROSA_STANDARD, budget_massimo, config_standard
+from engine.fabbrica.config import budget_massimo, config_standard
 from engine.fabbrica.dati import imposta_mercato_crypto
 from engine.fabbrica.generatore import (ControlloDegenerazione, ControlloLista, Teoria, filtri_compatibili, filtri_rimasti, lati_config,
-                                        resoconto_teorie, rosa_dei_trigger, seme_teoria, spazio_teoria, stato_registro,
-                                        teorie_turno_1, teorie_turno_2, togli_degeneri)
+                                        classifica_dei_trigger, orizzonti_portafoglio, resoconto_teorie,
+                                        scegli_portafoglio, spazio_teoria, stato_registro, teorie_turno_1,
+                                        teorie_turno_2, togli_degeneri)
 from engine.fabbrica.ottimizzatore import Categoria, Intero
 from engine.indicatori import aggiungi_indicatori
 
@@ -46,7 +48,7 @@ def _config(symbol, blocchi, modelli=((0, 2),), lati=("long", "short"), timefram
 
 
 def _tutto(cfg, cache, blocchi=None):
-    """Degeneri e turno 1 con TUTTI i blocchi rimasti (senza la rosa, che ha la sua sezione): (blocchi, rimaste, tolte,
+    """Degeneri e turno 1 con TUTTI i blocchi rimasti (senza la classifica, che ha la sua sezione): (blocchi, rimaste, tolte,
     tenuti, teorie)."""
     blocchi = blocchi if blocchi is not None else blocchi_da_config(cfg)
     lati = lati_config(cfg)
@@ -63,24 +65,23 @@ def _senza_generati(cfg) -> dict:
     return {**cfg, "blocchi": {k: v for k, v in cfg["blocchi"].items() if k not in trigger_generati()}}
 
 
-def _basi_rosa(blocchi, cache, lati, regole=ROSA_STANDARD):
-    """docs/82 §14 e §15: basi (con i costi di BTC perp, come ricerca.prepara), segnali, orologio e settimana."""
-    from engine.fabbrica.dati import orologio
+REGOLE = {"orizzonte": 8, "min_eventi": 200}       # la classifica dei collaudi: 8 barre, la durata del vantaggio piantato
+
+
+def _basi(blocchi, cache, lati, H=REGOLE["orizzonte"]):
+    """docs/89 §3 passo 3: basi (con i costi di BTC perp, come ricerca.studia) e segnali di una moneta sola."""
     from engine.exchange import commissioni, passo_prezzo
-    from engine.fabbrica.rosa_lista import base_moneta
+    from engine.fabbrica.classifica import base_moneta
     from engine.simboli import pip_symbol
-    from engine.stagionalita import barre_settimana
-    oro = orologio({PERP: cache.df.index}, 15)[PERP]
-    n = int(oro[-1]) + 1
-    costi = commissioni(PERP)["taker"], passo_prezzo(PERP) / pip_symbol(PERP)
-    basi = {PERP: base_moneta(cache.df, pip_symbol(PERP), regole["orizzonti_barre"], oro, n // 2, *costi)}
-    return basi, {PERP: gen.segnali_trigger(blocchi, cache, lati)}, n, barre_settimana(cache.df.index)
+    basi = {PERP: base_moneta(cache.df, pip_symbol(PERP), (H,), commissioni(PERP)["taker"],
+                              passo_prezzo(PERP) / pip_symbol(PERP))}
+    return basi, {PERP: gen.segnali_trigger(blocchi, cache, lati)}
 
 
-def _rosa(blocchi, cache, lati, rimaste, regole=ROSA_STANDARD):
-    """docs/82 §14 e §15: la rosa di una moneta sola (rosa_lista), al netto dei costi, come la prepara ricerca.prepara."""
-    basi, segnali, n, sett = _basi_rosa(blocchi, cache, lati, regole)
-    return rosa_dei_trigger(blocchi, lati, rimaste, basi, segnali, regole, n, sett, 1.96, processi=1)
+def _classifica(blocchi, cache, lati, rimaste, regole=REGOLE):
+    """La classifica di una moneta sola, come la prepara ricerca.studia."""
+    basi, segnali = _basi(blocchi, cache, lati, regole["orizzonte"])
+    return classifica_dei_trigger(blocchi, lati, rimaste, basi, segnali, regole)
 
 
 def _uguale_registro(a: dict, b: dict) -> bool:
@@ -189,9 +190,9 @@ def esegui() -> int:
           "si ferma", [t.id for t in teorie_turno_2(dato, cfg, blocchi, tenuti)] == [t.id for t in t2]
           and teorie_turno_2(dato, _config(PERP, piccola, modelli=((0, 1),)), blocchi, tenuti) == []
           and errore(lambda: teorie_turno_2([Teoria(1, "E47", (), "X0")], cfg, blocchi, tenuti)))
-    check("7. il budget massimo senza zoom (docs/82 §16.3): (turno 1 + min(150, T+F) × (filtri del lato più largo − 1)) × 3 "
-          "+ altopiano, selezione e cassaforte", budget_massimo(32, cfg, 24, 3) == (32 + 24 * 2) * 3 + 80 * 60 + 2 * 80
-          and budget_massimo(4860, config_standard([PERP], "M15"), 4644, 22) == 33_330)
+    check("7. il budget massimo (docs/89 §3 passo 6, una prova per teoria): turno 1 + min(150, T+F) × (filtri del lato più "
+          "largo − 1) + altopiano, selezione e cassaforte", budget_massimo(32, cfg, 24, 3) == 32 + 24 * 2 + 80 * 60 + 2 * 80
+          and budget_massimo(4860, config_standard([PERP], "M15"), 4644, 22) == 17_310)
 
     # ------------------------------------------------------------------ la config standard, tutto il catalogo
     print("\nLa config standard (C2: tutto il catalogo, senza i generati) sulle barre sintetiche M15")
@@ -203,11 +204,11 @@ def esegui() -> int:
     per_nome = {b.nome: b for b in b_std}
     conti = {lato: (sum(per_nome[n].tipo == "trigger" for n in ten_std[lato]),
                     sum(per_nome[n].tipo == "filtro" for n in ten_std[lato])) for lato in (1, -1)}
-    check("8. 45 trigger e 30 filtri sul long, 44 e 30 sullo short; teorie del turno 1 = trigger × (1 + filtri) × 3 "
-          "uscite, per lato", res["blocchi"]["long"]["trigger"]["blocchi"] == 45
+    check("8. 45 trigger e 30 filtri sul long, 44 e 30 sullo short; teorie del turno 1 = trigger × (1 + filtri) × 1 "
+          "uscita (X0), per lato", res["blocchi"]["long"]["trigger"]["blocchi"] == 45
           and res["blocchi"]["short"]["trigger"]["blocchi"] == 44 and res["blocchi"]["long"]["filtro"]["blocchi"] == 30
-          and all(res["per_lato"][gen.NOME_LATO[lato]] == t * (1 + f) * 3 for lato, (t, f) in conti.items())
-          and len(t_std) == sum(t * (1 + f) * 3 for t, f in conti.values()),
+          and all(res["per_lato"][gen.NOME_LATO[lato]] == t * (1 + f) for lato, (t, f) in conti.items())
+          and len(t_std) == sum(t * (1 + f) for t, f in conti.values()),
           f"long {conti[1]}, short {conti[-1]}, {len(t_std)} teorie")
     check("9. il registro delle condizioni è identico prima e dopo i valori degeneri", _uguale_registro(prima, dopo))
     di_nuovo = _tutto(std, cache)
@@ -230,8 +231,8 @@ def esegui() -> int:
                                                 {"lato": "short", "filtri": ["ADX", "ATR_RELATIVO"],
                                                  "famiglia": FAMIGLIA_ADX_ATR}])
 
-    # ------------------------------------------------------------------ la rosa dei trigger (docs/82 §13.6)
-    print("\nLa rosa dei trigger (docs/82 §13): un vantaggio piantato in un trigger generato")
+    # ------------------------------------------------------------------ la classifica (docs/89 §3 passi 3 e 4)
+    print("\nLa classifica dei trigger (docs/89 §3 passi 3 e 4): un vantaggio piantato in un trigger generato")
     imposta_mercato_crypto()
     G = "G0045_P50_SU"
     piantato = aggiungi_indicatori(sintetici.mercato_con_generato(G))
@@ -240,47 +241,65 @@ def esegui() -> int:
     rari = _eventi(np.random.default_rng(5), NB, quanti=150)
     rara = _blocco_a_mano(c_r, "E40", "trigger", {1: rari, -1: rari})            # 150 eventi: sotto i 200
     cfg_r = _config(PERP, {"E47": {}, "RSI_RIENTRO": {}, G: {}, "G0001_P25_SU": {}, "X0": {}})
-    b_r = blocchi_da_config(cfg_r) + [rara]
+    b_r = blocchi_da_config(cfg_r)
+    seg = gen.segnali_trigger(b_r, c_r, [1, -1])[gen._gruppo_segnale(next(b for b in b_r if b.nome == G), 1)]
+    mG = np.unpackbits(seg, count=NB).astype(bool)
+    gemelli_g = [_blocco_a_mano(c_r, n, "trigger", {1: mG, -1: mG}) for n in ("E42", "E41")]
+    b_r = b_r + [rara, *gemelli_g]
     rim_r, _ = togli_degeneri(b_r, {PERP: c_r}, [1, -1])
     prima_r = stato_registro()
-    entrano, tab = _rosa(b_r, c_r, [1, -1], rim_r)
+    tab = _classifica(b_r, c_r, [1, -1], rim_r)
     dopo_r = stato_registro()
-    righe_g = [r for r in tab if r["blocco"] == G]
-    check("R1. il vantaggio piantato nel generato arriva nella rosa al netto dei costi, sul long, a 4 e 16 barre (a 32 il "
-          "vantaggio piantato è più piccolo del costo); lo short della coppia (lo stesso segnale, l'opposto, che paga anche "
-          "lui il costo) no", G in entrano[1] and G not in entrano[-1]
-          and {r["orizzonte"] for r in righe_g if r["lato"] == "long" and r["nella_rosa"]} == {4, 16},
-          str(entrano))
-    dentro = {(r["lato"], r["blocco"]) for r in tab if r["nella_rosa"]}
-    check("R2. entra esattamente chi è nella rosa ad almeno un orizzonte, nell'ordine della config",
-          all(entrano[lato] == [b.nome for b in b_r if (gen.NOME_LATO[lato], b.nome) in dentro] for lato in (1, -1)))
-    # docs/82 §15: la rosa del Lab al bit si collauda a costo zero e con il BH (test_fabbrica_monete R1); qui la rosa
-    # della fabbrica chiamata direttamente, con gli stessi costi
-    from engine.fabbrica.rosa_lista import misura_rosa
-    basi_d, segnali_d, n_d, sett_d = _basi_rosa(b_r, c_r, [1, -1])
-    da_d = {f"{b.nome}_{gen.NOME_LATO[lato]}": (gen._gruppo_segnale(b, lato), lato) for lato in (1, -1) for b in b_r
-            if b.tipo == "trigger" and lato in b.lati and gen.disponibile(b.nome, lato, rim_r)}
-    diretta = misura_rosa(basi_d, segnali_d, da_d, ROSA_STANDARD, n_d, sett_d, 1.96, 1)
-    attesa = sorted((h, n, round(float(t), 9), round(float(c), 12), bool(r)) for h, d in diretta.items()
-                    for n, t, c, r in zip(d["candidato"], d["t_netto"], d["costo_atr"], d["nella_rosa"]))
-    avuta = sorted((r["orizzonte"], f"{r['blocco']}_{r['lato']}", round(r["t"], 9), round(r["costo_atr"], 12),
-                    r["nella_rosa"]) for r in tab)
-    check("R3. gli stessi numeri della rosa della fabbrica chiamata direttamente (al netto dei costi, t netto ≥ 1,96), "
-          "ufficiali e generati nella stessa chiamata", attesa == avuta and {r["blocco"] for r in tab} >= {"RSI_RIENTRO", G}
-          and all(r["costo_atr"] > 0 for r in tab), f"{len(avuta)} righe")
-    check("R4. sotto i 200 eventi un trigger non è misurato: niente righe, niente prove, non entra",
-          not any(r["blocco"] == "E40" for r in tab) and "E40" not in entrano[1])
-    check("R5. una riga per trigger misurato e orizzonte, con eventi, scarto netto, costo e t netto", len(tab) == len(attesa)
-          and all(set(r) == {"orizzonte", "lato", "blocco", "eventi", "scarto_atr", "costo_atr", "t", "candidata",
-                             "nella_rosa"}
-                  for r in tab))
-    check("R6. il registro delle condizioni è identico prima e dopo la rosa", _uguale_registro(prima_r, dopo_r))
-    solo_l, tab_l = _rosa(b_r, c_r, [1], rim_r)
-    check("R7. sullo spot solo il long: righe e trigger solo long", set(solo_l) == {1}
-          and {r["lato"] for r in tab_l} == {"long"} and G in solo_l[1])
-    vuoto, _ = _rosa([rara], c_r, [1, -1], {})
-    check("R8. nessun trigger nella rosa: liste vuote (la ricerca poi si ferma, collaudo in test_fabbrica_ricerca)",
-          vuoto == {1: [], -1: []})
+    lng, sht = tab[tab["lato"] == "long"].reset_index(drop=True), tab[tab["lato"] == "short"].reset_index(drop=True)
+    riga = {(r["lato"], r["blocco"]): r for r in tab.to_dict("records")}
+    check("R1. il vantaggio piantato nel generato è in cima al long, prima dei costi; sullo short lo stesso numero col "
+          "segno opposto, posto 0", list(lng["blocco"][:3]) == ["E41", "E42", G] and riga[("long", G)]["posto"] == 3
+          and riga[("long", G)]["lordo_atr"] > 0 and riga[("short", G)]["posto"] == 0
+          and riga[("short", G)]["lordo_atr"] == -riga[("long", G)]["lordo_atr"], str(lng.head(4).to_dict("records")))
+    # il conto a mano, senza classifica.py: ingresso all'apertura della barra dopo, uscita alla chiusura H barre dopo
+    from engine.indicatori import atr_giornaliero_chiuso
+    from engine.quarantena_trade import maschera_segnali_puliti
+    from engine.simboli import pip_symbol
+    from engine.exchange import commissioni, passo_prezzo
+    H = REGOLE["orizzonte"]
+    o, c = piantato["Open"].to_numpy(), piantato["Close"].to_numpy()
+    atr = pd.Series(atr_giornaliero_chiuso(piantato)).reindex(piantato.index).to_numpy(dtype=float)
+    ev = np.flatnonzero(mG[: NB - H] & np.asarray(maschera_segnali_puliti(piantato, True), dtype=bool)[: NB - H]
+                        & (atr[: NB - H] > 0))
+    lordo = np.mean((c[ev + H] - o[ev + 1]) / atr[ev])
+    costo = np.mean((commissioni(PERP)["taker"] * (o[ev + 1] + c[ev + H]) + passo_prezzo(PERP)) / atr[ev])
+    bp = np.mean((c[ev + H] - o[ev + 1]) / o[ev + 1] * 1e4)
+    x = riga[("long", G)]
+    check("R2. eventi, lordo in ATR e in bp e costo sono quelli del conto a mano (ingresso alla barra dopo, uscita a H "
+          "barre)", x["eventi"] == len(ev) and abs(x["lordo_atr"] - lordo) < 1e-9 and abs(x["costo_atr"] - costo) < 1e-9
+          and abs(x["lordo_bp"] - bp) < 1e-6 and x["costo_atr"] > 0, f"{len(ev)} eventi, {lordo:.4f} ATR")
+    sopra = lng[lng["posto"] > 0]
+    check("R3. ordine per lordo dal più alto, a pari merito per nome; posto 1, 2, … solo sopra zero, 0 sotto",
+          lng["lordo_atr"].is_monotonic_decreasing and list(sopra["posto"]) == list(range(1, len(sopra) + 1))
+          and (lng.loc[lng["posto"] == 0, "lordo_atr"] <= 0).all() and list(tab.columns) == gen.COLONNE_CLASSIFICA)
+    check("R4. in comune: E42 ha le stesse barre di E41 (1 = tutte), e il generato le stesse; il primo non ha niente "
+          "sopra", np.isnan(riga[("long", "E41")]["in_comune"]) and riga[("long", "E41")]["simile"] is None
+          and riga[("long", "E42")]["in_comune"] == 1.0 and riga[("long", "E42")]["simile"] == "E41"
+          and riga[("long", G)]["in_comune"] == 1.0 and riga[("long", G)]["simile"] == "E41")
+    check("R5. sotto i 200 eventi un trigger non è misurato: niente righe, niente prove",
+          not (tab["blocco"] == "E40").any())
+    check("R6. il registro delle condizioni è identico prima e dopo la classifica", _uguale_registro(prima_r, dopo_r))
+    tab_l = _classifica(b_r, c_r, [1], rim_r)
+    check("R7. sullo spot solo il long: righe solo long, gli stessi numeri", set(tab_l["lato"]) == {"long"}
+          and tab_l.equals(lng))
+    vuota = _classifica([rara], c_r, [1, -1], {})
+    check("R8. nessun trigger misurato: una classifica vuota con le sue colonne", vuota.empty
+          and list(vuota.columns) == gen.COLONNE_CLASSIFICA)
+    n_sopra = {1: len(sopra), -1: int((sht["posto"] > 0).sum())}
+    p2 = scegli_portafoglio(tab, {1: 2, -1: 0})
+    tutti = scegli_portafoglio(tab, {1: 1000, -1: 1000})
+    check("R9. il portafoglio: i primi N sopra zero in ordine; 0 = lato vuoto; un numero più grande = tutti quelli sopra "
+          "zero; un numero negativo = errore", p2 == {1: ["E41", "E42"], -1: []}
+          and tutti == {1: list(sopra["blocco"]), -1: list(sht.loc[sht["posto"] > 0, "blocco"])}
+          and len(tutti[1]) == n_sopra[1] and errore(lambda: scegli_portafoglio(tab, {1: -1})))
+    cfg_p = {**cfg_r, "portafoglio": {"long": ["E47", G], "short": ["RSI_RIENTRO"]}, "durata": {"long": 8, "short": 30}}
+    check("R10. ogni trigger del portafoglio esce all'H del suo lato", orizzonti_portafoglio(cfg_p)
+          == {("E47", 1): (8,), (G, 1): (8,), ("RSI_RIENTRO", -1): (30,)})
 
     # ------------------------------------------------------------------ STATO
     print("\nSTATO (Mattia, 12/11, scelta A)")
@@ -304,14 +323,6 @@ def esegui() -> int:
                      _calcola=lambda c, l, v, _m=due_di_fila: _m)
     check("26. un blocco con parametri della fabbrica in «STATO»: è un errore del blocco, la ricerca si ferma",
           errore(lambda: togli_degeneri([a_stato], {PERP: c3}, [1, -1])))
-
-    # ------------------------------------------------------------------ il seme
-    print("\nIl seme della teoria")
-    semi = {t.id: seme_teoria(7, t.id) for t in t_std}
-    rovescio = {t.id: seme_teoria(7, t.id) for t in reversed(t_std)}
-    check("27. seme della ricerca + id: non dipende dall'ordine; cambia con l'id e con il seme della ricerca",
-          semi == rovescio and len(set(semi.values())) == len(semi) and seme_teoria(8, t_std[0].id) != semi[t_std[0].id]
-          and all(isinstance(s, int) and 0 <= s < 2**60 for s in semi.values()))
 
     # ------------------------------------------------------------------ i valori degeneri
     print("\nI valori degeneri (decisione del 07/11)")
@@ -370,28 +381,35 @@ def esegui() -> int:
     nomi = [p.nome for p in st1.spazio.parametri]
     punti = st1.punti_ammessi()
     valori = [st1.valori(p)["X0"] for p in punti]
-    st1b = spazio_teoria(Teoria(1, "E47", (), "X0"), b_std, r_std, {("E47", 1): (16,), ("E47", -1): (4, 32)})
-    st1c = spazio_teoria(Teoria(-1, "E47", (), "X0"), b_std, r_std, {("E47", 1): (16,), ("E47", -1): (4, 32)})
-    check("35. E47 + X0: durata, stop e target; senza la rosa le 3 durate (4, 16, 32), stop 90, target spento; con la "
-          "rosa solo gli orizzonti a cui il trigger è entrato, lato per lato (16; 4 e 32)",
-          nomi == ["X0.durata_barre", "X0.perc_stop", "X0.target"] and len(punti) == 3
+    cfg_d = {**std, "portafoglio": {"long": ["E47"], "short": ["E47"]}, "durata": {"long": 16, "short": 4}}
+    b_dur = blocchi_da_config(cfg_d)
+    st1b = spazio_teoria(Teoria(1, "E47", (), "X0"), b_dur, r_std, orizzonti_portafoglio(cfg_d))
+    st1c = spazio_teoria(Teoria(-1, "E47", (), "X0"), b_dur, r_std, orizzonti_portafoglio(cfg_d))
+    check("35. E47 + X0: durata, stop e target; senza la durata della config l'H standard (21 barre), stop 90, target "
+          "spento: un punto solo; con la durata dei due lati nella config, quella del suo lato (16 long; 4 short)",
+          nomi == ["X0.durata_barre", "X0.perc_stop", "X0.target"] and len(punti) == 1
           and isinstance(st1.spazio.parametri[0], Intero) and isinstance(st1.spazio.parametri[2], Categoria)
-          and sorted(v["durata_barre"] for v in valori) == [4, 16, 32] and {v["target"] for v in valori} == {None}
-          and st1.valori(punti[0]) == {"E47": {}, "X0": {"durata_barre": 4, "perc_stop": 90, "target": None}}
+          and [v["durata_barre"] for v in valori] == [21] and {v["target"] for v in valori} == {None}
+          and st1.valori(punti[0]) == {"E47": {}, "X0": {"durata_barre": 21, "perc_stop": 90, "target": None}}
           and [st1b.valori(p)["X0"]["durata_barre"] for p in st1b.punti_ammessi()] == [16]
-          and [st1c.valori(p)["X0"]["durata_barre"] for p in st1c.punti_ammessi()] == [4, 32])
-    st2 = spazio_teoria(Teoria(-1, "RSI_RIENTRO", ("ATR_RELATIVO",), "X3"), b_std, r_std)
-    check("36. RSI + ATR relativo + X3 sui valori standard (docs/82 §12 e §16): 1 × 1 × 1 × 1 × 1 × 3 × 1 × 1 = 3 punti, "
-          "tutti ammessi senza valori degeneri", st2.spazio.totale == 3 and len(st2.punti_ammessi()) == 3
+          and [st1c.valori(p)["X0"]["durata_barre"] for p in st1c.punti_ammessi()] == [4]
+          and errore(lambda: spazio_teoria(Teoria(1, "RSI_RIENTRO", (), "X0"), b_dur, r_std, orizzonti_portafoglio(cfg_d))))
+    st2 = spazio_teoria(Teoria(-1, "RSI_RIENTRO", ("ATR_RELATIVO",), "X0"), b_std, r_std)
+    b_x1 = b_std + blocchi_da_config({"timeframe": "M15", "blocchi": {"X1": {}}})
+    st2b = spazio_teoria(Teoria(-1, "RSI_RIENTRO", ("ATR_RELATIVO",), "X1"), b_x1, r_std)
+    check("36. RSI + ATR relativo + X0 sui valori standard: una teoria è un punto solo (docs/89 §3 passo 6); nella config "
+          "standard c'è solo X0, e X1 scritto a mano funziona ancora (passo 7)", st2.spazio.totale == 1
+          and len(st2.punti_ammessi()) == 1 and st2b.spazio.totale == 1
+          and [b.nome for b in b_std if b.tipo == "uscita"] == ["X0"]
           and all(st2.valori(p)["RSI_RIENTRO"] == {"periodo_barre": 14, "soglia": 30}
                   and st2.valori(p)["ATR_RELATIVO"] == {"breve_barre": 14, "lungo_barre": 100, "soglia": 1.0}
                   for p in st2.punti_ammessi()))
     st3 = spazio_teoria(Teoria(1, "E47", ("ADX",), "X0"), b_d, r_d)
     check("37. con una combinazione tolta lo spazio la rifiuta: ammesso dice no", st3.ammesso(
           {"E47": {}, "ADX": {"periodo_barre": 5, "soglia": 30}, "X0": {}}) and not st3.ammesso(
-          {"E47": {}, "ADX": {"periodo_barre": 5, "soglia": 15}, "X0": {}}) and len(st3.punti_ammessi()) == 3)
+          {"E47": {}, "ADX": {"periodo_barre": 5, "soglia": 15}, "X0": {}}) and len(st3.punti_ammessi()) == 1)
     st4 = spazio_teoria(Teoria(1, "E47", ("ADX",), "X0"), b_d, {})
-    check("38. senza valori degeneri: tutti i punti ammessi", len(st4.punti_ammessi()) == 2 * 3)
+    check("38. senza valori degeneri: tutti i punti ammessi (le due soglie di ADX, una durata)", len(st4.punti_ammessi()) == 2)
 
     # ------------------------------------------------------------------ §12: un valore standard degenere su un lato
     print("\n§12 · Un valore standard degenere su un lato (docs/82 §12.8)")

@@ -88,7 +88,10 @@ def _cfg(timeframe="M15", confini=CONFINI, blocchi=BLOCCHI):
     cfg["confini"] = dict(confini)
     cfg["blocchi"] = {k: v for k, v in cfg["blocchi"].items() if k in blocchi}
     cfg["qualita_1"]["trade_min"] = 30
-    cfg["budget"].update({"teorie_turno_2": 4, "teorie_passo_2": 4})
+    cfg["budget"].update({"teorie_turno_2": 4, "teorie_passo_2": 4, "totale": 100_000})
+    # docs/89: il portafoglio (i trigger della lista, solo long sullo spot) e la durata (16 barre)
+    cfg["portafoglio"] = {"long": [b for b in blocchi if b in ("E47", "DONCHIAN", "RSI_RIENTRO")], "short": []}
+    cfg["durata"] = {"long": 16, "short": 16}
     return cfg
 
 
@@ -326,19 +329,26 @@ def _sessione(radice, A, e, c, cfg):
     ss = {SPOT: s}
     u = s.uscite
     uguali_t, uguali_r = True, True
+    inizio = s.fabbrica["inizio_selezione"]
     for misura in ("stop", "volatilita"):
+        lab = {}
         for periodo, tr, dfp in (("is", s.trades_is, s.df_is), ("oos", s.trades_oos, s.df_oos)):
-            lab_t = ad.tabella_trade(tr, dfp, symbol=SPOT, pip=s.fs.pip_size, commission=s.fs.commission, spread_pips=0.0,
-                                     perc_sl=u["perc_sl"], n_barre_long=u["n_barre_long"],
-                                     n_barre_short=u["n_barre_short"], finestra=s.fabbrica["finestra"],
-                                     lag=s.fabbrica["lag"], cartella=s.cartella, misura=misura,
-                                     atr=atr_giornaliero_chiuso(s.df))
+            lab[periodo] = ad.tabella_trade(tr, dfp, symbol=SPOT, pip=s.fs.pip_size, commission=s.fs.commission,
+                                            spread_pips=0.0, perc_sl=u["perc_sl"], n_barre_long=u["n_barre_long"],
+                                            n_barre_short=u["n_barre_short"], finestra=s.fabbrica["finestra"],
+                                            lag=s.fabbrica["lag"], cartella=s.cartella, misura=misura,
+                                            atr=atr_giornaliero_chiuso(s.df))
+        # D17 (docs/88 §4): in-sample = i soli trade della selezione; fuori campione = selezione + cassaforte
+        sel = lab["is"][pd.DatetimeIndex(lab["is"]["entrata"]) >= inizio].reset_index(drop=True)
+        attese = {"is": sel, "oos": pd.concat([sel, lab["oos"]], ignore_index=True)}
+        for periodo, lab_t in attese.items():
             fab_t = ses.tabella_lista(ss, misura, periodo)
             uguali_t &= fab_t[list(lab_t.columns)].equals(lab_t) and {"ingresso", "giorno", "lotto_minimo"} <= set(fab_t)
             lim = ad.limiti_symbol(SPOT)
             uguali_r &= mm_mod.ripercorri(lab_t, 10_000.0, 0.01, lim).equals(mm_mod.ripercorri(fab_t, 10_000.0, 0.01, lim))
-    check("24. schermata 7 con una moneta (docs/82 §14.4): la tabella della lista = quella del Lab più ingresso, giorno e "
-          "lotti della moneta; senza trade sovrapposti la storia vera è quella di oggi, al bit", uguali_t and uguali_r)
+    check("24. schermata 7 con una moneta (docs/82 §14.4, D17): la tabella della lista = quella del Lab (in-sample: i "
+          "trade della selezione; fuori campione: selezione + cassaforte) più ingresso, giorno e lotti della moneta; "
+          "senza trade sovrapposti la storia vera è quella di oggi, al bit", uguali_t and uguali_r and len(sel) > 0)
     mm = _zitto(ses.money_management, ss, simulazioni=300)
     st = _zitto(ses.stress_test, ss, mm, simulazioni=2_000)
     check("25. money management (300 simulazioni) e stress test a giorni interi girano sulle Sessioni, in bp",

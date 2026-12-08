@@ -5,14 +5,15 @@ Il generatore della fabbrica (docs/82 P3, lavoro L3a; C2, docs/82 §11.3–§11.
     controllo = ControlloLista({m: ControlloDegenerazione(caches[m]) for m in monete})   # le cache del pezzo di ricerca
     rimaste, tolte = togli_degeneri(blocchi, caches, lati, controllo)
     segnali[m] = segnali_trigger(blocchi, caches[m], lati)     # una moneta alla volta (docs/82 §14.7)
-    entrano, rosa = rosa_dei_trigger(blocchi, lati, rimaste, basi, segnali, config["rosa"], n_orologio, settimana, 1.96)
+    tabella = classifica_dei_trigger(blocchi, lati, rimaste, basi, segnali, config["classifica"])   # docs/89, cella 1
+    portafoglio = scegli_portafoglio(tabella, {1: 10, -1: 10})   # i primi per lato: i nomi vanno in config["portafoglio"]
     filtri = filtri_rimasti(blocchi, lati, rimaste)
-    tenuti = {lato: entrano[lato] + filtri[lato] for lato in lati}   # i blocchi della ricerca
+    tenuti = {lato: portafoglio[lato] + filtri[lato] for lato in lati}   # i blocchi della ricerca
     teorie = teorie_turno_1(config, blocchi, tenuti)             # T+U e T+F+U
     resoconto = resoconto_teorie(config, blocchi, tenuti, rimaste, teorie)   # quante teorie e perché
     teorie_2 = teorie_turno_2(scelte, config, blocchi, tenuti)   # alle T+F scelte si aggiunge un secondo filtro
-    orizzonti = orizzonti_rosa(rosa)                             # {(trigger, lato): gli orizzonti a cui è nella rosa}
-    st = spazio_teoria(teorie[0], blocchi, rimaste, orizzonti)   # lo spazio del passo 1: da 1 a 3 punti (docs/82 §16)
+    orizzonti = orizzonti_portafoglio(config)                    # {(trigger, lato): (H del lato,)}
+    st = spazio_teoria(teorie[0], blocchi, rimaste, orizzonti)   # lo spazio del passo 1: un punto (docs/89 §3 passo 6)
 
 - Una teoria è un lato, un trigger, da 0 a 2 filtri e un'uscita, senza numeri; il suo id è stabile e leggibile, per
   esempio «L|E47|ADX+F3_VOLUME_ABOVE_AVG|X3». I filtri stanno nell'ordine della config.
@@ -23,23 +24,20 @@ Il generatore della fabbrica (docs/82 P3, lavoro L3a; C2, docs/82 §11.3–§11.
   questi dati) esce da quel lato e la ricerca prosegue. Per i blocchi con parametri della fabbrica ERRORE, STATO e NON_BOOLEANA restano
   errori del blocco: si ferma. Le uscite non passano dal controllo. Più monete (20/11, docs/82 §14.7): il controllo si
   fa su ogni moneta (ControlloLista); una combinazione degenere su una moneta esce per tutte.
-- La rosa dei trigger (docs/82 §13, 20/11): dopo i valori degeneri, tutti i trigger, del catalogo e generati, passano
-  dalla rosa del Lab sul pezzo di ricerca; entra nella ricerca chi è nella rosa ad almeno un orizzonte. Più monete
-  (§14.2): la rosa di rosa_lista.py, su tutte le monete della lista con l'orologio comune, in ATR. Dal 22/11 (§15) al
-  netto del costo di andata e ritorno di ogni evento; entra chi ha t netto >= la soglia del test individuale (1,96),
-  scarto netto positivo nelle due metà, poi famiglie e rho come prima (niente BH). I filtri
-  entrano tutti (quelli rimasti dopo i valori degeneri). La famiglia dichiarata (solo ADX e ATR relativo) vale solo
-  nel generatore: mai nella stessa teoria.
+- La classifica dei trigger (docs/89 §3 passi 3 e 4, 08/12; prima la rosa, tolta): dopo i valori degeneri, tutti i
+  trigger, del catalogo e generati, si misurano sul pezzo di ricerca di tutte le monete (classifica.py): eventi e
+  guadagno medio lordo a H barre, in ATR, long e short a parte; si misura chi ha almeno `min_eventi` eventi. Per lato,
+  dal più alto; Mattia sceglie quanti prenderne (scegli_portafoglio): sono il portafoglio, l'unico ingresso della
+  ricerca. I filtri entrano tutti (quelli rimasti dopo i valori degeneri). La famiglia dichiarata (ADX e ATR relativo;
+  ogni colonna di flusso) vale solo nel generatore: mai nella stessa teoria.
 - Le misure registrano condizioni temporanee in un registro isolato e poi lo rimettono com'era, identico.
 - Sullo spot solo long, anche se la config dicesse altro. Un blocco senza lato short (E19) sta solo sul long.
-- Dal 29/11 (docs/82 §16, parte A): la durata dell'uscita di una teoria è l'orizzonte della rosa a cui il suo trigger è
-  entrato; se è entrato a più orizzonti, tutti (orizzonti_rosa, SpazioTeoria): da 1 a 3 punti per teoria, griglia
-  completa.
+- Dal 08/12 (docs/89 §3 passo 6): la durata dell'uscita di una teoria è l'H del suo lato (orizzonti_portafoglio,
+  SpazioTeoria): una teoria = un punto solo.
 """
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import io
 import itertools
 import math
@@ -102,12 +100,6 @@ class Teoria:
     @property
     def blocchi(self) -> tuple:
         return (self.trigger, *self.filtri, self.uscita)
-
-
-def seme_teoria(seme_ricerca: int, id_teoria: str) -> int:
-    """Seme della ricerca + id della teoria: non dipende dall'ordine né dal numero di processi."""
-    testo = f"{int(seme_ricerca)}|{id_teoria}".encode("utf-8")
-    return int(hashlib.sha256(testo).hexdigest()[:15], 16)
 
 
 def lati_config(config: dict) -> list[int]:
@@ -257,7 +249,7 @@ def disponibile(nome: str, lato: int, rimaste: dict) -> bool:
     return bool(rimaste.get((nome, lato), (None,)))
 
 
-# ------------------------------------------------------------------ la rosa dei trigger (docs/82 §13 e §14, 20/11)
+# ------------------------------------------------------------------ la classifica dei trigger (docs/89, 08/12)
 def _gruppo_segnale(b, lato: int) -> str:
     """Il gruppo del segnale di un trigger: un generato ha la stessa maschera sui due lati (il nome del blocco); gli
     altri uno per lato («E36_short»)."""
@@ -282,49 +274,82 @@ def segnali_trigger(blocchi, cache, lati) -> dict:
     return out
 
 
-def _trigger_da_misurare(blocchi, lati, rimaste: dict) -> dict:
-    """{nome nella rosa: (blocco, lato)}: ogni trigger rimasto dopo i valori degeneri, lato per lato («E36_short»)."""
-    return {f"{b.nome}_{NOME_LATO[lato]}": (b, lato) for lato in lati for b in blocchi
-            if b.tipo == "trigger" and lato in b.lati and disponibile(b.nome, lato, rimaste)}
+COLONNE_CLASSIFICA = ["lato", "posto", "blocco", "eventi", "lordo_atr", "lordo_bp", "costo_atr", "costo_bp",
+                      "in_comune", "simile"]
 
 
-def rosa_dei_trigger(blocchi, lati, rimaste: dict, basi: dict, segnali: dict, regole: dict, n_orologio: int,
-                     settimana: int, soglia_t: float, processi: int = 1):
+def classifica_dei_trigger(blocchi, lati, rimaste: dict, basi: dict, segnali: dict, regole: dict) -> pd.DataFrame:
     """
-    La rosa dei trigger (docs/82 §13, §14.2 e §15): tutti i trigger rimasti dopo i valori degeneri, del catalogo e
-    generati, passano dalla rosa di rosa_lista.misura_rosa (sulla lista di monete, in ATR, al netto del costo di andata
-    e ritorno) sul pezzo di ricerca, agli orizzonti di `regole` (il campo «rosa» della config); decide il test
-    individuale, t netto >= `soglia_t` (selezione.soglia_test). Entra nella ricerca chi è nella rosa ad almeno un
-    orizzonte. `basi` e `segnali` = rosa_lista.base_moneta e segnali_trigger di ogni moneta.
-    Ritorna (entrano, tabella): entrano = {lato: [blocchi, nell'ordine della config]}; tabella = una riga per trigger
-    misurato e orizzonte (orizzonte, lato, blocco, eventi, scarto_atr netto, costo_atr, t netto, candidata,
-    nella_rosa): ognuna è una prova.
+    La classifica (docs/89 §3 passi 3 e 4): ogni trigger rimasto dopo i valori degeneri, lato per lato, misurato con
+    classifica.misura all'orizzonte `regole["orizzonte"]` sulle monete di `basi` (classifica.base_moneta) e `segnali`
+    (segnali_trigger, un dizionario per moneta). Si misura chi ha almeno `regole["min_eventi"]` eventi, sommando le
+    monete: ogni trigger misurato, per lato, è una prova. Per lato dal guadagno lordo più alto (a pari merito per nome);
+    `posto` = 1, 2, … per quelli sopra zero (0 per gli altri). Accanto, solo da leggere, per quelli sopra zero:
+    `in_comune` = la quota più alta delle sue barre che sono anche barre di un trigger più in alto dello stesso lato,
+    `simile` = quel trigger. Un trigger generato scatta sulle stesse barre long e short: sopra zero al più su un lato.
     """
-    from .rosa_lista import misura_rosa
-    da_misurare = _trigger_da_misurare(blocchi, lati, rimaste)
-    rose = misura_rosa(basi, segnali, {n: (_gruppo_segnale(b, lato), lato) for n, (b, lato) in da_misurare.items()},
-                       regole, n_orologio, settimana, soglia_t, processi)
-    tabella = []
-    for h, rosa in rose.items():
-        for r in rosa.to_dict("records"):
-            b, lato = da_misurare[r["candidato"]]
-            tabella.append({"orizzonte": int(h), "lato": NOME_LATO[lato], "blocco": b.nome, "eventi": int(r["eventi"]),
-                            "scarto_atr": float(r["scarto_atr"]), "costo_atr": float(r["costo_atr"]),
-                            "t": float(r["t_netto"]), "candidata": bool(r["candidata"]),
-                            "nella_rosa": bool(r["nella_rosa"])})
-    dentro = {(r["lato"], r["blocco"]) for r in tabella if r["nella_rosa"]}
-    entrano = {lato: [b.nome for b in blocchi if (NOME_LATO[lato], b.nome) in dentro] for lato in lati}
-    return entrano, tabella
+    import numpy as np
+    from .classifica import in_comune, in_fila, misura
+    H, minimo = int(regole["orizzonte"]), int(regole["min_eventi"])
+    monete = list(basi)
+    gia: dict = {}
+    righe = []
+    for lato in lati:
+        for b in blocchi:
+            if b.tipo != "trigger" or lato not in b.lati or not disponibile(b.nome, lato, rimaste):
+                continue
+            g = _gruppo_segnale(b, lato)
+            if g not in gia:
+                maschere = {m: np.unpackbits(segnali[m][g], count=basi[m]["n"]).astype(bool) for m in monete}
+                gia[g] = misura(basi, maschere, H)
+            x = gia[g][lato]
+            if x["eventi"] < minimo:
+                continue
+            righe.append({"lato": NOME_LATO[lato], "blocco": b.nome, "gruppo": g, **x})
+    tab = pd.DataFrame(righe, columns=["lato", "blocco", "gruppo", "eventi", "lordo_atr", "lordo_bp", "costo_atr",
+                                       "costo_bp"])
+    pezzi = []
+    for lato in lati:
+        t = tab[tab["lato"] == NOME_LATO[lato]].sort_values(["lordo_atr", "blocco"], ascending=[False, True],
+                                                            kind="mergesort").reset_index(drop=True)
+        sopra = (t["lordo_atr"] > 0).to_numpy()
+        t["posto"] = np.where(sopra, np.cumsum(sopra), 0)
+        t["in_comune"], t["simile"] = np.nan, None
+        su = t.index[sopra]
+        if len(su):
+            barre = []
+            for g in t.loc[su, "gruppo"]:
+                fila = in_fila([np.unpackbits(segnali[m][g], count=basi[m]["n"]).astype(bool)
+                                & basi[m]["H"][H]["ok"] for m in monete])
+                barre.append(np.flatnonzero(fila))
+            for i, (quota, j) in zip(su, in_comune(barre)):
+                t.loc[i, "in_comune"] = quota
+                t.loc[i, "simile"] = None if j is None else t.loc[su[j], "blocco"]
+        pezzi.append(t)
+    out = pd.concat(pezzi, ignore_index=True) if pezzi else tab.assign(posto=0, in_comune=np.nan, simile=None)
+    return out[COLONNE_CLASSIFICA].reset_index(drop=True)
 
 
-def orizzonti_rosa(rosa: list) -> dict:
-    """(docs/82 §16, D1 = A) {(trigger, lato): orizzonti in barre, in ordine}: gli orizzonti a cui ogni trigger è nella
-    rosa (le righe con nella_rosa). Sono le durate delle uscite delle sue teorie."""
-    out: dict = {}
-    for r in rosa:
-        if r["nella_rosa"]:
-            out.setdefault((r["blocco"], 1 if r["lato"] == "long" else -1), set()).add(int(r["orizzonte"]))
-    return {k: tuple(sorted(v)) for k, v in out.items()}
+def scegli_portafoglio(tabella: pd.DataFrame, quanti: dict) -> dict:
+    """
+    (docs/89 §3 passo 4) {lato: [trigger]}: per lato i primi `quanti[lato]` della classifica sopra zero, in ordine. 0 =
+    quel lato non si usa; un numero più grande di quelli sopra zero = tutti quelli sopra zero.
+    """
+    out = {}
+    for lato, n in quanti.items():
+        n = int(n)
+        if n < 0:
+            raise ValueError(f"quanti trigger {NOME_LATO[lato]}: un numero da 0 in su, non {n}")
+        t = tabella[(tabella["lato"] == NOME_LATO[lato]) & (tabella["posto"] > 0)].sort_values("posto")
+        out[lato] = list(t["blocco"])[:n]
+    return out
+
+
+def orizzonti_portafoglio(config: dict) -> dict:
+    """(docs/89 §3 passo 6) {(trigger, lato): (H del lato,)}: la durata delle uscite delle teorie di ogni trigger del
+    portafoglio è l'H del suo lato (config «durata»)."""
+    return {(n, LATI[lato]): (int(config["durata"][lato]),) for lato, nomi in config["portafoglio"].items()
+            for n in nomi}
 
 
 def filtri_rimasti(blocchi, lati, rimaste: dict) -> dict:
@@ -429,8 +454,8 @@ class SpazioTeoria:
     parametro di ogni blocco, chiamato «BLOCCO.parametro». I numeri sono indici sulla lista dei valori (in ordine), il
     target è una Categoria. Dopo i valori degeneri ogni parametro tiene solo i valori che compaiono in almeno una
     combinazione rimasta; una combinazione tolta resta nello spazio ma `ammesso` la rifiuta.
-    `orizzonti` (docs/82 §16) = orizzonti_rosa: la durata dell'uscita tiene solo gli orizzonti a cui il trigger della
-    teoria è nella rosa. None (fuori dalla ricerca, per i collaudi) = tutti gli orizzonti dell'uscita.
+    `orizzonti` (docs/89) = orizzonti_portafoglio: la durata dell'uscita tiene solo l'H del lato del trigger della
+    teoria. None (fuori dalla ricerca, per i collaudi) = tutti i valori della durata dell'uscita.
     """
 
     def __init__(self, teoria: Teoria, blocchi, rimaste: dict, orizzonti: dict | None = None):
@@ -451,8 +476,8 @@ class SpazioTeoria:
                     suoi = orizzonti.get((teoria.trigger, teoria.lato), ())
                     valori = tuple(v for v in valori if v in suoi)
                     if not valori:
-                        raise ValueError(f"{teoria.id}: il trigger non è nella rosa a nessun orizzonte dell'uscita "
-                                         f"({b.griglia[p.nome]}): la teoria non ha una durata.")
+                        raise ValueError(f"{teoria.id}: il trigger non è nel portafoglio o la sua durata non è fra "
+                                         f"quelle dell'uscita ({b.griglia[p.nome]}): la teoria non ha una durata.")
                 chiave = f"{nome}.{p.nome}"
                 self._valori[chiave] = tuple(valori)
                 if isinstance(p, Categoria):
@@ -464,7 +489,7 @@ class SpazioTeoria:
 
     @property
     def griglie(self) -> dict:
-        """«BLOCCO.parametro» -> i valori rimasti dopo i valori degeneri (e, per la durata, gli orizzonti), in ordine."""
+        """«BLOCCO.parametro» -> i valori rimasti dopo i valori degeneri (e, per la durata, l'H del lato), in ordine."""
         return dict(self._valori)
 
     def quanti_ammessi(self) -> int:
