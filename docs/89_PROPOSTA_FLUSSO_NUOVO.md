@@ -1,8 +1,7 @@
 # 89 · Proposta: il flusso nuovo (fabbrica e ML)
 
 **Proposta del 08/12/2026, risposta all'incarico `88`. Solo testo: nel repo non c'è codice nuovo.** Dentro ci sono le
-decisioni di Mattia dell'08/12 (`88` §4; una per una in §10). Restano aperti due punti sul MM (§10, D17 e D18). Dopo il
-via si scrive il codice.
+decisioni di Mattia dell'08/12 (`88` §4; una per una in §10). Dopo il via si scrive il codice.
 
 ## Indice
 - §1 · Il flusso in breve e il notebook
@@ -14,7 +13,7 @@ via si scrive il codice.
 - §7 · Tempi e memoria misurati
 - §8 · Prove di identità
 - §9 · File toccati e installazione
-- §10 · Le decisioni e i due punti aperti
+- §10 · Le decisioni
 - §11 · I lavori
 
 ## §1 · Il flusso in breve e il notebook
@@ -160,14 +159,17 @@ Le celle di oggi 5, 6 e 7 (cassaforte, MM, schede) diventano 7, 8 e 9. Il gemell
 
 ### Passo 11 · Cassaforte, MM, stress, schede
 - **Come:** cassaforte, stress test e verifica come oggi. **MM, per la fabbrica e per il ML:** la curva fuori campione è
-  **selezione più cassaforte** (oggi la sola cassaforte), e si mostrano due curve: con MM e senza. Su quali trade si tara
-  il rischio: D17. Cosa vuol dire «senza MM» con 5 monete: D18.
+  **selezione più cassaforte** (oggi la sola cassaforte), e si mostrano due curve: con MM e senza. La frazione f si
+  sceglie con il Monte Carlo sui **soli trade della selezione** (regola di oggi: la più alta con il drawdown al 95°
+  percentile entro il limite) e si applica a tutta la curva fuori campione; il pezzo in cassaforte è la verifica pulita.
+  «Senza MM» = la stessa cifra in dollari a ogni trade, su tutte le monete.
 - **Si riusa:** `sessione.money_management`, `vetrina.money_management_trade` (la figura ha già le due linee).
 - **Cambia:** `cassaforte.pezzo_cassaforte` e `sessione.in_sample` chiamano `indicatori_fabbrica`;
-  `sessione.apri_sessione` divide i trade di ricerca + selezione (calcolati come oggi) alla data d'inizio della selezione:
-  prima = in-sample, dopo = fuori campione insieme alla cassaforte. Lo stress test pesca dagli stessi trade di oggi. Nella
+  `sessione.apri_sessione` separa dai trade di ricerca + selezione (calcolati come oggi) quelli dalla data d'inizio della
+  selezione: su di loro si sceglie f, e con la cassaforte fanno la curva fuori campione. Lo stress test pesca dagli stessi
+  trade di oggi. Nella
   scheda la sezione «La rosa dei trigger» diventa «La classifica e il portafoglio».
-- **Collaudo:** §8; nessun trade della selezione nell'in-sample del MM; dalla sola scheda si rifanno gli stessi trade
+- **Collaudo:** §8; f si calcola con i soli trade della selezione; dalla sola scheda si rifanno gli stessi trade
   (`schede.trade_da_scheda`), anche con un filtro di flusso.
 
 ### Passo 12 · ML, i casi
@@ -339,10 +341,11 @@ in modo provvisorio nello script: i tempi sono indicativi. H = 21.
 | valutatore | trade, netti e misure di una strategia senza flusso né ML | riferimento salvato con il codice di `main` prima di toccare |
 | selezione, cassaforte | stessa tabella per la stessa strategia, senza le colonne del gemello | riferimento su dati inventati (la cassaforte vera no) |
 | stress | stessi numeri | riferimento su dati inventati |
-| MM | stessi calcoli sugli stessi trade | riferimento su dati inventati, con la divisione di oggi |
+| MM | la curva «con MM»: stessi calcoli sugli stessi trade | riferimento su dati inventati, con la divisione di oggi |
 
-**Cambia apposta:** nel MM quali trade sono fuori campione (selezione + cassaforte); il gemello non c'è più; config
-versione 8. Le ricerche vecchie restano su disco; le celle dicono «ricerca non trovata», come a
+**Cambia apposta:** nel MM f si sceglie sui trade della selezione, il fuori campione è selezione + cassaforte e «senza
+MM» è la stessa cifra in dollari a ogni trade; il gemello non c'è più; config versione 8.
+Le ricerche vecchie restano su disco; le celle dicono «ricerca non trovata», come a
 ogni versione nuova.
 
 ## §9 · File toccati e installazione
@@ -376,7 +379,7 @@ progetto:
 Si vede «Successfully installed lightgbm-4.7.0». La cella Avvio la installa da sé se manca (anche su Colab), come fa oggi
 con TA-Lib. Per le misure l'ho messa in una cartella temporanea: il Python del progetto non è cambiato.
 
-## §10 · Le decisioni e i due punti aperti
+## §10 · Le decisioni
 
 ### Decise da Mattia l'08/12 (`88` §4)
 
@@ -398,15 +401,8 @@ con TA-Lib. Per le misure l'ho messa in una cartella temporanea: il Python del p
 | D14 | Pezzi di servizio (`indicatori_fabbrica`, cartella `studio_…`, `trade_per_evento`, blocco `ML`, confini del flusso nella config) | sì |
 | D15 | Cancellare i file del genetico e rinominare `rosa_lista.py` | sì |
 | D16 | Una PR o due | due: prima la fabbrica (A), poi il ML (B) |
-
-### Aperti: il §4 dell'incarico non li dice
-
-Nessuno dei due scarta strategie.
-
-| # | domanda | opzioni | consiglio |
-|---|---|---|---|
-| D17 | **Su quali trade si tara il rischio del MM?** Oggi sull'in-sample, e ne servono almeno 5. Ora l'in-sample è la sola ricerca, e lì il ML non ha trade: il suo MM non partirebbe | **A** sugli stessi trade fuori campione, fabbrica e ML · **B** la percentuale la scrive Mattia, senza taratura · **C** fabbrica sulla ricerca, ML sulla selezione (due strade) | **A**: restano i campi di oggi (capitale, drawdown, anni). Da sapere: la percentuale è scelta sugli stessi trade della curva, quindi il drawdown «con MM» non è una previsione messa alla prova |
-| D18 | **«Senza MM» con 5 monete.** La figura di oggi tiene lo stesso numero di lotti per tutti i trade: con più monete vuol dire la stessa quantità di BTC e di ADA | **A** lo stesso valore in dollari a ogni trade, come nello stress test · **B** lotti fissi moneta per moneta | **A** |
+| D17 | Su quali trade si sceglie il rischio del MM | Monte Carlo sui soli trade della selezione; f si applica a selezione + cassaforte, e la cassaforte è la verifica pulita |
+| D18 | «Senza MM» | la stessa cifra in dollari a ogni trade, su tutte le monete |
 
 ## §11 · I lavori
 
@@ -417,5 +413,4 @@ Tempi **stimati**, non misurati, di lavoro di Claude Code; la revisione è a par
 | A · La fabbrica nuova | passi 1–11, tutto il codice da togliere (rosa, genetico, gemello), MM nuovo, celle 1–5 e 7–9, `docs/81`, suite, giro sui dati veri | 6–8 ore |
 | B · Il ML | passi 12–16, percentile rolling, cella 6, LightGBM, suite, giro sui dati veri | 4–6 ore |
 
-Ognuno: un ramo, la suite completa (circa 28 minuti), una PR in bozza; il merge lo fa Mattia. D17 e D18 servono prima del
-lavoro A.
+Ognuno: un ramo, la suite completa (circa 28 minuti), una PR in bozza; il merge lo fa Mattia.

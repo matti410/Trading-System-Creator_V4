@@ -91,6 +91,10 @@ Valgono sopra `docs/89` dove divergono. Regola ripetuta da Mattia: **semplice, n
   finestra continua da dove finisce la selezione. Al posto dei bordi fissi presi dalla selezione.
 - **MM:** si applica alla curva di equity **fuori campione = selezione più cassaforte**, per la fabbrica e per il ML (una
   strada sola; sostituisce D7). Si mostrano due curve: con MM e senza.
+- **D17 (rischio del MM):** la frazione f si sceglie con il Monte Carlo sui **soli trade della selezione** (regola di
+  oggi: la più alta con il drawdown al 95° percentile entro il limite di Mattia), poi si applica a tutta la curva fuori
+  campione, selezione più cassaforte: il pezzo in cassaforte è la verifica pulita del MM.
+- **D18 («senza MM»):** ogni trade vale la **stessa cifra in dollari**, su tutte le monete.
 - **D8:** il conto delle prove resta com'è; **nessuna prova in più** per la curva e per i decili.
 - **D9 e gemello:** il gemello a ingresso casuale **si toglie del tutto**, anche dalla fabbrica (§2). Accanto al ML solo il
   buy & hold.
