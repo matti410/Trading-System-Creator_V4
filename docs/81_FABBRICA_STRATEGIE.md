@@ -76,6 +76,8 @@ e indicatore TradingView sono fuori da questo incarico.
 
 ## §3 · La pipeline
 
+**Dal 07/12 il flusso cambia (docs/86 §7, docs/88): questa sezione si riscrive con la PR del flusso nuovo.**
+
 1. **Dati in tre pezzi** di ogni moneta della lista, con le stesse date per tutte (20/11): ricerca, selezione, cassaforte. A ogni avvio i dati si aggiornano
    dall'exchange; i pezzi vanno dall'inizio (il 02/01/2020, o la prima mezzanotte UTC con i dati se il symbol parte dopo, 14/11) all'ultima mezzanotte UTC chiusa, nelle proporzioni della config
    standard (circa 51% / 29% / 20%).
@@ -123,9 +125,10 @@ e indicatore TradingView sono fuori da questo incarico.
 ## §4 · Regole
 
 - **REGOLA DI MATTIA (20/11/2026), PRIMA DI TUTTE: tutto DEVE essere super semplice e intuitivo, anche per un non esperto: la pipeline, il notebook, la documentazione e la logica con cui si costruisce il codice. Una strada sola, uguale per tutti i casi; niente interruttori, gate interni, eccezioni o trattamenti diversi per cose che fanno lo stesso lavoro. Ogni passo si deve poter dire in una frase. Una complicazione si propone solo con il vantaggio concreto, e decide Mattia prima che venga scritta. Nel dubbio, la versione più semplice.**
+- **REGOLA DI MATTIA (06/12/2026): non aggiungere pezzi che possono compromettere inutilmente la pipeline. Ogni controllo, filtro, soglia o confronto in più scarta strategie; messi in fila rendono la ricerca tarata per non far passare niente (un "overfitting al contrario"). Un pezzo nuovo si propone con cosa può scartare e il vantaggio concreto; decide Mattia; nel dubbio non si aggiunge.**
 - Vale la regola di `docs/00`: i risultati servono a collaudare lo strumento, non sono un verdetto.
 - Riuso prima di tutto. Codice nuovo in `engine/fabbrica/` (file nuovi). Altri file solo con modifiche additive,
-  dichiarate. Lab Crypto e Grid Search devono restare identici (prova di identità se si tocca il motore).
+  dichiarate. Dal 07/12 Lab Crypto e Grid Search sono sospesi: niente prove di identità su di loro.
 - La fabbrica non legge e non scrive nulla del Lab: né il suo conto delle prove, né il diario dello studio.
 - L'ottimizzatore è separato e non sa nulla di trading (funzione → numero). Si collauda su funzioni di prova note
   (es. Rastrigin) prima che sul mercato.

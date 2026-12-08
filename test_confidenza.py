@@ -1070,12 +1070,12 @@ def esegui() -> int:
     def celle_nb(nome):
         return [("".join(c_["source"]), c_["cell_type"]) for c_ in json.load(open(nome, encoding="utf-8"))["cells"]]
 
-    lab = celle_nb("Trading_System_Lab_Crypto.ipynb")
+    lab = celle_nb("archivio/Trading_System_Lab_Crypto.ipynb")
     testi = [t_ for t_, _ in lab]
     i5 = next(i_ for i_, t_ in enumerate(testi) if t_.startswith("#@title 5 · Trova la strategia"))
     i5b = next(i_ for i_, t_ in enumerate(testi) if t_.startswith("#@title 5b · La confidenza"))
     i6 = next(i_ for i_, t_ in enumerate(testi) if t_.startswith("#@title 6 · Scheda strategia"))
-    ricerca = [t_ for t_, _ in celle_nb("Trading_Grid_Search_v4_backtesting.ipynb")]
+    ricerca = [t_ for t_, _ in celle_nb("archivio/Trading_Grid_Search_v4_backtesting.ipynb")]
     check("97. Lab: la 5b fra la 5 e la 6, spenta di default, chiama solo la funzione; la 6 passa la soglia",
           i5 < i5b < i6 and lab[i5b - 1][1] == "markdown" and testi[i5b - 1].startswith("## 5b")
           and "usa_confidenza = False" in testi[i5b]
