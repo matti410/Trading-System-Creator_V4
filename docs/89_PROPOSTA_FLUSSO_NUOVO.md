@@ -1,7 +1,8 @@
 # 89 · Proposta: il flusso nuovo (fabbrica e ML)
 
-**Proposta del 08/12/2026, risposta all'incarico `88`. Solo testo: nel repo non c'è codice nuovo.** Dopo la revisione e
-il via di Mattia si scrive il codice. Le scelte aperte sono tutte in §10, ognuna con un consiglio: nessuna è presa.
+**Proposta del 08/12/2026, risposta all'incarico `88`. Solo testo: nel repo non c'è codice nuovo.** Dentro ci sono le
+decisioni di Mattia dell'08/12 (`88` §4; una per una in §10). Restano aperti due punti sul MM (§10, D17 e D18). Dopo il
+via si scrive il codice.
 
 ## Indice
 - §1 · Il flusso in breve e il notebook
@@ -13,7 +14,7 @@ il via di Mattia si scrive il codice. Le scelte aperte sono tutte in §10, ognun
 - §7 · Tempi e memoria misurati
 - §8 · Prove di identità
 - §9 · File toccati e installazione
-- §10 · Domande per Mattia
+- §10 · Le decisioni e i due punti aperti
 - §11 · I lavori
 
 ## §1 · Il flusso in breve e il notebook
@@ -26,12 +27,12 @@ il via di Mattia si scrive il codice. Le scelte aperte sono tutte in §10, ognun
 | 3 · La ricerca | prova i filtri a rotazione sul portafoglio, con i costi veri | **H long, H short** |
 | 4 · L'imbuto | quante strategie restano a ogni passo | — |
 | 5 · Le strategie rimaste | la tabella numerata | — |
-| 6 · Il ML | due modelli (long e short) danno una probabilità a ogni trade; tabella per decili | **da quale decile si entra** |
+| 6 · Il ML | due modelli (long e short) danno una probabilità a ogni trade; tabella per decili, da leggere | **la soglia di percentile, per lato** |
 | 7 · La cassaforte | le strategie scelte, ML compreso, sull'ultimo pezzo | i numeri (come oggi) |
-| 8 · MM, stress test, verifica | come oggi | come oggi |
+| 8 · MM, stress test, verifica | MM su selezione + cassaforte, con e senza; stress e verifica come oggi | come oggi |
 | 9 · Le schede | come oggi | — |
 
-Le celle di oggi 5, 6 e 7 (cassaforte, MM, schede) diventano 7, 8 e 9: cambiano solo di numero.
+Le celle di oggi 5, 6 e 7 (cassaforte, MM, schede) diventano 7, 8 e 9. Il gemello sparisce dalle celle e dalle schede.
 
 ## §2 · Quattro idee che reggono tutto
 
@@ -41,8 +42,8 @@ Le celle di oggi 5, 6 e 7 (cassaforte, MM, schede) diventano 7, 8 e 9: cambiano 
 2. **Le scelte di Mattia stanno nella config.** La config si salva quando ha finito di scegliere (cella 3), con la sua
    impronta: scelte diverse = ricerca nuova.
 3. **Il modello ML è un trigger in più.** Un blocco `ML` che dice «sì» sulle barre dove un trigger del portafoglio scatta
-   e la probabilità basta. Così valutatore, cassaforte, MM, gemello e schede lo trattano come ogni altra strategia: una
-   strada sola.
+   e il percentile arriva alla soglia. I suoi sì/no si calcolano per tutte le monete insieme (la finestra è del lato, non
+   della moneta); poi valutatore, cassaforte, MM e schede lo trattano come ogni altra strategia.
 4. **Il trade di un evento è il trade del motore.** Per il ML serve il risultato di ogni evento, anche quando i trade si
    sovrappongono: si fa girare lo stesso ciclo del motore (`motore_veloce._ciclo`) su una finestra con quel solo
    segnale. Provato nelle misure: **12.866 trade del motore rifatti così, 0 diversi.**
@@ -51,7 +52,7 @@ Le celle di oggi 5, 6 e 7 (cassaforte, MM, schede) diventano 7, 8 e 9: cambiano 
 
 ### Passo 1 · Dati
 - **Come:** le 5 monete, il timeframe scelto, i tre pezzi di oggi. Il volume comprato a mercato entra nei pezzi accanto a
-  OHLCV (oggi `leggi_csv` non lo legge). Impronta dei dati: §10, D12.
+  OHLCV (oggi `leggi_csv` non lo legge) ed entra nell'impronta dei dati (`dati.impronta_pezzo`).
 - **Si riusa:** `dati.carica_pezzi`, `Confini`, `PermessoCassaforte`, `vetrina_fabbrica.aggiorna_dati`,
   `exchange.leggi_volume_comprato`, `indicatori.colonne_flusso`, `indicatori.aggiungi_indicatori`.
 - **Nuovo (`engine/fabbrica/dati.py`):** `_leggi` aggiunge la colonna `TakerBuyVolume`;
@@ -76,7 +77,8 @@ Le celle di oggi 5, 6 e 7 (cassaforte, MM, schede) diventano 7, 8 e 9: cambiano 
   e l'uscita dei degeneri.
 - **Nota:** il motore esce all'apertura della barra successiva, che su un mercato 24/7 è quasi lo stesso prezzo.
 - **Si riusa:** `generatore.togli_degeneri`, `segnali_trigger`, `base_moneta` (ridotta), `ControlloLista`.
-- **Nuovo (`engine/fabbrica/classifica.py`, cioè `rosa_lista.py` con il nome nuovo, D15):**
+- **Si toglie:** anche i processi in parallelo della misura (dura 1,5 secondi con uno).
+- **Nuovo (`engine/fabbrica/classifica.py`, cioè `rosa_lista.py` con il nome nuovo):**
   - `base_moneta(df, pip, orizzonti, commissione, passo_pips) -> {H: {f, k, f_bp, k_bp, ok}}` (rendimento e costo di ogni
     barra);
   - `misura(basi, maschere, orizzonte) -> {lato: {eventi, lordo_atr, lordo_bp, costo_atr, costo_bp}}`;
@@ -87,21 +89,23 @@ Le celle di oggi 5, 6 e 7 (cassaforte, MM, schede) diventano 7, 8 e 9: cambiano 
 
 ### Passo 4 · Classifica e scelta
 - **Come:** per lato, i trigger sopra zero dal più alto (a pari merito, per nome). Mattia scrive quanti prenderne: sono il
-  portafoglio. 0 = quel lato non si usa; un numero più grande di quelli sopra zero = tutti quelli sopra zero (D1).
+  portafoglio. 0 = quel lato non si usa; un numero più grande di quelli sopra zero = tutti quelli sopra zero. Accanto a
+  ogni riga, solo da leggere: quante barre ha in comune con il trigger più simile fra quelli sopra.
 - **Nota:** un trigger generato scatta sulle stesse barre long e short: sta al massimo in una delle due liste.
 - **Si riusa:** il salvataggio di oggi (`ricerca.scrivi_rosa` / `leggi_rosa`), `registro.FileProve`.
 - **Nuovo:** `ricerca.studia(studio, pezzi) -> Studio` (degeneri, segnali, classifica); `scrivi_classifica` /
   `leggi_classifica`; `generatore.scegli_portafoglio(tabella, quanti) -> {lato: [trigger]}`. Classifica e curva si
-  salvano in `dati/fabbrica/<LISTA>_<TF>/studio_<impronta>/`: lì finiscono anche le loro prove, che il conto già legge.
+  salvano in `dati/fabbrica/<LISTA>_<TF>/studio_<impronta>/`: lì finiscono anche le prove della classifica, che il conto
+  già legge.
 - **Collaudo:** ordine e pari merito; 0 e numero troppo grande; riletta dal disco è identica.
 
 ### Passo 5 · Curva dell'orizzonte (cella 2)
 - **Come:** per lato, il guadagno medio lordo di tutti gli eventi del portafoglio insieme, a ogni H da 1 a 2 × H teorico,
-  con il costo medio accanto (D2). Una barra su cui scattano due trigger conta due volte (come i casi del ML). I trigger non
+  con il costo medio accanto (commissione, passo e funding medio). Una barra su cui scattano due trigger conta due volte (come i casi del ML). I trigger non
   cambiano. Figura a due riquadri (long, short) e tabella.
 - **Si riusa:** la misura del passo 3.
-- **Nuovo:** `classifica.curva_orizzonte(basi, segnali, portafoglio, h_max) -> DataFrame(lato, H, eventi, lordo_atr,
-  lordo_bp, costo_atr, costo_bp)`; `vetrina_fabbrica.curva(conf, quanti_long, quanti_short) -> Portafoglio`.
+- **Nuovo:** `classifica.curva_orizzonte(basi, segnali, portafoglio, h_max, costi) -> DataFrame(lato, H, eventi,
+  lordo_atr, lordo_bp, costo_atr, costo_bp, funding_atr, funding_bp)`, con il funding da `Costi.funding_pips`; `vetrina_fabbrica.curva(conf, quanti_long, quanti_short) -> Portafoglio`.
 - **Collaudo:** il punto della curva a H teorico è la media, pesata sugli eventi, delle righe del portafoglio nella
   classifica (i due calcoli devono coincidere).
 
@@ -145,28 +149,37 @@ Le celle di oggi 5, 6 e 7 (cassaforte, MM, schede) diventano 7, 8 e 9: cambiano 
   la config non cambia.
 
 ### Passi 9 e 10 · Altopiano e selezione
-- **Come:** come oggi: valori vicini (±15% dei quattro blocchi con parametri e della durata, stop 80 e 95), poi qualità 2,
-  test individuale, famiglie, gemello da leggere.
-- **Si riusa:** `ricerca.vicini`, `giudica_altopiano`, `selezione.seleziona`, `gemello.py`.
+- **Come:** valori vicini (±15% dei quattro blocchi con parametri e della durata, stop 80 e 95), poi qualità 2, test
+  individuale, famiglie.
+- **Si riusa:** `ricerca.vicini`, `giudica_altopiano`, `selezione.seleziona`.
+- **Si toglie:** il gemello a ingresso casuale, del tutto: `gemello.py`, `test_fabbrica_gemello.py`,
+  `ricerca._gemelli` e `gemello.json`, le colonne in `cassaforte.py` e nelle celle di strategie e cassaforte, la sezione
+  nelle schede. `ValutatoreLista.valuta` con i segnali dati resta: lo usa il ML.
 - **Nuovo:** `selezione.pezzo_selezione` chiama `indicatori_fabbrica`. Nient'altro.
 - **Collaudo:** §8.
 
 ### Passo 11 · Cassaforte, MM, stress, schede
-- **Come:** tutto com'è.
-- **Cambia solo:** `cassaforte.pezzo_cassaforte` e `sessione.in_sample` chiamano `indicatori_fabbrica`; nella scheda la
-  sezione «La rosa dei trigger» diventa «La classifica e il portafoglio».
-- **Collaudo:** §8, e dalla sola scheda si rifanno gli stessi trade (`schede.trade_da_scheda`), anche con un filtro di
-  flusso.
+- **Come:** cassaforte, stress test e verifica come oggi. **MM, per la fabbrica e per il ML:** la curva fuori campione è
+  **selezione più cassaforte** (oggi la sola cassaforte), e si mostrano due curve: con MM e senza. Su quali trade si tara
+  il rischio: D17. Cosa vuol dire «senza MM» con 5 monete: D18.
+- **Si riusa:** `sessione.money_management`, `vetrina.money_management_trade` (la figura ha già le due linee).
+- **Cambia:** `cassaforte.pezzo_cassaforte` e `sessione.in_sample` chiamano `indicatori_fabbrica`;
+  `sessione.apri_sessione` divide i trade di ricerca + selezione (calcolati come oggi) alla data d'inizio della selezione:
+  prima = in-sample, dopo = fuori campione insieme alla cassaforte. Lo stress test pesca dagli stessi trade di oggi. Nella
+  scheda la sezione «La rosa dei trigger» diventa «La classifica e il portafoglio».
+- **Collaudo:** §8; nessun trade della selezione nell'in-sample del MM; dalla sola scheda si rifanno gli stessi trade
+  (`schede.trade_da_scheda`), anche con un filtro di flusso.
 
 ### Passo 12 · ML, i casi
 - **Come:** un caso = un evento di un trigger del portafoglio, per lato e moneta. Etichetta = netto vero in ATR dello
   stesso trade della fabbrica (uscita a H del lato, stop di emergenza), meno commissione, passo e funding vero. Valgono
-  le regole di sempre: quarantena, stop e ATR noti, trade chiuso dentro il pezzo. Due trigger sulla stessa barra: D3.
+  le regole di sempre: quarantena, stop e ATR noti. Per addestrare e per la tabella servono i casi con il trade chiuso
+  dentro il pezzo. Due trigger sulla stessa barra = due casi.
 - **Si riusa:** il ciclo del motore, le operazioni di `Valutatore.netti`, `exchange.funding_per_trade` (via
   `Costi.funding_pips`), `dati.orologio`.
 - **Nuovo:** `Valutatore.trade_per_evento(strategia, barre) -> (barra_segnale, ingresso, uscita, prezzo_in, prezzo_out)`;
   nuovo file `engine/fabbrica/ml.py` con `casi(valutatore_lista, portafoglio, lato, durata) -> DataFrame(moneta, data,
-  barra, trigger, netto_atr, netto_bp, data_uscita)`.
+  barra, trigger, netto_atr, netto_bp, data_uscita)` (netto vuoto se il trade non si chiude nel pezzo).
 - **Collaudo:** sui trade che il motore fa davvero, numeri identici al bit; nessuna uscita oltre l'ultima barra del pezzo.
 
 ### Passo 13 · ML, le feature
@@ -178,8 +191,8 @@ Le celle di oggi 5, 6 e 7 (cassaforte, MM, schede) diventano 7, 8 e 9: cambiano 
   data** (un errore di 300 barre fa fallire il test); cambiando il futuro le feature non cambiano.
 
 ### Passo 14 · ML, il modello
-- **Come:** un LightGBM per il long e uno per lo short, parametri fissati prima (§10, D4), addestrato sul solo pezzo di
-  ricerca. Impara se il netto è sopra zero; ogni caso pesa |netto|. Perciò «sopra 0,5» vuol dire: il modello si aspetta
+- **Come:** un LightGBM per il long e uno per lo short, parametri fissati prima (profondità 3, 8 foglie, 200 alberi,
+  passo 0,05, almeno 200 casi per foglia), addestrato sul solo pezzo di ricerca. Impara se il netto è sopra zero; ogni caso pesa |netto|. Perciò «sopra 0,5» vuol dire: il modello si aspetta
   un netto medio positivo.
 - **Nuovo:** `ml.addestra(X, netto_atr, seme) -> str` (il modello in testo), `ml.probabilita(modello, X) -> array`. Il
   modello si salva una volta in `<ricerca>/ml.json` e da lì si rilegge, come `selezione.json`.
@@ -187,31 +200,39 @@ Le celle di oggi 5, 6 e 7 (cassaforte, MM, schede) diventano 7, 8 e 9: cambiano 
   inventati con una feature che decide il guadagno, il modello la trova.
 
 ### Passo 15 · ML, selezione (cella 6)
-- **Come:** previsioni sui casi della selezione; per lato, una tabella a 10 righe (probabilità da–a, casi, netto medio).
-  Mattia scrive da quale decile si entra (10 = i più alti; vuoto = nessuno). La soglia è il numero di probabilità al
-  bordo di quel decile (D5): si congela. Poi i trade veri con il motore, uno alla volta per moneta, costi veri: trade, EV, t,
-  drawdown, **da leggere**. Nessun controllo di qualità e nessun altopiano sul ML.
-- **Avvertenza nel notebook:** il decile l'hai scelto guardando la selezione, quindi quei numeri non sono più «mai
-  visti». Il giudizio è la cassaforte.
-- **Si riusa:** `selezione.pezzo_selezione`, `valutatore_lista`, `ValutatoreLista.valuta`.
-- **Nuovo:** `ml.tabella_decili(p, netto_atr, netto_bp) -> DataFrame`; in `blocchi.py` il blocco `ML` (sì = un trigger del
-  portafoglio scatta e la probabilità è almeno la soglia); `vetrina_fabbrica.ml(r, decile_long=0, decile_short=0)`.
-- **Collaudo:** con soglia 0 il blocco ML scatta esattamente dove scatta almeno un trigger del portafoglio; le dieci righe
-  sommano a tutti i casi.
+- **Come:** il modello dà una probabilità a ogni caso della selezione. Il **percentile** di un caso è la quota, fra le
+  probabilità degli **ultimi 500 casi dello stesso lato** (le 5 monete insieme, solo barre precedenti), di quelle non più
+  alte della sua. I primi 500 casi della selezione riempiono la finestra: lì non si entra. Le probabilità sulla ricerca non
+  si usano. Nella finestra un caso entra appena ha la sua probabilità, anche se il trade non è ancora chiuso.
+- **Tabella dei 10 decili** per lato (casi, netto medio), **solo da leggere**.
+- **Soglia:** Mattia scrive per lato il percentile da cui si entra (per esempio 70; vuoto = nessuna strategia su quel
+  lato). Si entra se almeno un caso della barra è a quel percentile o sopra. Poi i trade veri con il motore, uno alla volta
+  per moneta, costi veri: trade, EV, t, drawdown, da leggere. Nessun controllo di qualità e nessun altopiano sul ML.
+- **Avvertenza nel notebook:** la soglia l'hai scelta guardando la selezione, quindi quei numeri non sono più «mai visti».
+  Il giudizio è la cassaforte.
+- **Si riusa:** `selezione.pezzo_selezione`, `valutatore_lista`, `ValutatoreLista.valuta` con i segnali dati.
+- **Nuovo (`ml.py`):** `percentile_rolling(probabilita, barre, finestra=500) -> array` (vuoto finché la finestra non è
+  piena); `tabella_decili(percentile, netto_atr, netto_bp) -> DataFrame(decile, casi, netto_atr, netto_bp)`;
+  `segnali_ml(valutatore_lista, modello, portafoglio, lato, soglia, inizio) -> {moneta: maschera}`. In `blocchi.py` il
+  blocco `ML` con quelle maschere; `vetrina_fabbrica.ml(r, soglia_long=None, soglia_short=None)`.
+- **Collaudo:** nessun ingresso nei primi 500 casi; con soglia 0 si entra su tutti i casi che hanno un percentile;
+  togliendo il futuro i percentili passati non cambiano; le dieci righe sommano ai casi con un percentile e un netto.
 
 ### Passo 16 · ML, giudizio
-- **Come:** le strategie ML (una long e una short, D6) prendono i numeri dopo quelli della fabbrica: li dice la cella 6,
-  e i numeri già dati non cambiano. Si scrivono nel campo della cassaforte come le altre: sigillo nel registro, netto con
-  costi veri, test individuale (t ≥ 1,96; «una volta»: D11). Poi MM (D7) e scheda come la fabbrica. Il buy & hold sta
-  accanto, solo da leggere (D10); anche il gemello arriva da sé (D9).
+- **Come:** le strategie ML (una long e una short) prendono i numeri dopo quelli della fabbrica: li dice la cella 6, e i
+  numeri già dati non cambiano. Si scrivono nel campo della cassaforte come le altre: sigillo nel registro, netto con costi
+  veri, test individuale (t ≥ 1,96), nessun blocco a un secondo ingresso. La finestra dei 500 continua da dove finisce la
+  selezione. Poi MM e scheda come la fabbrica. Accanto solo il buy & hold, per moneta più la media a parti uguali.
 - **Si riusa:** `cassaforte.entra`, il registro, `giudizio.t_stat`, la formula del buy & hold che `vetrina.py` disegna
   (`equity_plot._buy_hold_pieno`).
 - **Come passano le celle 7–9:** `ml.json` contiene le righe delle strategie ML (stesso formato della selezione) e il
-  blocco `ML` con il modello. `cassaforte._ricerca` le legge insieme a `selezione.json` (è l'unica aggiunta); da lì in poi
-  il codice non sa che sono ML. Soglia e impronta del modello sono valori della strategia: cambiarli = strategia nuova.
-  La scheda `.json` porta il modello dentro (circa 200 KB), così gli stessi trade si rifanno.
+  blocco `ML` con il modello. `cassaforte._ricerca` le legge insieme a `selezione.json`. Prima di valutare, cassaforte,
+  sessione e scheda chiamano `ml.segnali_ml` su tutte le monete insieme (è l'unica cosa in più); da lì in poi il codice
+  non sa che sono ML. Soglia e impronta del modello sono valori della strategia: cambiarli = strategia nuova. La scheda
+  `.json` porta il modello dentro (circa 200 KB), così gli stessi trade si rifanno.
 - **Nuovo:** `ml.buy_and_hold(pezzi) -> DataFrame(moneta, rendimento_bp)`; il testo della regola ML nella scheda.
-- **Collaudo:** su dati inventati, dalla scelta del decile alla scheda; dalla sola scheda gli stessi trade al bit.
+- **Collaudo:** su dati inventati, dalla scelta della soglia alla scheda; i percentili della selezione sono gli stessi
+  calcolati sul pezzo di selezione e su quello di cassaforte; dalla sola scheda gli stessi trade al bit.
 
 ## §4 · I numeri di Mattia, la config, i testi delle celle
 
@@ -220,10 +241,10 @@ Le celle di oggi 5, 6 e 7 (cassaforte, MM, schede) diventano 7, 8 e 9: cambiano 
 | H teorico | 1 | `classifica.orizzonte` | sì (studio e ricerca) |
 | quanti long, quanti short | 2 | `portafoglio.long` / `.short`: **i nomi** dei trigger presi | sì (ricerca) |
 | H long, H short | 3 | `durata.long` / `.short` | sì (ricerca) |
-| decile long, decile short | 6 | non nella config: nei valori della strategia ML (`ml.json`) | sì (impronta della strategia) |
+| soglia di percentile long, short | 6 | non nella config: nei valori della strategia ML (`ml.json`) | sì (impronta della strategia) |
 
-Cambiare un numero delle celle 1–3 = ricerca nuova, e le prove si sommano. Cambiare il decile = strategia ML nuova,
-stesso modello.
+Cambiare un numero delle celle 1–3 = ricerca nuova, e le prove si sommano. Cambiare la soglia = strategia ML nuova,
+stesso modello. La finestra di 500 casi è fissa: non si scrive.
 
 **Bozze dei testi** (gli esempi numerici sono inventati, per spiegare come si legge):
 
@@ -245,13 +266,16 @@ stesso modello.
 > **Poi:** vai alla 4.
 
 > **6 · Il ML**
-> **Cosa fa:** un modello per il long e uno per lo short imparano sul primo pezzo quali eventi rendono, e danno una
-> probabilità agli eventi del secondo.
-> **Come leggere:** riga «decile 10 · probabilità 0,55–0,63 · 900 casi · netto 0,03 ATR». Se i decili alti non sono
-> meglio dei bassi, il modello non distingue. **Poi:** scrivi da quale decile entrare e rilancia; vai alla 7.
+> **Cosa fa:** un modello per lato impara sul primo pezzo e dà una probabilità agli eventi del secondo; il percentile
+> dice dove cade fra le ultime 500 dello stesso lato.
+> **Come leggere:** «decile 10 · 380 casi · netto 0,03 ATR», solo da leggere: se i decili alti non sono meglio dei bassi,
+> il modello non distingue. Nei primi 500 casi non si entra.
+> **Poi:** scrivi la soglia per lato (70 = circa il 30% più alto), rilancia e vai alla 7.
 
-La cella 7 aggiunge una riga: «Le strategie ML hanno il numero scritto dalla cella 6; accanto trovi il buy & hold». Nel
-glossario «Rosa dei trigger» lascia il posto a: classifica, portafoglio, curva, flusso, modello ML, decile.
+La cella 7 aggiunge una riga: «Le strategie ML hanno il numero scritto dalla cella 6; accanto trovi il buy & hold». La 8
+dice: «la curva fuori campione va dall'inizio della selezione alla fine della cassaforte, con e senza MM». Escono le frasi
+sul gemello. Nel glossario «Rosa dei trigger» e «Gemello» lasciano il posto a: classifica, portafoglio, curva, flusso,
+modello ML, percentile.
 
 ## §5 · Confini senza fughe
 
@@ -260,7 +284,7 @@ glossario «Rosa dei trigger» lascia il posto a: classifica, portafoglio, curva
 | un caso della ricerca che esce nella selezione | casi costruiti sul solo pezzo di ricerca: un trade non chiuso alla sua ultima barra non è un caso (come fa il motore) | l'uscita più tarda ≤ ultima barra della ricerca |
 | terzili e mediane che guardano avanti | calcolati una volta sulla ricerca, scritti nella config | cambiando la selezione non cambiano |
 | il modello che vede la selezione | addestrato solo sui casi della ricerca | cambiando la selezione il modello è identico |
-| soglia del ML presa dalla cassaforte | è un numero congelato prima | scritto in `ml.json` prima dell'ingresso |
+| percentile del ML che guarda avanti | la finestra ha solo barre precedenti; la soglia è scritta prima della cassaforte | togliendo il futuro i percentili passati non cambiano |
 | **allineamento per posizione (errore delle 300 barre)** | `aggiungi_indicatori` toglie le prime 300 barre: tutto si aggancia per data e ora | test per data sui dati veri (passo 13) |
 | indicatori o blocchi che guardano avanti | `verifica_lookahead` su `indicatori_fabbrica`, filtri di flusso e blocco ML | nella suite |
 
@@ -270,13 +294,13 @@ cassaforte vera non si apre per collaudare.
 
 ## §6 · Il conto delle prove (solo da leggere, come oggi)
 
-| cosa | quante prove | proposta |
-|---|---|---|
-| classifica | una per trigger e lato misurato (su H1, 5 monete: circa 2.850) | come la rosa oggi |
-| curva | una per lato e per H guardato (con H teorico 21: 42 per lato, per ogni portafoglio) | §10, D8 |
-| fabbrica | una per strategia valutata (turni, altopiano, selezione, cassaforte) | come oggi |
-| ML | una per riga della tabella dei decili (10 per lato): ognuna è una strategia che puoi scegliere; quella scelta non si conta due volte | §10, D8 |
-| gemello, buy & hold | nessuna | come oggi |
+| cosa | quante prove |
+|---|---|
+| classifica | una per trigger e lato misurato (su H1, 5 monete: circa 2.850), come la rosa oggi |
+| curva, tabella dei decili | **nessuna** |
+| fabbrica | una per strategia valutata (turni, altopiano, selezione, cassaforte), come oggi |
+| strategia ML con la sua soglia | come ogni strategia: una in selezione, una se entra in cassaforte |
+| buy & hold | nessuna |
 
 Il conto non decide niente.
 
@@ -298,12 +322,13 @@ in modo provvisorio nello script: i tempi sono indicativi. H = 21.
 | memoria massima | 0,96 GB | 0,98 GB | 1,35 GB |
 
 - Dei tempi della cella 1, circa 1 min 30 s è il controllo dei valori degeneri sui 1.529 trigger (c'è già oggi).
-- **Non misurati:** download, selezione, gemello, cassaforte e MM (codice di oggi, e servirebbero dati fuori dalla
-  ricerca); la cella 3 con 3 processi (stima: sotto i 4 GB in tutto); M15 (circa 4 volte le barre).
+- **Non misurati:** download, selezione, cassaforte e MM (codice di oggi, e servirebbero dati fuori dalla ricerca); il
+  percentile sugli ultimi 500 casi (deciso dopo le misure); la cella 3 con 3 processi (stima: sotto i 4 GB in tutto); M15
+  (circa 4 volte le barre).
 - **Tempo in più rispetto a oggi:** quasi niente; il ML aggiunge da 1 a 45 secondi.
 - **Due conteggi utili per scegliere N** (non sono risultati): i primi per guadagno medio tendono a essere trigger rari,
   e con 10 per lato i casi del ML sono circa 7.000 per lato. Fra i primi 10, le coppie di trigger con oltre il 70% di barre
-  in comune sono 14 su 45 (long) e 11 su 45 (short): vedi D1.
+  in comune sono 14 su 45 (long) e 11 su 45 (short): per questo c'è la colonna del passo 4.
 
 ## §8 · Prove di identità
 
@@ -312,10 +337,12 @@ in modo provvisorio nello script: i tempi sono indicativi. H = 21.
 | motore (`motore_veloce`) | non si tocca | le sue suite |
 | indicatori | le colonne di oggi di `indicatori_fabbrica` = `aggiungi_indicatori` | dati inventati e BTC H1 vero |
 | valutatore | trade, netti e misure di una strategia senza flusso né ML | riferimento salvato con il codice di `main` prima di toccare |
-| selezione, cassaforte | stessa tabella per la stessa strategia | riferimento su dati inventati (la cassaforte vera no) |
-| MM e stress | stessi numeri | riferimento su dati inventati |
+| selezione, cassaforte | stessa tabella per la stessa strategia, senza le colonne del gemello | riferimento su dati inventati (la cassaforte vera no) |
+| stress | stessi numeri | riferimento su dati inventati |
+| MM | stessi calcoli sugli stessi trade | riferimento su dati inventati, con la divisione di oggi |
 
-**Cambia apposta:** config versione 8. Le ricerche vecchie restano su disco; le celle dicono «ricerca non trovata», come a
+**Cambia apposta:** nel MM quali trade sono fuori campione (selezione + cassaforte); il gemello non c'è più; config
+versione 8. Le ricerche vecchie restano su disco; le celle dicono «ricerca non trovata», come a
 ogni versione nuova.
 
 ## §9 · File toccati e installazione
@@ -324,12 +351,16 @@ Le modifiche **non** sono solo aggiunte (l'incarico toglie la rosa e il genetico
 
 | file | cosa |
 |---|---|
-| `rosa_lista.py` → `classifica.py` | via scelta, t, due metà, mercato della stessa ora, serie per rho; resta `in_fila` (la usa la selezione) |
-| `generatore.py`, `config.py`, `ricerca.py`, `blocchi.py` | come ai passi 2–8 |
+| `rosa_lista.py` → `classifica.py` | via scelta, t, due metà, mercato della stessa ora, serie per rho, processi; resta `in_fila` (la usa la selezione) |
+| `generatore.py`, `config.py`, `ricerca.py`, `blocchi.py` | come ai passi 2–8; in `ricerca.py` esce anche il gemello |
 | `ottimizzatore.py` | via `genetico`; restano `Spazio`, `Intero`, `Categoria`, `Reale` |
-| `funzioni_prova.py`, `test_fabbrica_ottimizzatore.py` | cancellati (D15); riga in `suite_rapida.py` |
-| `dati.py`, `selezione.py`, `cassaforte.py`, `sessione.py`, `valutatore.py` | piccole aggiunte (passi 1, 11, 12, 16) |
-| `schede.py` (non è nel §2 dell'incarico) | sezione della classifica, testi di flusso e ML |
+| `funzioni_prova.py`, `test_fabbrica_ottimizzatore.py`, `gemello.py`, `test_fabbrica_gemello.py` | cancellati; le loro righe in `suite_rapida.py` |
+| `dati.py`, `selezione.py` | volume comprato, impronta, `indicatori_fabbrica` |
+| `cassaforte.py` | `indicatori_fabbrica`, righe e segnali ML; via le colonne del gemello |
+| `sessione.py` | `indicatori_fabbrica`, segnali ML, fuori campione del MM = selezione + cassaforte |
+| `valutatore.py` | `trade_per_evento`; via `candidate` (serviva al gemello) |
+| `vetrina.py` | la linea «senza MM» (D18): è codice condiviso con il Lab, la modifica non è solo un'aggiunta |
+| `schede.py` (non è nel §2 dell'incarico) | sezione della classifica, testi di flusso e ML; via il gemello |
 | `sintetici.py` (non è nel §2 dell'incarico) | il volume comprato nei dati inventati |
 | `ml.py` | nuovo |
 | `vetrina_fabbrica.py`, notebook, suite `test_fabbrica_*` | celle e collaudi |
@@ -345,36 +376,37 @@ progetto:
 Si vede «Successfully installed lightgbm-4.7.0». La cella Avvio la installa da sé se manca (anche su Colab), come fa oggi
 con TA-Lib. Per le misure l'ho messa in una cartella temporanea: il Python del progetto non è cambiato.
 
-## §10 · Domande per Mattia
+## §10 · Le decisioni e i due punti aperti
 
-Regola del 06/12: **nessuna di queste scarta strategie da sola**; dove c'è un effetto è scritto. Si può rispondere «ok i
-consigli, tranne la D…».
+### Decise da Mattia l'08/12 (`88` §4)
 
-### Quelle che cambiano cosa vedi o i numeri
+| # | domanda | decisione |
+|---|---|---|
+| D1 | Trigger quasi uguali nel portafoglio | si sceglie un numero per lato; accanto, da leggere, le barre in comune con uno sopra |
+| D2 | Costo accanto alla curva | commissione, passo e funding medio |
+| D3 | Due trigger sulla stessa barra nel ML | due casi; si entra se almeno uno supera la soglia |
+| D4 | Parametri del modello | profondità 3, 8 foglie, 200 alberi, passo 0,05, almeno 200 casi per foglia |
+| D5 | Soglia del ML | percentile «rolling» sugli ultimi 500 casi del lato, solo all'indietro, dalla selezione in poi; la soglia la scrive Mattia per lato; i decili si leggono soltanto |
+| D6 | ML long e ML short | due strategie, giudicate ognuna per sé |
+| D7 | MM | **sostituita:** fuori campione = selezione + cassaforte, per fabbrica e ML, con le curve con MM e senza |
+| D8 | Prove di curva e decili | il conto resta com'è, nessuna prova in più |
+| D9 | Gemello | **tolto del tutto**, anche dalla fabbrica |
+| D10 | Buy & hold | per moneta, più la media |
+| D11 | «Una volta in cassaforte» | nessun blocco: il registro annota |
+| D12 | Volume comprato nell'impronta dei dati | sì |
+| D13 | Processi in parallelo nella classifica | no |
+| D14 | Pezzi di servizio (`indicatori_fabbrica`, cartella `studio_…`, `trade_per_evento`, blocco `ML`, confini del flusso nella config) | sì |
+| D15 | Cancellare i file del genetico e rinominare `rosa_lista.py` | sì |
+| D16 | Una PR o due | due: prima la fabbrica (A), poi il ML (B) |
+
+### Aperti: il §4 dell'incarico non li dice
+
+Nessuno dei due scarta strategie.
 
 | # | domanda | opzioni | consiglio |
 |---|---|---|---|
-| D1 | Nel portafoglio possono entrare trigger quasi uguali (§7) | **A** come l'incarico: un numero per lato · **B** in più una colonna da leggere: «barre in comune con uno sopra» · **C** in più scrivi i numeri di riga invece di quanti | **B**: non scarta niente, e sai se «10 trigger» sono 10 idee o 4 |
-| D2 | Il costo accanto alla curva | **A** commissione e passo · **B** anche il funding medio | **B**: il funding cresce con le barre, ed è qui che scegli la durata; solo da leggere |
-| D3 | Due trigger sulla stessa barra nel ML | **A** due casi (come la curva); si entra se almeno uno supera la soglia · **B** un caso per barra, con una colonna per trigger | **A**: è l'incarico, «ogni evento» e «quale trigger» |
-| D4 | Parametri del modello | **A** profondità 3, 8 foglie, 200 alberi, passo 0,05, almeno 200 casi per foglia · **B** come A con profondità 2 e 4 foglie | **A**. Con pochi casi il minimo per foglia limita il modello, non le strategie |
-| D5 | I bordi dei decili | **A** dalle probabilità sulla selezione · **B** da quelle sulla ricerca | **A**: sulla ricerca il modello è troppo sicuro di sé |
-| D6 | ML long e ML short | **A** due strategie, giudicate ognuna per sé · **B** una sola, insieme | **A**: come la fabbrica |
-| D7 | MM e stress test del ML (oggi usano ricerca + selezione) | **A** solo i trade della selezione · **B** come la fabbrica | **A**: la ricerca il modello l'ha imparata a memoria, il rischio verrebbe troppo basso. È l'unico trattamento diverso che propongo; non scarta niente |
-
-### Dettagli
-
-| # | domanda | consiglio e alternativa |
-|---|---|---|
-| D8 | Contare nel conto ogni punto della curva e ogni decile visto? | **Sì** (è solo da leggere); altrimenti solo quello scelto |
-| D9 | Gemello anche sulle strategie ML? (non è nell'incarico) | **Sì**: arriva da sé, solo da leggere; non scarta niente |
-| D10 | Buy & hold con 5 monete | **Per moneta, più la media a parti uguali**, accanto alla somma dei bp dei trade ML; altrimenti solo la media |
-| D11 | «Una volta in cassaforte» | **Nessun blocco**, come la fabbrica (10/11): il registro annota. Un blocco impedirebbe di provare un secondo decile |
-| D12 | Il volume comprato nell'impronta dei dati? (in più) | **Sì**: può fermare una ripresa se l'exchange corregge la storia; senza, i filtri di flusso potrebbero cambiare in silenzio |
-| D13 | I processi in parallelo nella classifica (l'incarico dice di tenerli) | **Toglierli**: dura 1,5 secondi con uno solo |
-| D14 | Pezzi di servizio non nominati nell'incarico: `indicatori_fabbrica`, la cartella `studio_…`, `trade_per_evento`, il blocco `ML`, i confini del flusso nella config | **Sì**: non scartano niente; servono per avere una strada sola e niente fughe |
-| D15 | Cancellare `funzioni_prova.py` e `test_fabbrica_ottimizzatore.py`, e rinominare `rosa_lista.py` in `classifica.py` | **Sì** (git li conserva) |
-| D16 | Una PR o due? (l'incarico ne prevede una) | **Due** (§11): la revisione è più leggera; il codice da togliere sta tutto nella prima |
+| D17 | **Su quali trade si tara il rischio del MM?** Oggi sull'in-sample, e ne servono almeno 5. Ora l'in-sample è la sola ricerca, e lì il ML non ha trade: il suo MM non partirebbe | **A** sugli stessi trade fuori campione, fabbrica e ML · **B** la percentuale la scrive Mattia, senza taratura · **C** fabbrica sulla ricerca, ML sulla selezione (due strade) | **A**: restano i campi di oggi (capitale, drawdown, anni). Da sapere: la percentuale è scelta sugli stessi trade della curva, quindi il drawdown «con MM» non è una previsione messa alla prova |
+| D18 | **«Senza MM» con 5 monete.** La figura di oggi tiene lo stesso numero di lotti per tutti i trade: con più monete vuol dire la stessa quantità di BTC e di ADA | **A** lo stesso valore in dollari a ogni trade, come nello stress test · **B** lotti fissi moneta per moneta | **A** |
 
 ## §11 · I lavori
 
@@ -382,8 +414,8 @@ Tempi **stimati**, non misurati, di lavoro di Claude Code; la revisione è a par
 
 | lavoro | contenuto | stima |
 |---|---|---|
-| A · La fabbrica nuova | passi 1–11, tutto il codice da togliere, celle 1–5 e 7–9, `docs/81`, suite, giro sui dati veri | 5–7 ore |
-| B · Il ML | passi 12–16, cella 6, LightGBM, suite, giro sui dati veri | 3–5 ore |
+| A · La fabbrica nuova | passi 1–11, tutto il codice da togliere (rosa, genetico, gemello), MM nuovo, celle 1–5 e 7–9, `docs/81`, suite, giro sui dati veri | 6–8 ore |
+| B · Il ML | passi 12–16, percentile rolling, cella 6, LightGBM, suite, giro sui dati veri | 4–6 ore |
 
-Ognuno: un ramo, la suite completa (circa 28 minuti), una PR in bozza; il merge lo fa Mattia. La suite si allunga di
-1–2 minuti.
+Ognuno: un ramo, la suite completa (circa 28 minuti), una PR in bozza; il merge lo fa Mattia. D17 e D18 servono prima del
+lavoro A.
