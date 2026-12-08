@@ -174,9 +174,13 @@ def sezione_v(check, errore, cartella, fonte, chiuse, adesso) -> None:
     dopo = X.leggi_csv(f)
     testo_dopo = f.read_text(encoding="utf-8").splitlines()
     n = len(testo_prima)
-    check("V1. CSV di oggi senza colonna: leggi_csv e impronta_pezzo identici al bit sulle barre di prima; nel file "
-          "prezzi e volume restano al carattere, la colonna nuova in fondo",
-          dopo.iloc[:len(prima)].equals(prima) and impronta_pezzo(dopo.iloc[:len(prima)]) == impronta_pezzo(prima)
+    # (08/12, docs/89 §3 passo 1) il volume comprato entra nell'impronta dei pezzi della fabbrica: con la colonna
+    # scaricata l'impronta delle barre di prima cambia apposta; i prezzi letti restano identici al bit
+    senza = prima.assign(TakerBuyVolume=np.nan)
+    con = dopo.iloc[:len(prima)].assign(TakerBuyVolume=X.leggi_volume_comprato(f).iloc[:len(prima)].to_numpy())
+    check("V1. CSV di oggi senza colonna: leggi_csv identico al bit sulle barre di prima; nel file prezzi e volume "
+          "restano al carattere, la colonna nuova in fondo; l'impronta dei pezzi ora conta anche la colonna (docs/89)",
+          dopo.iloc[:len(prima)].equals(prima) and impronta_pezzo(con) != impronta_pezzo(senza)
           and testo_dopo[0] == "Date,Open,High,Low,Close,Volume,TakerBuyVolume"
           and [x.rsplit(",", 1)[0] for x in testo_dopo[1:n]] == testo_prima[1:])
     letta = X.leggi_volume_comprato(f)
