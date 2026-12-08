@@ -35,4 +35,4 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 
 ## Prossimo passo
 
-La proposta del flusso nuovo, `docs/88` (solo testo, poi il via di Mattia e il codice).
+La proposta del flusso nuovo, `docs/89` (solo testo, poi il via di Mattia e il codice).
