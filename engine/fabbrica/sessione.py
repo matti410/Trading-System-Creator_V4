@@ -92,12 +92,14 @@ def chiudi(s) -> None:
         reg.remove_filters(prefisso)
 
 
-def in_sample(config: dict, pezzi, strategia, blocchi: dict | None = None) -> SimpleNamespace:
+def in_sample(config: dict, pezzi, strategia, blocchi: dict | None = None,
+              segnali_ml: pd.Series | None = None) -> SimpleNamespace:
     """
     L'in-sample di una strategia su una moneta (`pezzi` = i Pezzi di quella moneta): ricerca + selezione attaccate, con
     i loro indicatori e i loro costi; i trade del motore completo finiscono all'ultima barra della selezione. Ritorna
     df, cache, costi, trades. La usano la Sessione e la scheda (schede.trade_da_scheda), così i trade sono gli stessi
-    al bit.
+    al bit. `segnali_ml` (docs/89 §3 passo 16): per una strategia ML, i sì/no del blocco ML di questa moneta per data,
+    calcolati su tutte le monete insieme (cassaforte.EsitoCassaforte.segnali_ml); si agganciano per data.
     """
     from engine.vetrina import costi_storico
     symbol = pezzi.symbol
@@ -109,6 +111,9 @@ def in_sample(config: dict, pezzi, strategia, blocchi: dict | None = None) -> Si
                                   df_prezzo=grezzo_is)[0])
     df_is = indicatori_fabbrica(grezzo_is)
     cache_is = Cache(df_is, LIMITE_CACHE_MB)
+    if segnali_ml is not None:
+        from .ml import metti_maschera
+        metti_maschera(cache_is, strategia, segnali_ml)
     v_is = Valutatore(list(blocchi.values()), cache_is, Costi(df_is, costi_is))
     return SimpleNamespace(df=df_is, cache=cache_is, costi=costi_is, trades=trade_completi(strategia, v_is, costi_is))
 
@@ -132,10 +137,15 @@ def apri_sessione(esito, id_strategia: str, moneta: str):
     pezzi, pezzo = esito.pezzi[moneta], esito.pezzo[moneta]
     timeframe = config["timeframe"]
     st = strategia_da_riga(riga, config["monete"], timeframe)
+    segnali = None
+    if st.trigger == "ML":                    # docs/89 §3 passo 16: i sì/no del blocco ML calcolati dalla cassaforte
+        from .ml import config_con_ml
+        config = config_con_ml(config, esito.ml, [st.valori_di("ML")["soglia"]])
+        segnali = esito.segnali_ml[id_strategia][moneta]
     blocchi = {b.nome: b for b in blocchi_da_config(config)}
 
     # l'in-sample: ricerca + selezione, i trade finiscono all'ultima barra della selezione
-    ins = in_sample(config, pezzi, st, blocchi)
+    ins = in_sample(config, pezzi, st, blocchi, segnali)
     df_is, cache_is, trades_is = ins.df, ins.cache, ins.trades
 
     # l'out-of-sample: la cassaforte, con i suoi trade riportati alle barre del suo pezzo
@@ -147,6 +157,9 @@ def apri_sessione(esito, id_strategia: str, moneta: str):
                                 .equals(pd.DatetimeIndex(trades_oos["EntryTime"]))):
         raise ValueError("i trade della cassaforte non tornano con le sue barre.")
     cache_tutto = Cache(pezzo.df, LIMITE_CACHE_MB)
+    if segnali is not None:
+        from .ml import metti_maschera
+        metti_maschera(cache_tutto, st, segnali)
 
     s = Sessione()
     prefisso = f"{PREFISSO}{next(_CONTATORE)}_"

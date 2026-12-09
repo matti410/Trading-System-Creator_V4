@@ -28,6 +28,10 @@ Il valutatore della fabbrica (docs/82 P4, lavoro L3a; più monete, §14): da una
   intero. Senza trade a meno di H barre il t è giudizio.t_stat, al bit.
 - trade, netti, per_trade e valuta accettano i segnali dati al posto di quelli della strategia (facoltativo: senza,
   tutto come prima, al bit); dal 08/12 il gemello non c'è più (docs/89), i segnali dati restano per il ML.
+- Dal 09/12 (docs/89 §3 passo 12, il ML): trade_per_evento rifà il trade di ogni barra di segnale da solo, con lo stesso
+  ciclo del motore sulla finestra dell'evento (dalla barra prima del segnale a H + 2 barre dopo), anche quando il motore,
+  che tiene un trade alla volta, lo salterebbe; netti_pips sono i netti in pip con le stesse operazioni di netti. Sui
+  trade che il motore fa davvero, numeri identici al bit.
 """
 from __future__ import annotations
 
@@ -305,19 +309,60 @@ class Valutatore:
     def netti(self, s: Strategia, segnale: np.ndarray | None = None) -> tuple:
         """(barra d'ingresso, prezzo d'ingresso, pips netti) per trade, con le operazioni di metriche.bp_per_trade."""
         lato, eb, xb, ep, xp = self.trade(s, segnale)
-        c = self.costi
-        segno = np.where(lato > 0, 1, -1)
-        netti = (xp - ep) / c.pip * segno - c.commission * (ep + xp) / c.pip
-        if c.spread_passo_pips is not None:
-            netti = netti - (0.0 + float(c.spread_passo_pips))
-        if c.funding is not None:
-            netti = netti - c.funding_pips(lato, eb, xb)
-        return eb, ep, netti
+        return eb, ep, netti_pips(self.costi, lato, eb, xb, ep, xp)
+
+    def trade_per_evento(self, s: Strategia, barre) -> tuple:
+        """
+        (docs/89 §2 idea 4, §3 passo 12) Il trade di ogni evento da solo, anche quando i trade del motore si
+        sovrapporrebbero: lo stesso ciclo del motore (motore_veloce._ciclo) su una finestra con quel solo segnale, dalla
+        barra prima del segnale (il motore non legge mai la sua prima barra) a H + 2 barre dopo, l'ultima barra del
+        pezzo al più. `barre` = le barre dei segnali (già filtrate: quarantena, stop noto). Ritorna (barra_segnale,
+        ingresso, uscita, prezzo_in, prezzo_out), array lunghi come `barre`; un trade che non si chiude nel pezzo (come
+        nel motore, U7) ha ingresso e uscita -1 e i prezzi NaN.
+        """
+        g = self.segnali(s)
+        barre = np.asarray(barre, dtype=np.int64)
+        n, H = len(self._o), int(g["barre"])
+        ingresso = np.full(len(barre), -1, dtype=np.int64)
+        uscita = np.full(len(barre), -1, dtype=np.int64)
+        prezzo_in, prezzo_out = np.full(len(barre), np.nan), np.full(len(barre), np.nan)
+        f, nan = self._falso, self._nan
+        for k, b in enumerate(barre):
+            if b < 1:                       # come nel motore: la barra 0 non si legge
+                continue
+            a, z = int(b) - 1, min(int(b) + H + 2, n)
+            seg = np.zeros(z - a, np.bool_)
+            seg[1] = True
+            reg, sl, tp = g["regola"][a:z], g["sl"][a:z], g["tp"][a:z]
+            if s.lato == 1:
+                colonne = (seg, f[a:z], reg, f[a:z], sl, tp, nan[a:z], nan[a:z])
+            else:
+                colonne = (f[a:z], seg, f[a:z], reg, nan[a:z], nan[a:z], sl, tp)
+            _, eb, xb, ep, xp, _, _, _, errore = _ciclo(self._o[a:z], self._h[a:z], self._l[a:z], *colonne, H, H, 0.0,
+                                                        False, bool(stop_dalla_barra_dopo()))
+            if errore >= 0:
+                raise ValueError(f"stop o target non positivo alla barra {a + errore}: la frazione delle soglie "
+                                 "adattive è >= 1")
+            if len(eb):
+                ingresso[k], uscita[k], prezzo_in[k], prezzo_out[k] = a + eb[0], a + xb[0], ep[0], xp[0]
+        return barre.copy(), ingresso, uscita, prezzo_in, prezzo_out
 
     def bp(self, s: Strategia) -> np.ndarray:
         """I bp netti per trade, con le operazioni di metriche.bp_per_trade nello stesso ordine."""
         _, ep, netti = self.netti(s)
         return netti * (self.costi.pip * 10_000.0 / ep)
+
+
+def netti_pips(c: Costi, lato, eb, xb, ep, xp) -> np.ndarray:
+    """I pips netti dei trade con i costi `c`, con le operazioni di metriche.bp_per_trade nello stesso ordine:
+    commissione taker sui due lati, un passo di prezzo, il funding fra ingresso e uscita."""
+    segno = np.where(lato > 0, 1, -1)
+    netti = (xp - ep) / c.pip * segno - c.commission * (ep + xp) / c.pip
+    if c.spread_passo_pips is not None:
+        netti = netti - (0.0 + float(c.spread_passo_pips))
+    if c.funding is not None:
+        netti = netti - c.funding_pips(lato, eb, xb)
+    return netti
 
 
 def in_atr(netti_pips, pip: float, atr_segnale) -> np.ndarray:

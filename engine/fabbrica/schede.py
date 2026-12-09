@@ -20,6 +20,10 @@ Le schede della fabbrica (docs/82 P10 e §6, lavoro L5a): un .json e un .md per 
   (docs/89, versione 3 della scheda) la sezione «La classifica e il portafoglio» (al posto della rosa): l'H teorico,
   quanti trigger misurati, i trigger del portafoglio con il loro posto e la durata dei due lati. I filtri di flusso
   hanno il loro testo (TESTI_FILTRI). Il gemello non c'è più.
+- Una strategia ML (docs/89 §3 passo 16, lavoro B): la regola in parole del blocco ML, il modello dentro il .json
+  (config_strategia: i blocchi del modello e il campo «ml» con il testo del modello), così gli stessi trade si rifanno
+  dalla sola scheda; nel cammino la riga del ML in selezione e quella della cassaforte; accanto solo il buy & hold della
+  cassaforte, per moneta più la media (D10).
 - In fondo al .md sempre la frase FRASE_FINALE (Mattia, 08/11).
 - Dal 20/11 (docs/82 §14, versione 2 della scheda): la strategia vale per la lista di monete della config; EV,
   drawdown e totale in ATR (decide l'ATR), i bp accanto; sotto il cammino la tabella per moneta (selezione e
@@ -131,6 +135,11 @@ TESTI_TRIGGER = {
                                           f"scende sotto {_numero(100 - v['soglia'])} da sopra")),
     "DONCHIAN": lambda v, d, l: ("il Close " + _su(l, "supera il massimo degli High", "scende sotto il minimo dei Low")
                                  + f" delle {d.in_barre(v['canale_barre'])} precedenti"),
+    # docs/89 §3 passi 15-16: il blocco ML
+    "ML": lambda v, d, l: (f"scatta un trigger del portafoglio {_su(l, 'long', 'short')} e il modello ML "
+                           f"{str(v['modello'])[:12]} dà al caso una probabilità al {_numero(v['soglia'])}° percentile o "
+                           "sopra fra quelle degli ultimi 500 casi del lato (tutte le monete insieme, solo casi "
+                           "precedenti; la finestra parte dall'inizio della selezione)"),
 }
 TESTI_FILTRI = {
     "F2_MID_VOLATILITY": lambda v, d, l: (f"l'ATR di {d(14)} non è sopra il 75° percentile dei suoi valori delle "
@@ -384,6 +393,8 @@ def nome_breve(blocco: str, valori: dict, timeframe: str) -> str:
     m = MINUTI_TIMEFRAME[timeframe]
     if blocco in FILTRI_FLUSSO:
         return f"{blocco} · {FILTRI_FLUSSO[blocco][1]}"
+    if blocco == "ML":
+        return f"ML · modello {str((valori or {}).get('modello', ''))[:12]}, soglia {_numero((valori or {}).get('soglia', 0))}"
     if blocco in trigger_generati():
         return f"{blocco} · {generato_in_parole(blocco)}"
     v = valori or {}
@@ -548,6 +559,22 @@ def componi_scheda(esito_ricerca, esito_cas, id_strat: str, mm: dict | None = No
     turno = p1.get("turno")
     sel = _riga(esito_ricerca.selezione.tabella, "id_strategia", id_strat) or {}
     cas = _riga(esito_cas.tabella, "id_strategia", id_strat) or {}
+    ml = None
+    if st.trigger != "ML":
+        blocchi_config = {n: config["blocchi"][n] for n in st.blocchi}
+    else:                                  # docs/89 §3 passo 16: il modello dentro la scheda
+        from .ml import buy_and_hold, con_righe_ml, config_con_ml, modello_di
+        cfg = config_con_ml(config, esito_cas.ml, [st.valori_di("ML")["soglia"]])
+        modello = modello_di(esito_cas.ml, st.valori_di("ML")["modello"])
+        blocchi_config = {n: cfg["blocchi"][n] for n in (*modello["trigger"], *modello["filtri"], *st.blocchi)}
+        sel = _riga(con_righe_ml(esito_ricerca.selezione.tabella.iloc[:0], esito_ricerca.cartella), "id_strategia",
+                    id_strat) or {}
+        bh = buy_and_hold({m: esito_cas.pezzo[m].df.iloc[esito_cas.pezzo[m].inizio:] for m in monete})
+        ml = {"impronta": modello["impronta"], "soglia": st.valori_di("ML")["soglia"], "trigger": modello["trigger"],
+              "filtri": len(modello["filtri"]), "durata": modello["durata"], "casi_ricerca": modello["casi_ricerca"],
+              "casi_addestramento": modello["casi_addestramento"], "finestra": esito_cas.ml["finestra"],
+              "parametri": esito_cas.ml["parametri"], "buy_hold_cassaforte": bh.to_dict("records"),
+              "modello": {modello["impronta"]: modello}}
     esiti = [
         {"passo": f"passo 1, turno {turno}", "pezzo": "ricerca", "trade": None, "ev_atr": None, "ev_bp": None,
          "t": p1.get("t"), "dd_atr": None, "condizione": "qualità 1", "esito": "tenuta" if p1.get("tenuta") else "fuori",
@@ -563,6 +590,11 @@ def componi_scheda(esito_ricerca, esito_cas, id_strat: str, mm: dict | None = No
          "ev_bp": cas.get("ev_bp"), "t": cas.get("t"), "dd_atr": cas.get("dd_atr"), "condizione": "test individuale",
          "esito": cas.get("esito"), "motivo": cas.get("motivo") or ""},
     ]
+    if ml is not None:                     # il ML non ha passo 1 né altopiano: la soglia scelta in selezione
+        esiti = [{"passo": "ML in selezione", "pezzo": "selezione", "trade": sel.get("trade"),
+                  "ev_atr": sel.get("ev_atr"), "ev_bp": sel.get("ev_bp"), "t": sel.get("t"), "dd_atr": sel.get("dd_atr"),
+                  "condizione": "nessuna: la soglia la sceglie Mattia", "esito": sel.get("esito"),
+                  "motivo": sel.get("motivo") or ""}, esiti[-1]]
     per_moneta = []
     for pezzo, tab in (("selezione", esito_ricerca.selezione.per_moneta), ("cassaforte", esito_cas.per_moneta)):
         if tab is not None and len(tab):
@@ -579,11 +611,14 @@ def componi_scheda(esito_ricerca, esito_cas, id_strat: str, mm: dict | None = No
         "regole": regole_in_parole(st, timeframe)["righe"],
         "strategia": {**st.come_dict(), "teoria": teoria},
         "config_strategia": {"monete": monete, "timeframe": timeframe, "confini": dict(config["confini"]),
-                             "blocchi": {n: config["blocchi"][n] for n in st.blocchi},
-                             "test_individuale": dict(config["test_individuale"])},
+                             "blocchi": blocchi_config,
+                             "test_individuale": dict(config["test_individuale"]),
+                             **({"ml": ml.pop("modello")} if ml is not None else {})},
         "esiti": esiti,
         "per_moneta": per_moneta,
-        "altopiano": _altopiano(esito_ricerca.cartella, teoria, p2.get("id_strategia") or id_strat),
+        "altopiano": None if ml is not None else _altopiano(esito_ricerca.cartella, teoria,
+                                                             p2.get("id_strategia") or id_strat),
+        **({"ml": ml} if ml is not None else {}),
         "test_individuale": {"soglia": soglia, "selezione": sel.get("t"), "cassaforte": cas.get("t")},
         "prove": {"questa_ricerca": esito_ricerca.conto.get("questa_ricerca"), "asset": esito_cas.conto.get("asset"),
                   "soglia_da_leggere": esito_cas.conto.get("soglia_da_leggere")},
@@ -677,8 +712,12 @@ def testo_md(sc: dict) -> str:
              f"- Vale per tutte le monete della lista: {nome_monete(sc['monete'])}.", "",
              "## Da dove viene",
              f"- Ricerca {sc['id_ricerca']}, config {sc['impronta_config'][:12]}.",
-             f"- Turno {_f(sc.get('turno'))} del passo 1 (turno 1: al massimo un filtro; turno 2: un secondo filtro "
-             "aggiunto alle migliori teorie con un filtro).",
+             *([f"- Modello ML {sc['ml']['impronta'][:12]} del lato {sc['lato']}: LightGBM addestrato sul pezzo di "
+                f"ricerca ({_f(sc['ml']['casi_addestramento'])} casi dei {_f(len(sc['ml']['trigger']))} trigger del "
+                f"portafoglio); soglia al {_numero(sc['ml']['soglia'])}° percentile, scritta da Mattia alla cella 6 "
+                "guardando la selezione: il giudizio è la cassaforte."] if sc.get("ml") else
+               [f"- Turno {_f(sc.get('turno'))} del passo 1 (turno 1: al massimo un filtro; turno 2: un secondo "
+                "filtro aggiunto alle migliori teorie con un filtro)."]),
              f"- Dati: dal {_quando(sc['config_strategia']['confini']['inizio'])}; ricerca "
              f"{_numero(float(sc['config_strategia']['confini']['ricerca_ore']))} ore, selezione "
              f"{_numero(float(sc['config_strategia']['confini']['selezione_ore']))} ore, cassaforte dal {_quando(da)} "
@@ -700,6 +739,13 @@ def testo_md(sc: dict) -> str:
              f"corrispondente: {_f(pr['soglia_da_leggere'])}.",
              f"- Strategie entrate in questo tratto di cassaforte: {_f(cas['entrate_nel_tratto'])} (entrata il "
              f"{_quando(cas['data'])}).", ""]
+    if sc.get("ml"):
+        righe += ["## Accanto: il buy & hold in cassaforte",
+                  "La moneta comprata alla prima chiusura della cassaforte e tenuta fino all'ultima, in bp; in fondo la "
+                  "media a parti uguali. Solo da leggere.", ""]
+        righe += _tabella_md([{**r, "moneta": r["moneta"].rsplit("_", 1)[-1].removesuffix("USDT")}
+                              for r in sc["ml"]["buy_hold_cassaforte"]], ["moneta", "rendimento_bp"])
+        righe.append("")
     righe.append("## Verifica dei trade")
     if sc.get("verifica"):
         righe += _tabella_md(sc["verifica"]["regole"])
@@ -793,14 +839,14 @@ def trade_da_scheda(sc: dict, cartella_dati) -> dict:
     st = strategia_da_scheda(sc)
     config = sc["config_strategia"]
     riga = {"teoria": st.teoria_id, "valori": {n: dict(v) for n, v in st.valori}, "id_strategia": sc["id_strategia"]}
-    trade_cas, impronte = trade_entrata(cartella_dati, config, riga, sc["impronte_dati"])
+    trade_cas, impronte, segnali = trade_entrata(cartella_dati, config, riga, sc["impronte_dati"])
     pezzi = carica_pezzi(config["monete"], config["timeframe"], Confini.da_config(config["confini"]), cartella_dati)
     blocchi = {b.nome: b for b in blocchi_da_config(config)}
     ins = {}
     for m in config["monete"]:
         if {k: pezzi[m].impronte[k] for k in APERTI} != {k: impronte[m][k] for k in APERTI}:
             raise ValueError("i dati sono cambiati fra due letture: i trade non si rifanno.")
-        ins[m] = in_sample(config, pezzi[m], st, blocchi).trades
+        ins[m] = in_sample(config, pezzi[m], st, blocchi, segnali.get(m) if segnali else None).trades
     return {"in_sample": ins, "cassaforte": trade_cas}
 
 
