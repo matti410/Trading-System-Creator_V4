@@ -65,6 +65,13 @@ e indicatore TradingView sono fuori da questo incarico.
   per long e short: sbilancio fra compratori e venditori delle ultime 14 barre (basso, medio, alto), suo percentile
   (basso, medio, alto), accordo con il prezzo (sì, no), assorbimento (alto, basso). I confini (terzili e mediana) si
   calcolano una volta sul pezzo di ricerca di tutte le monete e restano fermi nella config. Su Bybit non ci sono.
+- **Modello ML (09/12, `docs/89` §3 passi 12–16):** un LightGBM per lato, addestrato una volta sul solo pezzo di
+  ricerca e salvato in `<ricerca>/ml.json`. Un caso = un evento di un trigger del portafoglio; le feature sono i filtri
+  della config (sì/no), il trigger e le 16 colonne di flusso alla barra del segnale; l'etichetta è il netto vero del
+  trade con l'uscita X0 a H barre del lato.
+- **Percentile (09/12):** dove cade la probabilità del modello per un caso fra gli ultimi 500 casi dello stesso lato,
+  tutte le monete insieme, solo barre precedenti. La finestra parte dall'inizio della selezione: nei primi 500 casi non
+  si entra.
 - **Turno:** una delle due ricerche del passo 1 (C2, 14/11). Il turno 1 prova le teorie con al massimo un filtro; il
   turno 2 aggiunge un secondo filtro alle 150 migliori teorie con un filtro.
 - **Condizione di qualità:** regole sì/no che una strategia deve passare (trade minimi, drawdown, peso massimo di un
@@ -123,7 +130,13 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
 12. **Scheda:** un `.md` e un `.json` per strategia: blocchi, regole in parole, valori, dati usati, prove contate, esito
     di ogni passo, la classifica e il portafoglio da cui viene. Dalla sola scheda si rifanno gli stessi trade.
 
-Il ML (cella 6) è il lavoro B di `docs/89` §11: non c'è ancora.
+13. **Il ML** (cella 6, dal 09/12, `docs/89` §3 passi 12–16): un modello per lato impara sul pezzo di ricerca e dà una
+    probabilità a ogni evento del portafoglio in selezione; la tabella dei 10 decili per percentile è solo da leggere.
+    Mattia scrive la soglia di percentile per lato: la strategia ML (trigger «ML», nessun filtro, uscita X0 a H del
+    lato) entra quando il percentile è alla soglia o sopra, con i trade veri del motore e i costi veri, e prende il
+    numero dopo quelli della 5; nessuna condizione di qualità, nessun altopiano. È una prova in selezione e una a ogni
+    ingresso in cassaforte; in cassaforte, MM e scheda come le altre, con il buy & hold per moneta e la media accanto.
+    La soglia è scelta guardando la selezione: il giudizio è la cassaforte.
 
 ## §4 · Regole
 
@@ -150,7 +163,7 @@ Il ML (cella 6) è il lavoro B di `docs/89` §11: non c'è ancora.
 
 - Come il Lab: nelle celle solo i campi e la chiamata a una funzione di `engine/vetrina_fabbrica.py`.
 - Celle: Avvio · 1 Dati e classifica (monete, timeframe, H teorico) · 2 Portafoglio e curva (quanti long, quanti short)
-  · 3 La ricerca (H long, H short) · 4 L'imbuto · 5 Le strategie rimaste · 6 Il ML (per ora solo una nota: lavoro B) ·
+  · 3 La ricerca (H long, H short) · 4 L'imbuto · 5 Le strategie rimaste · 6 Il ML (soglia long, soglia short) ·
   7 La cassaforte · 8 MM, stress test e verifica dei trade · 9 Le schede.
 - **1 Dati e classifica:** timeframe da M1 a D1; i blocchi tolti su quel timeframe (e su Bybit i filtri di flusso) si
   mostrano con il motivo e la cella prosegue; si ferma solo se mancano i dati o se non resta un trigger o un'uscita.

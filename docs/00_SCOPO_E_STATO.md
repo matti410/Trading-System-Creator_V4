@@ -13,20 +13,22 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 > collaudo, non come verdetto. Non si commenta se un sistema «tiene», non si propone di cambiare asset o approccio. La
 > decisione di ricerca è di Mattia.
 
-## Stato all'08/12/2026
+## Stato al 09/12/2026
 
 - **La fabbrica di strategie** (`81_FABBRICA_STRATEGIE.md`, notebook `Fabbrica_Strategie_Crypto.ipynb`) è il lavoro
   vivo: lavora su 5 monete insieme (Binance perp BTC, ETH, XRP, SOL, ADA) e decide l'ATR.
-- **Flusso nuovo, lavoro A** (`88_INCARICO_FLUSSO_NUOVO.md`, `89_PROPOSTA_FLUSSO_NUOVO.md`; PR in bozza del ramo
-  `flusso-nuovo-fabbrica`): classifica dei trigger a H teorico (cella 1), portafoglio e curva dell'orizzonte (cella 2),
+- **Flusso nuovo, lavoro A** (`88_INCARICO_FLUSSO_NUOVO.md`, `89_PROPOSTA_FLUSSO_NUOVO.md`; in main, PR #133): classifica dei trigger a H teorico (cella 1), portafoglio e curva dell'orizzonte (cella 2),
   ricerca sul portafoglio con la durata scritta per lato (cella 3), filtri di flusso sul volume comprato a mercato, MM
   con f scelto sulla selezione e curva fuori campione selezione + cassaforte (D17, D18). Tolti rosa, genetico, gemello e
   i processi in parallelo della classifica. Config versione 8: le ricerche vecchie restano su disco, le celle dicono
   «ricerca non trovata». `81_FABBRICA` §2–§5 descrivono il flusso nuovo.
-- **Lavoro B** (il ML, cella 6): dopo il merge del lavoro A, `89` §11.
+- **Lavoro B, il ML** (cella 6, `89` §3 passi 12–16; PR in bozza del ramo `flusso-nuovo-ml`): un LightGBM per lato
+  addestrato una volta sulla ricerca (`<ricerca>/ml.json`), percentile sugli ultimi 500 casi del lato, tabella dei
+  decili da leggere, soglia scritta da Mattia; le strategie ML vanno in cassaforte, MM e scheda come le altre, con il
+  buy & hold accanto.
 - **Notebook sospesi**, in `archivio/`: Lab Crypto, Grid Search, Mappa delle anomalie, Collaudo del catalogo, Lab
   broker. Non si mantengono e non si fanno prove di identità. I moduli di `engine/` restano tutti.
-- Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`.
+- Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`, `lightgbm==4.7.0` (la cella Avvio li installa se mancano).
 
 ## Dove stanno i documenti
 
@@ -39,4 +41,4 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 
 ## Prossimo passo
 
-Il merge del lavoro A (lo fa Mattia), poi il lavoro B di `docs/89` §11 (il ML).
+Il merge del lavoro B (lo fa Mattia).
