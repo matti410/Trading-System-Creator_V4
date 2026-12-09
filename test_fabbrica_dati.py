@@ -131,8 +131,11 @@ def esegui() -> int:
               errore(lambda: p.apri_cassaforte(None)) and errore(lambda: p.apri_cassaforte("aprimi"))
               and errore(lambda: p.apri_cassaforte(PermessoCassaforte(PERP, "H1", (lim["selezione"][0], lim["selezione"][1]))))
               and errore(lambda: p.apri_cassaforte(PermessoCassaforte(PERP, "M15", conf.tratto_cassaforte))))
-        uguale = cass.equals(df_h1[(df_h1.index >= lim["cassaforte"][0]) & (df_h1.index < lim["cassaforte"][1])])
-        check("9. con il permesso giusto la cassaforte si rilegge dal disco, uguale al file", uguale)
+        dentro = (df_h1.index >= lim["cassaforte"][0]) & (df_h1.index < lim["cassaforte"][1])
+        uguale = (cass.drop(columns="TakerBuyVolume").equals(df_h1[dentro])
+                  and np.array_equal(cass["TakerBuyVolume"].to_numpy(), sintetici.volume_comprato(df_h1)[dentro]))
+        check("9. con il permesso giusto la cassaforte si rilegge dal disco, uguale al file (con il volume comprato a "
+              "mercato, docs/89 §3 passo 1)", uguale)
 
         # ------------------------------------------------------------------ il veleno, in piccolo
         print("\nLa cassaforte non pesa su ricerca e selezione (il veleno completo è di L4)")
@@ -222,24 +225,27 @@ def esegui() -> int:
         print("\nLa config (docs/82 P2 e §6)")
         cfg = config_standard([PERP], "M15")
         check("28. la config standard ha i campi di §6 e passa i controlli", tuple(cfg) == CAMPI and controlla_config(cfg) is cfg
-              and len(cfg["blocchi"]) == 78 + N_GENERATI and cfg["versione"] == 7 and cfg["lati"] == ["long", "short"]
+              and len(cfg["blocchi"]) == 76 + N_GENERATI and cfg["versione"] == 8 and cfg["lati"] == ["long", "short"]
               and cfg["monete"] == [PERP] and "ev_min" in cfg["qualita_1"] and "p_ev_neg_max" not in cfg["qualita_2"]
-              and cfg["rosa"] == {"orizzonti_barre": [4, 16, 32], "soglia_famiglia": 0.6, "rho_max": 0.3,
-                                  "min_eventi": 200, "catalogo_generato": 1}
-              and cfg["confini"] == STANDARD and cfg["budget"] == {"totale": cfg["budget"]["totale"], "per_teoria_passo_1": 3,
+              and cfg["classifica"] == {"orizzonte": 21, "min_eventi": 200, "catalogo_generato": 1}
+              and cfg["portafoglio"] == {"long": [], "short": []} and cfg["durata"] == {"long": 21, "short": 21}
+              and cfg["confini"] == STANDARD and cfg["budget"] == {"totale": cfg["budget"]["totale"],
                                                                    "teorie_turno_2": 150, "teorie_passo_2": 150}
-              and all(cfg["blocchi"][u] == {"perc_stop": [90], "target": [None]} for u in ("X0", "X3", "X1")))
+              and cfg["blocchi"]["X0"] == {"perc_stop": [90], "target": [None]}
+              and [n for n in cfg["blocchi"] if n.startswith("X")] == ["X0"])
         rovesciata = json.loads(json.dumps(cfg, sort_keys=True))
         rovesciata = {k: rovesciata[k] for k in reversed(list(rovesciata))}
         check("29. stesso contenuto con le chiavi in altro ordine: stessa impronta", impronta_config(rovesciata) == impronta_config(cfg))
         diverse = []
         for cambia in (lambda c: c.update(seme=1), lambda c: c["blocchi"]["RSI_RIENTRO"]["soglia"].__setitem__(0, 16),
                        lambda c: c["confini"].update(ricerca_ore=30623), lambda c: c["qualita_1"].update(trade_min=101),
-                       lambda c: c["rosa"].update(min_eventi=201)):
+                       lambda c: c["classifica"].update(orizzonte=22), lambda c: c["durata"].update(short=8),
+                       lambda c: c["portafoglio"].update(long=["E47"])):
             c2 = copy.deepcopy(cfg)
             cambia(c2)
             diverse.append(impronta_config(c2) != impronta_config(cfg))
-        check("30. un valore cambiato (seme, una griglia, un confine, una condizione, la rosa): impronta diversa",
+        check("30. un valore cambiato (seme, una griglia, un confine, una condizione, l'H teorico, la durata, il portafoglio): "
+              "impronta diversa",
               all(diverse))
         spot = config_standard([SPOT], "M15")
         check("31. spot: solo long; short nei lati: errore", spot["lati"] == ["long"]
@@ -267,10 +273,19 @@ def esegui() -> int:
             "lo zoom nel budget": {**cfg, "budget": {**cfg["budget"], "giri_zoom": 3, "prove_per_giro": 90}},
             "la durata scritta nell'uscita": {**cfg, "blocchi": {**cfg["blocchi"], "X0": {"durata_barre": [16], "perc_stop": [90],
                                                                                          "target": [None]}}},
-            "senza la rosa": {k: v for k, v in cfg.items() if k != "rosa"},
-            "rosa senza orizzonti": {**cfg, "rosa": {**cfg["rosa"], "orizzonti_barre": []}},
-            "rosa con il q del BH (tolto dal 22/11)": {**cfg, "rosa": {**cfg["rosa"], "q": 0.2}},
-            "catalogo generato 2": {**cfg, "rosa": {**cfg["rosa"], "catalogo_generato": 2}},
+            "la rosa di prima al posto della classifica": {**{k: v for k, v in cfg.items() if k != "classifica"},
+                                                          "rosa": {"orizzonti_barre": [4, 16, 32]}},
+            "H teorico 0": {**cfg, "classifica": {**cfg["classifica"], "orizzonte": 0}},
+            "H teorico non intero": {**cfg, "classifica": {**cfg["classifica"], "orizzonte": 2.5}},
+            "catalogo generato 2": {**cfg, "classifica": {**cfg["classifica"], "catalogo_generato": 2}},
+            "durata 0": {**cfg, "durata": {**cfg["durata"], "long": 0}},
+            "durata non intera": {**cfg, "durata": {**cfg["durata"], "short": "21"}},
+            "portafoglio con un trigger sconosciuto": {**cfg, "portafoglio": {**cfg["portafoglio"], "long": ["E999"]}},
+            "portafoglio con un filtro": {**cfg, "portafoglio": {**cfg["portafoglio"], "long": ["ADX"]}},
+            "portafoglio con un doppione": {**cfg, "portafoglio": {**cfg["portafoglio"], "long": ["E47", "E47"]}},
+            "portafoglio scritto come testo": {**cfg, "portafoglio": {**cfg["portafoglio"], "long": "E47"}},
+            "due valori di un parametro (una teoria è un punto)": {**cfg, "blocchi": {**cfg["blocchi"], "RSI_RIENTRO":
+                                                                  {**cfg["blocchi"]["RSI_RIENTRO"], "soglia": [15, 20]}}},
             "filtri oltre 2": {**cfg, "modelli": [{"trigger": 1, "filtri": [0, 3], "uscite": 1}]},
             "processi 0": {**cfg, "processi": 0},
             "budget negativo": {**cfg, "budget": {**cfg["budget"], "totale": -1}},
@@ -287,16 +302,16 @@ def esegui() -> int:
             ammessi.append((tf, len(c["blocchi"])))
         d1 = config_standard([PERP], "D1")
         check("33. da M1 a D1 la config standard tiene solo i blocchi che scattano sul timeframe",
-              dict(ammessi)["M15"] == 78 + N_GENERATI and "F20_SESSION_OVERLAP" not in d1["blocchi"] and "E36" not in d1["blocchi"]
+              dict(ammessi)["M15"] == 76 + N_GENERATI and "F20_SESSION_OVERLAP" not in d1["blocchi"] and "E36" not in d1["blocchi"]
               and "E5" in d1["blocchi"], str(ammessi))
-        tetto = {**cfg, "budget": {**cfg["budget"], "totale": tetto_budget(33_330)}}
-        check("34. budget (docs/82 §11.5 e §16.3): turno 1 di 4.860 teorie, 4.644 T+F, 22 filtri sul lato più largo fanno "
-              "(4.860 + 150 × 21) × 3 + 150 × 60 + 2 × 150 = 33.330 prove; il tetto è 40.000 (D6); su H4 con 1.260 teorie e "
-              "29 filtri 25.680, tetto 30.000 (§16.3)", budget_massimo(4860, cfg, 4644, 22) == 33_330
-              and tetto_budget(33_330) == 40_000 and tetto_budget(40_000) == 40_000
-              and controlla_budget(4860, tetto, 4644, 22) == 33_330
-              and budget_massimo(1260, config_standard([PERP], "H4"), 1200, 29) == 25_680 and tetto_budget(25_680) == 30_000)
-        largo = {**tetto, "budget": {**tetto["budget"], "per_teoria_passo_1": 80}}
+        tetto = {**cfg, "budget": {**cfg["budget"], "totale": tetto_budget(17_310)}}
+        check("34. budget (docs/89 §3 passo 6, una prova per teoria): turno 1 di 4.860 teorie, 4.644 T+F, 22 filtri sul "
+              "lato più largo fanno 4.860 + 150 × 21 + 150 × 60 + 2 × 150 = 17.310 prove; il tetto è 20.000 (D6); con 820 "
+              "teorie e 41 filtri 820 + 150 × 40 + 150 × 60 + 300 = 16.120", budget_massimo(4860, cfg, 4644, 22) == 17_310
+              and tetto_budget(17_310) == 20_000 and tetto_budget(40_000) == 40_000
+              and controlla_budget(4860, tetto, 4644, 22) == 17_310
+              and budget_massimo(820, cfg, 800, 41) == 16_120)
+        largo = {**tetto, "budget": {**tetto["budget"], "totale": 17_309}}
         check("35. massimi oltre il totale: si ferma prima di partire", errore(lambda: controlla_budget(4860, largo, 4644, 22)))
 
         # ------------------------------------------------------------------ il salvataggio
@@ -393,6 +408,78 @@ def esegui() -> int:
         check("47. dati che partono dopo il 02/01/2020: la ricerca parte dalla prima mezzanotte UTC con i dati (06/01 "
               "08:15 → 07/01; una mezzanotte con i dati resta quella) e i tre pezzi stanno nelle proporzioni di oggi, "
               "calcolate dal nuovo inizio", all(giusti), str(giusti))
+
+        # ------------------------------------------------------------------ il flusso (docs/89 §3 passi 1 e 8, §5)
+        print("\nIl flusso: colonne della fabbrica e confini dei filtri (docs/89 §3 passi 1 e 8, §5)")
+        from engine.fabbrica.blocchi import FILTRI_FLUSSO, MOTIVO_SENZA_FLUSSO
+        from engine.fabbrica.config import blocchi_esclusi, impronta_studio, soglie_flusso
+        from engine.fabbrica.dati import COLONNE, COMPRATO, indicatori_fabbrica
+        from engine.indicatori import FINESTRE_ML, aggiungi_indicatori, colonne_flusso
+        cart_x = os.path.join(base, "flusso")
+        d = sintetici.mercato(2400, seme=6, minuti=15, inizio="2024-01-01", prezzo=30_000)
+        sintetici.scrivi_storico(cart_x, PERP, "M15", d)
+        sintetici.scrivi_funding(cart_x, PERP, d)
+        g = _uno(PERP, "M15", Confini.da_config(PICCOLI), cart_x).ricerca
+        ind = indicatori_fabbrica(g)
+        vecchie = aggiungi_indicatori(g[list(COLONNE)])
+        nomi = [f"{c}_{w}" for w in FINESTRE_ML for c in ("sbil", "accordo", "assorb", "pct")]
+        attese = colonne_flusso(g[["Close", "Volume", COMPRATO]], FINESTRE_ML)[nomi].loc[ind.index]
+
+        def stessi(a, b):
+            return a.shape == b.shape and np.array_equal(a.to_numpy(dtype=float), b.to_numpy(dtype=float), equal_nan=True)
+        check("48. indicatori_fabbrica: le colonne di prima identiche ad aggiungi_indicatori, stesse barre; le colonne di "
+              "flusso e il volume comprato agganciati per data (aggiungi_indicatori toglie le prime barre)",
+              ind.index.equals(vecchie.index) and ind[list(vecchie.columns)].equals(vecchie)
+              and stessi(ind[nomi], attese) and stessi(ind[[COMPRATO]], g[[COMPRATO]].loc[ind.index])
+              and ind[nomi].notna().any().all(), f"barre {len(ind)} di {len(g)}")
+        corto = indicatori_fabbrica(g.iloc[:-150])
+        check("49. togliendo le ultime 150 barre le colonne di flusso delle barre rimaste non cambiano (niente sguardo "
+              "avanti)", stessi(corto[nomi + [COMPRATO]], ind.loc[corto.index, nomi + [COMPRATO]]))
+        sog = soglie_flusso({PERP: ind})
+        cfg_f = controlla_config(config_standard([PERP], "M15", confini=PICCOLI, flusso=sog))
+        b = cfg_f["blocchi"]
+        check("50. confini del flusso: i terzili di sbil_14 e pct_14 e la mediana di assorb_14 del pezzo di ricerca, "
+              "scritti nei 10 filtri della config", sog["sbil"] == [float(x) for x in np.nanquantile(ind["sbil_14"], [1 / 3, 2 / 3])]
+              and sog["pct"] == [float(x) for x in np.nanquantile(ind["pct_14"], [1 / 3, 2 / 3])]
+              and sog["assorb"] == float(np.nanmedian(ind["assorb_14"]))
+              and all(n in b for n in FILTRI_FLUSSO) and len(b) == len(cfg["blocchi"]) + len(FILTRI_FLUSSO) == 86 + N_GENERATI
+              and b["FLUSSO_SBIL_BASSO"] == {"sotto": [sog["sbil"][0]]}
+              and b["FLUSSO_SBIL_MEDIO"] == {"da": [sog["sbil"][0]], "a": [sog["sbil"][1]]}
+              and b["FLUSSO_SBIL_ALTO"] == {"da": [sog["sbil"][1]]} and b["FLUSSO_ASSORB_ALTO"] == {"da": [sog["assorb"]]},
+              str(sog))
+        # la selezione cambia (prezzi e volume comprato dopo la fine della ricerca), i confini no
+        fine_ric = Confini.da_config(PICCOLI).limiti()["ricerca"][1]
+        d2 = d.copy()
+        dopo = d2.index >= fine_ric
+        d2.loc[dopo, ["Open", "High", "Low", "Close"]] *= 1.3
+        d2[COMPRATO] = sintetici.volume_comprato(d, 0)
+        d2.loc[dopo, COMPRATO] = d2.loc[dopo, "Volume"] * 0.9
+        cart_y = os.path.join(base, "flusso_2")
+        sintetici.scrivi_storico(cart_y, PERP, "M15", d2)
+        sintetici.scrivi_funding(cart_y, PERP, d2)
+        p2 = _uno(PERP, "M15", Confini.da_config(PICCOLI), cart_y)
+        check("51. cambiando la selezione (prezzi e volume comprato) i confini del flusso e la config non cambiano",
+              soglie_flusso({PERP: indicatori_fabbrica(p2.ricerca)}) == sog
+              and impronta_config(config_standard([PERP], "M15", confini=PICCOLI,
+                                                  flusso=soglie_flusso({PERP: indicatori_fabbrica(p2.ricerca)})))
+              == impronta_config(cfg_f) and not p2.selezione[COMPRATO].equals(_uno(PERP, "M15", Confini.da_config(PICCOLI),
+                                                                                   cart_x).selezione[COMPRATO]))
+        bybit = "BYBIT_PERP_BTCUSDT"
+        esclusi_b = {e["blocco"]: e["motivo"] for e in blocchi_esclusi("M15", [bybit])}
+        check("52. Bybit: nessun filtro di flusso nella config standard, i 10 tolti con il motivo; Binance: nessuno tolto",
+              not any(n in config_standard([bybit], "M15")["blocchi"] for n in FILTRI_FLUSSO)
+              and all(esclusi_b.get(n) == MOTIVO_SENZA_FLUSSO for n in FILTRI_FLUSSO)
+              and not any(e["blocco"] in FILTRI_FLUSSO for e in blocchi_esclusi("M15", [PERP]))
+              and errore(lambda: soglie_flusso({bybit: ind.assign(sbil_14=np.nan)})))
+        base_s = impronta_studio(cfg_f)
+        uguali_s = [impronta_studio({**cfg_f, "portafoglio": {"long": ["E47"], "short": []}}),
+                    impronta_studio({**cfg_f, "durata": {"long": 8, "short": 30}}),
+                    impronta_studio({**cfg_f, "budget": {**cfg_f["budget"], "totale": 1}}),
+                    impronta_studio({**cfg_f, "processi": 1}), impronta_studio({**cfg_f, "seme": 3})]
+        diverse_s = [impronta_studio({**cfg_f, "classifica": {**cfg_f["classifica"], "orizzonte": 22}}),
+                     impronta_studio({**cfg_f, "blocchi": {**b, "FLUSSO_SBIL_BASSO": {"sotto": [0.0]}}})]
+        check("53. l'impronta della classifica non cambia con portafoglio, durata, budget, processi e seme; cambia con l'H "
+              "teorico e con un confine", all(x == base_s for x in uguali_s) and all(x != base_s for x in diverse_s))
     finally:
         shutil.rmtree(base, ignore_errors=True)
 

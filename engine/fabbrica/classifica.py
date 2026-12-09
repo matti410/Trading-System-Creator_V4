@@ -1,0 +1,174 @@
+"""
+La classifica dei trigger su una lista di monete (docs/89 §3 passi 3–5, decisioni di Mattia dell'08/12/2026): l'event
+study della cella 1 e la curva dell'orizzonte della cella 2. Prima era rosa_lista.py (la rosa dei trigger, tolta: niente
+mercato della stessa ora, t, due metà, famiglie, rho, processi in parallelo).
+
+    basi = {m: base_moneta(df, pip, [H], commissione, passo_pips)}       # una moneta alla volta
+    misura(basi, {m: maschera}, H)                                       # {1: {...}, -1: {...}}
+    curva_orizzonte(dfs, pips, eventi, h_max, costi)                     # da 1 a h_max barre, per lato
+    in_comune(eventi_in_fila)                                            # barre in comune con uno più in alto
+
+- Il guadagno di un evento alla barra i, a H barre: ingresso all'apertura della barra i+1, uscita alla chiusura della
+  barra i+H (il motore esce all'apertura della barra dopo: su un mercato 24/7 è quasi lo stesso prezzo). In ATR
+  (l'ATR giornaliero a 5 giornate chiuse noto al segnale, indicatori.atr_giornaliero_chiuso) con i bp accanto. Lordo:
+  prima dei costi. Long = il rendimento, short = il rendimento cambiato di segno.
+- Un evento conta se la barra è fuori dalla quarantena (maschera_segnali_puliti), l'uscita sta nel pezzo e l'ATR è
+  noto. Le monete si sommano: la media è su tutti gli eventi di tutte le monete insieme.
+- Il costo accanto, solo da leggere: commissione taker × (prezzo d'ingresso + prezzo d'uscita) + un passo di prezzo,
+  la formula del valutatore (valutatore.Valutatore.netti). Nella curva anche il funding medio (valutatore.Costi).
+- Nessun t, nessuna soglia: la classifica ordina, sceglie Mattia.
+- in_fila (le barre di più monete in fila) resta: la usa la selezione per le famiglie.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from engine.famiglie import FINESTRA
+from engine.indicatori import atr_giornaliero_chiuso
+from engine.quarantena_trade import maschera_segnali_puliti
+from engine.stagionalita import in_unita
+
+COLONNE_CURVA = ["lato", "H", "eventi", "lordo_atr", "lordo_bp", "costo_atr", "costo_bp", "funding_atr", "funding_bp"]
+
+
+# ------------------------------------------------------------------ la base di una moneta
+def _prezzi(df: pd.DataFrame) -> tuple:
+    """Prezzo d'ingresso di ogni barra (l'apertura della barra dopo), chiusure, ATR al segnale, barre fuori quarantena."""
+    n = len(df)
+    ingresso = np.full(n, np.nan)
+    ingresso[: n - 1] = df["Open"].to_numpy(dtype=float)[1:]
+    close = df["Close"].to_numpy(dtype=float)
+    atr = pd.Series(atr_giornaliero_chiuso(df)).reindex(df.index).to_numpy(dtype=float)
+    pulito = np.asarray(maschera_segnali_puliti(df, True), dtype=bool)
+    return ingresso, close, atr, pulito
+
+
+def _a_orizzonte(ingresso, close, atr, pulito, pip: float, H: int, commissione: float, passo_pips: float) -> dict:
+    """Rendimento lordo (long) e costo di ogni barra a H barre, in ATR e in bp, e le barre che contano (ok)."""
+    n = len(close)
+    uscita = np.full(n, np.nan)
+    if n > H:
+        uscita[: n - H] = close[H:]
+    pips = (uscita - ingresso) / pip
+    costo_pips = float(commissione) * (ingresso + uscita) / pip + (0.0 + float(passo_pips))
+    f = in_unita(pips, "atr", pip, atr=atr)
+    ok = np.isfinite(f) & np.isfinite(ingresso) & (ingresso > 0) & pulito
+    return dict(f=f, k=in_unita(costo_pips, "atr", pip, atr=atr), f_bp=in_unita(pips, "bp", pip, prezzo=ingresso),
+                k_bp=in_unita(costo_pips, "bp", pip, prezzo=ingresso), ok=ok)
+
+
+def base_moneta(df: pd.DataFrame, pip: float, orizzonti, commissione: float, passo_pips: float) -> dict:
+    """
+    Per ogni orizzonte H (in barre) i numeri di ogni barra di una moneta, come se fosse un evento: {"n": barre,
+    "H": {H: {f, k, f_bp, k_bp, ok}}}. f = rendimento lordo long, k = costo di andata e ritorno, in ATR; f_bp e k_bp in
+    bp; ok = la barra conta (vedi la testa del file).
+    """
+    ingresso, close, atr, pulito = _prezzi(df)
+    pip = float(pip)
+    return {"n": len(df), "H": {int(H): _a_orizzonte(ingresso, close, atr, pulito, pip, int(H), commissione, passo_pips)
+                                for H in orizzonti}}
+
+
+# ------------------------------------------------------------------ la misura di un trigger
+def misura(basi: dict, maschere: dict, orizzonte: int) -> dict:
+    """
+    Una maschera (per moneta) a un orizzonte: {1: misura long, -1: misura short}, con misura = {eventi, lordo_atr,
+    lordo_bp, costo_atr, costo_bp}, medie su tutti gli eventi delle monete insieme (NaN senza eventi). Il costo è lo
+    stesso sui due lati.
+    """
+    H = int(orizzonte)
+    eventi, s = 0, {c: 0.0 for c in ("f", "f_bp", "k", "k_bp")}
+    for m in basi:
+        C = basi[m]["H"][H]
+        e = np.flatnonzero(np.asarray(maschere[m], dtype=bool) & C["ok"])
+        eventi += int(e.size)
+        for c in s:
+            s[c] += float(C[c][e].sum())
+    medie = {c: (v / eventi if eventi else np.nan) for c, v in s.items()}
+    out = {}
+    for lato in (1, -1):
+        out[lato] = {"eventi": eventi, "lordo_atr": lato * medie["f"], "lordo_bp": lato * medie["f_bp"],
+                     "costo_atr": medie["k"], "costo_bp": medie["k_bp"]}
+    return out
+
+
+# ------------------------------------------------------------------ le barre in comune (docs/89 §3 passo 4, D1)
+def in_comune(eventi: list) -> list[tuple]:
+    """
+    Per ogni trigger di una lista in ordine di classifica (`eventi` = le sue barre, tutte le monete in fila con
+    in_fila, come indici): (quota, posto) = la quota più alta delle sue barre che sono anche barre di un trigger più in
+    alto, e il posto (0, 1, …) di quel trigger. Il primo ha (NaN, None). Solo da leggere.
+    """
+    from scipy import sparse
+    k = len(eventi)
+    if k == 0:
+        return []
+    lunghezza = max((int(e.max()) + 1 for e in eventi if len(e)), default=1)
+    righe = np.concatenate([np.full(len(e), i) for i, e in enumerate(eventi)])
+    colonne = np.concatenate([np.asarray(e, dtype=np.int64) for e in eventi])
+    M = sparse.csr_matrix((np.ones(len(colonne), dtype=np.int64), (righe, colonne)), shape=(k, lunghezza))
+    M.data[:] = 1                                      # una barra due volte nello stesso trigger conta una volta
+    comuni = (M @ M.T).toarray()
+    out = [(np.nan, None)]
+    for i in range(1, k):
+        tot = comuni[i, i]
+        j = int(np.argmax(comuni[i, :i]))
+        out.append((float(comuni[i, j] / tot) if tot else np.nan, j))
+    return out
+
+
+# ------------------------------------------------------------------ la curva dell'orizzonte (docs/89 §3 passo 5)
+def curva_orizzonte(dfs: dict, pips: dict, eventi: dict, h_max: int, costi: dict) -> pd.DataFrame:
+    """
+    Per lato e per ogni H da 1 a `h_max`: il guadagno medio lordo di tutti gli eventi del portafoglio insieme, il costo
+    medio (commissione e passo) e il funding medio, in ATR e in bp (COLONNE_CURVA). `dfs` = {symbol: pezzo di ricerca
+    con gli indicatori}; `pips` = {symbol: pip}; `eventi` = {lato: {symbol: barre dei segnali}}: una barra su cui
+    scattano due trigger del lato c'è due volte e conta due volte (docs/89 §3 passo 5). `costi` = {symbol:
+    valutatore.Costi}: commissione, passo e funding (Costi.funding_pips, liquidazioni fra l'ingresso alla barra i+1 e
+    l'uscita alla barra i+H+1, l'ultima barra del pezzo al più). Un calcolo per ogni H, una moneta alla volta.
+    """
+    prezzi = {m: _prezzi(df) for m, df in dfs.items()}
+    righe = []
+    for H in range(1, int(h_max) + 1):
+        somme = {lato: dict.fromkeys(("n", "f", "f_bp", "k", "k_bp", "u", "u_bp"), 0.0) for lato in eventi}
+        for m, df in dfs.items():
+            c = costi[m]
+            ingresso, close, atr, pulito = prezzi[m]
+            C = _a_orizzonte(ingresso, close, atr, pulito, float(pips[m]), H, c.commission, c.spread_passo_pips or 0.0)
+            n = len(df)
+            for lato in eventi:
+                e = np.asarray(eventi[lato].get(m, ()), dtype=np.int64)
+                e = e[C["ok"][e]]
+                u = c.funding_pips(np.full(len(e), lato), e + 1, np.minimum(e + H + 1, n - 1))
+                x = somme[lato]
+                x["n"] += e.size
+                x["f"] += lato * float(C["f"][e].sum())
+                x["f_bp"] += lato * float(C["f_bp"][e].sum())
+                x["k"] += float(C["k"][e].sum())
+                x["k_bp"] += float(C["k_bp"][e].sum())
+                x["u"] += float(in_unita(u, "atr", float(pips[m]), atr=atr[e]).sum())
+                x["u_bp"] += float(in_unita(u, "bp", float(pips[m]), prezzo=ingresso[e]).sum())
+        for lato, x in somme.items():
+            q = x["n"]
+            media = (lambda v: v / q if q else np.nan)        # noqa: E731
+            righe.append({"lato": "long" if lato == 1 else "short", "H": H, "eventi": int(q),
+                          "lordo_atr": media(x["f"]), "lordo_bp": media(x["f_bp"]), "costo_atr": media(x["k"]),
+                          "costo_bp": media(x["k_bp"]), "funding_atr": media(x["u"]), "funding_bp": media(x["u_bp"])})
+    return pd.DataFrame(righe, columns=COLONNE_CURVA)
+
+
+# ------------------------------------------------------------------ le monete in fila
+def in_fila(maschere) -> np.ndarray:
+    """
+    Le barre vere di più monete messe in fila, una dopo l'altra, con FINESTRA["entry"] barre vuote fra una moneta e
+    l'altra: famiglie.py allarga ogni evento di quelle barre, e così due monete non si toccano (docs/82 §14.2). Con una
+    moneta, la sua maschera.
+    """
+    vuoto = np.zeros(FINESTRA["entry"], dtype=bool)
+    pezzi = []
+    for k, m in enumerate(maschere):
+        if k:
+            pezzi.append(vuoto)
+        pezzi.append(np.asarray(m, dtype=bool))
+    return np.concatenate(pezzi)

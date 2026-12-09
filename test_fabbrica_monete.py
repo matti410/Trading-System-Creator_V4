@@ -8,23 +8,17 @@ Si lancia da terminale, dalla cartella del progetto:
 Solo dati sintetici (engine/fabbrica/sintetici.py), in cartelle temporanee: non servono i file in dati/, MetaTrader 5 o
 internet. Stampa una riga per collaudo e alla fine «RISULTATO: n/n test superati». Dura qualche minuto.
 
-I collaudi di §14.7:
+I collaudi di §14.7, con la classifica al posto della rosa dal 08/12 (docs/89):
 - l'orologio comune: una moneta più giovane resta allineata per ora; una copia con barre tolte ha lo stesso orologio;
-- con una moneta: la rosa = la rosa del Lab, al bit; il t del valutatore = giudizio.t_stat quando nessun trade è a meno di
-  H barre da un altro; il money management senza trade sovrapposti = quello di prima, al bit;
-- due copie della stessa moneta = lo stesso scarto e lo stesso t di una sola (rosa e valutatore); due monete
-  indipendenti con lo stesso vantaggio piantato = t circa 1,4 volte; prezzi × 10 = gli stessi numeri in ATR;
+- la classifica su più monete: due copie della stessa moneta = gli stessi numeri con il doppio degli eventi; prezzi × 10
+  = gli stessi numeri in ATR; due monete = la media pesata sugli eventi; una moneta più giovane somma i suoi eventi;
+- il t del valutatore = giudizio.t_stat quando nessun trade è a meno di H barre da un altro; il money management senza
+  trade sovrapposti = quello di prima, al bit; due monete indipendenti con lo stesso vantaggio piantato = t circa 1,4;
 - money management: due trade aperti insieme su due monete, il secondo prende i lotti dal capitale senza il primo e la
   leva somma le due posizioni; il Monte Carlo tiene insieme i trade dello stesso giorno;
 - per ogni moneta i trade del valutatore = MotoreVeloce.run con i suoi costi e il suo funding; una strategia = una riga
-  nel conto; un blocco degenere su una moneta esce per tutte; nessuna barra di cassaforte letta prima della cella 5; la
-  cella 2 con la rosa salvata = la rosa rifatta; fermata e ripresa = corsa unica; la cella 6 su due monete.
-
-Dal 22/11 (docs/82 §15) la rosa è al netto del costo di andata e ritorno e decide il test individuale (t netto >= 1,96):
-- con costo zero e il BH di prima la rosa nuova = la rosa del Lab (quella di prima), al bit;
-- un costo costante noto c: scarto netto = lordo − c, sul long e sullo short (pagano entrambi il costo); a costo zero lo
-  short è il long col segno cambiato; la serie giornaliera di rho = quella di pandas, al bit;
-- la soglia 1,96 al posto del BH su un caso costruito; due copie della stessa moneta = stesso scarto netto e stesso t.
+  nel conto; un blocco degenere su una moneta esce per tutte; nessuna barra di cassaforte letta prima della cella 7; la
+  ricerca con lo studio salvato = lo studio rifatto; fermata e ripresa = corsa unica; la cella 8 su due monete.
 """
 from __future__ import annotations
 
@@ -51,20 +45,17 @@ from engine.fabbrica import cassaforte as cas
 from engine.fabbrica import sessione as ses
 from engine.fabbrica.blocchi import blocchi_da_config, trigger_generati
 from engine.fabbrica.cache import Cache, MemoriaComune
+from engine.fabbrica.classifica import base_moneta
 from engine.fabbrica.config import cartella_asset, config_standard, nome_lista
 from engine.fabbrica.dati import Confini, carica_pezzi, imposta_mercato_crypto, orologio
-from engine.fabbrica.generatore import (ControlloDegenerazione, ControlloLista, Teoria, _registro_isolato,
+from engine.fabbrica.generatore import (ControlloDegenerazione, ControlloLista, Teoria, classifica_dei_trigger,
                                         segnali_trigger, togli_degeneri)
-from engine.fabbrica.ricerca import FILE_ROSA, lancia, prepara
-from engine.fabbrica import rosa_lista
-from engine.fabbrica.rosa_lista import base_moneta, misura_rosa, misura_trigger, scegli_rosa, serie_giornaliera
+from engine.fabbrica.ricerca import FILE_STUDIO, cartella_studio, lancia, prepara
 from engine.fabbrica.valutatore import (Costi, Strategia, Valutatore, ValutatoreLista, misure_lista, t_sovrapposti,
                                         trade_completi)
 from engine.giudizio import t_stat
 from engine.indicatori import aggiungi_indicatori, atr_giornaliero_chiuso
 from engine.metriche import bp_per_trade
-from engine.rosa import _p_una_coda, benjamini_hochberg, rosa_orizzonti_entry
-from engine.stagionalita import barre_settimana
 
 warnings.simplefilter("ignore")
 matplotlib.use("Agg")
@@ -72,11 +63,8 @@ matplotlib.use("Agg")
 BTC, ETH, SOL = "BINANCE_PERP_BTCUSDT", "BINANCE_PERP_ETHUSDT", "BINANCE_PERP_SOLUSDT"
 DATA = "20260101"
 CONFINI = {"inizio": "2024-01-01 00:00", "ricerca_ore": 4000, "selezione_ore": 1000, "cassaforte_ore": 500}
-REGOLE = {"orizzonti_barre": [4, 16, 32], "soglia_famiglia": 0.6, "rho_max": 0.3, "min_eventi": 200}
-SOGLIA = 1.96                          # la soglia del test individuale (selezione.soglia_test(0.05))
 COSTI = (0.0005, 0.1)                  # commissione taker per lato e passo di prezzo (in pips, pip = 1): BTC perp
-COLONNE_ROSA = ["candidato", "direction", "eventi", "scarto_atr", "t_netto", "p", "bh", "due_meta", "candidata",
-                "famiglia", "nella_rosa", "rho_max", "perche", "incertezza_blocchi"]
+NUMERI = ["eventi", "lordo_atr", "lordo_bp", "costo_atr", "costo_bp"]
 ESITI: list = []
 
 
@@ -95,43 +83,15 @@ def _leggi(p):
         return f.read()
 
 
-# ------------------------------------------------------------------ la rosa su una lista fatta a mano
-def _lista(dfs: dict, blocchi, lati=(1, -1), regole=REGOLE, costi=(0.0, 0.0)):
-    """basi, segnali, trigger da misurare, orologio e settimana di una lista {nome: df con gli indicatori}, come li
-    prepara ricerca.prepara; `costi` = (commissione, passo in pips) di ogni moneta."""
+# ------------------------------------------------------------------ la classifica su una lista fatta a mano
+def _classifica(dfs: dict, blocchi, lati=(1, -1), H=16, costi=(0.0, 0.0)) -> pd.DataFrame:
+    """La classifica (generatore.classifica_dei_trigger) su {nome: df con gli indicatori}, pip 1, come la fa
+    ricerca.studia; `costi` = (commissione, passo in pips) di ogni moneta. Indice (lato, blocco)."""
     caches = {m: Cache(df, 2000) for m, df in dfs.items()}
-    oro = orologio({m: df.index for m, df in dfs.items()}, 15)
-    n_or = int(max(int(o[-1]) for o in oro.values())) + 1
-    basi = {m: base_moneta(df, 1.0, regole["orizzonti_barre"], oro[m], n_or // 2, *costi) for m, df in dfs.items()}
+    basi = {m: base_moneta(df, 1.0, (H,), *costi) for m, df in dfs.items()}
     segnali = {m: segnali_trigger(blocchi, caches[m], list(lati)) for m in dfs}
-    da = {}
-    from engine.fabbrica.generatore import _gruppo_segnale
-    for lato in lati:
-        for b in blocchi:
-            if b.tipo == "trigger" and lato in b.lati:
-                da[f"{b.nome}_{'long' if lato == 1 else 'short'}"] = (_gruppo_segnale(b, lato), lato)
-    return basi, segnali, da, n_or, barre_settimana(next(iter(dfs.values())).index)
-
-
-def _rosa_lista(dfs: dict, blocchi, lati=(1, -1), regole=REGOLE, costi=(0.0, 0.0)):
-    """La rosa di rosa_lista (al netto di `costi`, t netto >= 1,96) su {nome: df con gli indicatori}."""
-    basi, segnali, da, n_or, sett = _lista(dfs, blocchi, lati, regole, costi)
-    return misura_rosa(basi, segnali, da, regole, n_or, sett, SOGLIA, 1)
-
-
-def _rosa_con_bh(dfs: dict, blocchi, lati=(1, -1), regole=REGOLE, costi=(0.0, 0.0)):
-    """La rosa di prima: le stesse misure, e al posto della soglia il BH al 20% su tutti i misurati (scegli_rosa)."""
-    basi, segnali, da, n_or, sett = _lista(dfs, blocchi, lati, regole, costi)
-    out = {}
-    for H, (t, serie) in misura_trigger(basi, segnali, da, regole, n_or, sett, 1).items():
-        t = t.assign(p=[_p_una_coda(x) for x in t["t_netto"]])
-        out[H] = scegli_rosa(t, serie, benjamini_hochberg(t["p"].to_numpy(), 0.2), basi, segnali, da, regole)
-    return out
-
-
-def _riga(rose, H, nome):
-    t = rose[H].set_index("candidato")
-    return t.loc[nome] if nome in t.index else None
+    t = classifica_dei_trigger(blocchi, list(lati), {}, basi, segnali, {"orizzonte": H, "min_eventi": 200})
+    return t.set_index(["lato", "blocco"])
 
 
 def collaudi_orologio():
@@ -157,8 +117,8 @@ def collaudi_orologio():
     check("O3. una barra fuori dalla griglia del timeframe: errore", storta)
 
 
-def collaudi_rosa():
-    print("\nLa rosa su più monete (docs/82 §14.2 e §14.7)")
+def collaudi_classifica():
+    print("\nLa classifica su più monete (docs/89 §3 passo 3, docs/82 §14.2)")
     imposta_mercato_crypto()
     G = "G0045_P50_SU"
     gen = list(trigger_generati())[:60]
@@ -167,154 +127,42 @@ def collaudi_rosa():
     blocchi = blocchi_da_config(cfg)
     grezzo = sintetici.mercato_con_generato(G, n=26_000, seme=1)
     a = aggiungi_indicatori(grezzo)
-    # 1. una moneta, costo zero e il BH di prima = la rosa del Lab, al bit
-    t0 = time.perf_counter()
-    nuova = _rosa_con_bh({BTC: a}, blocchi)
-    cache = Cache(a, 2000)
-    nomi, cond = [], {}
-    for lato in (1, -1):
-        for b in blocchi:
-            if b.tipo == "trigger" and lato in b.lati:
-                n = f"{b.nome}_{'long' if lato == 1 else 'short'}"
-                nomi.append(n)
-                cond[n] = (b.condizione(cache, lato), lato)
-    with _registro_isolato():
-        for n, (f, lato) in cond.items():
-            reg.register_entry(n, direction=lato)(f)
-        lab, _ = rosa_orizzonti_entry(a, REGOLE["orizzonti_barre"], 1.0, nomi=nomi, q=0.2, soglia_famiglia=0.6,
-                                      rho_max=0.3, min_eventi=200, fuso="UTC", unita="atr",
-                                      atr=atr_giornaliero_chiuso(a), processi=1)
-    uguali = all(lab[H][COLONNE_ROSA].reset_index(drop=True).equals(nuova[H][COLONNE_ROSA].reset_index(drop=True))
-                 for H in (4, 16, 32))
-    check("R1. una moneta, costo zero e il BH di prima al posto della soglia: la rosa nuova è la rosa del Lab (unità "
-          "ATR), cioè quella di prima, al bit, ai tre orizzonti, colonna per colonna (anche chi entra)",
-          uguali and sum(len(lab[H]) for H in lab) > 100 and any(lab[H]["nella_rosa"].any() for H in lab),
-          f"{sum(len(lab[H]) for H in lab)} righe, {time.perf_counter() - t0:.0f} s")
-    # 2. due copie della stessa moneta = lo stesso scarto netto e lo stesso t, con i costi
-    una_c = _rosa_lista({BTC: a}, blocchi, costi=COSTI)
-    doppia = _rosa_lista({BTC: a, "copia": a.copy()}, blocchi, costi=COSTI)
-    diff, eventi = 0.0, True
-    for H in (4, 16, 32):                 # i trigger misurati con una moneta (con due copie ne passano di più i 200)
-        una, due = una_c[H].set_index("candidato"), doppia[H].set_index("candidato")
-        due = due.loc[una.index]
-        diff = max(diff, float(np.nanmax(np.abs(una[["scarto_atr", "t_netto"]].to_numpy()
-                                                - due[["scarto_atr", "t_netto"]].to_numpy()))))
-        eventi &= bool((due["eventi"] == 2 * una["eventi"]).all())
-    check("R2. due copie della stessa moneta, con i costi: gli eventi raddoppiano, scarto netto e t restano quelli di una "
-          "sola (due eventi sulla stessa barra contano per intero)", diff < 1e-9 and eventi,
-          f"differenza massima {diff:.1e}")
-    # 3. prezzi × 10 = gli stessi numeri in ATR (con la commissione, che è in proporzione al prezzo; il passo no)
+    # 1. due copie della stessa moneta = gli stessi numeri, con il doppio degli eventi
+    una = _classifica({BTC: a}, blocchi, costi=COSTI)
+    doppia = _classifica({BTC: a, "copia": a.copy()}, blocchi, costi=COSTI).loc[una.index]
+    diff = float(np.nanmax(np.abs(una[NUMERI[1:]].to_numpy() - doppia[NUMERI[1:]].to_numpy())))
+    check("C1. due copie della stessa moneta, con i costi: gli eventi raddoppiano, guadagno e costo restano quelli di una "
+          "sola (due eventi sulla stessa barra contano per intero)", diff < 1e-12
+          and (doppia["eventi"] == 2 * una["eventi"]).all() and len(una) > 50, f"{len(una)} righe, differenza {diff:.1e}")
+    # 2. prezzi × 10 = gli stessi numeri in ATR e in bp (con la commissione, in proporzione al prezzo; il passo no)
     dieci = grezzo.copy()
     dieci[["Open", "High", "Low", "Close"]] *= 10.0
-    donchian = [x for x in blocchi if x.nome == "DONCHIAN"]
-    per_dieci = _rosa_lista({BTC: aggiungi_indicatori(dieci)}, donchian, costi=(COSTI[0], 0.0))
-    base = _rosa_lista({BTC: a}, donchian, costi=(COSTI[0], 0.0))
-    d10 = max(float(np.nanmax(np.abs(per_dieci[H][["scarto_atr", "costo_atr", "t_netto"]].to_numpy()
-                                     - base[H][["scarto_atr", "costo_atr", "t_netto"]].to_numpy()))) for H in (4, 16, 32))
-    check("R3. prezzi × 10, con la commissione: gli stessi numeri in ATR (scarto netto, costo e t)", d10 < 1e-9,
-          f"differenza massima {d10:.1e}")
-    # 4. due monete indipendenti con lo stesso vantaggio piantato: t circa 1,4 volte
+    base = _classifica({BTC: a}, blocchi, costi=(COSTI[0], 0.0))
+    per_dieci = _classifica({BTC: aggiungi_indicatori(dieci)}, blocchi, costi=(COSTI[0], 0.0)).loc[base.index]
+    d10 = float(np.nanmax(np.abs(per_dieci[NUMERI[1:]].to_numpy() - base[NUMERI[1:]].to_numpy())))
+    check("C2. prezzi × 10, con la commissione: gli stessi numeri in ATR e in bp, gli stessi eventi", d10 < 1e-9
+          and per_dieci["eventi"].equals(base["eventi"]), f"differenza massima {d10:.1e}")
+    # 3. due monete = la media pesata sugli eventi; la classifica di una moneta più giovane somma i suoi eventi
     b = aggiungi_indicatori(sintetici.mercato_con_generato(G, n=26_000, seme=7))
     piantato = [x for x in blocchi if x.nome == G]
-    solo_a = _rosa_lista({BTC: a}, piantato, lati=(1,))
-    solo_b = _rosa_lista({ETH: b}, piantato, lati=(1,))
-    insieme = _rosa_lista({BTC: a, ETH: b}, piantato, lati=(1,))
-    rapporti = []
-    for H in (4, 16):
-        ta, tb, tt = (float(_riga(r, H, f"{G}_long")["t_netto"]) for r in (solo_a, solo_b, insieme))
-        rapporti.append(tt / ((ta + tb) / 2))
-    check("R4. due monete indipendenti con lo stesso vantaggio piantato: il t della lista è circa 1,4 volte quello di "
-          "una moneta (la radice di 2)", all(1.2 <= x <= 1.65 for x in rapporti),
-          ", ".join(f"{x:.2f}" for x in rapporti))
-    # 5. una moneta più giovane: le sue barre entrano dove ci sono, l'orologio resta allineato
-    giovane = b.iloc[5000:]
-    gio = _rosa_lista({BTC: a, ETH: giovane}, piantato, lati=(1,))
-    check("R5. una moneta più giovane nella lista: i suoi eventi si sommano a quelli dell'altra, nessun errore",
-          int(_riga(gio, 16, f"{G}_long")["eventi"]) < int(_riga(insieme, 16, f"{G}_long")["eventi"])
-          and int(_riga(gio, 16, f"{G}_long")["eventi"]) > int(_riga(solo_a, 16, f"{G}_long")["eventi"]))
-    # 6. un costo costante noto: scarto netto = lordo − c, long e short; a costo zero lo short è il long al contrario
-    basi, segnali, da, n_or, sett = _lista({BTC: a}, blocchi)
-    zero = misura_trigger(basi, segnali, da, REGOLE, n_or, sett, 1)
-    c = 0.0123
-    for h in basi[BTC]["H"].values():
-        h["k"] = np.full(basi[BTC]["n"], c)
-    costante = misura_trigger(basi, segnali, da, REGOLE, n_or, sett, 1)
-    scarti, costi_ok, opposti, piu_bassi, lati = 0.0, True, True, True, set()
-    for H in (4, 16, 32):
-        z, k = zero[H][0].set_index("candidato"), costante[H][0].set_index("candidato")
-        for nome in z.index:
-            if not nome.endswith("_short") or nome.replace("_short", "_long") not in z.index:
-                continue
-            lungo = nome.replace("_short", "_long")
-            if da[nome][0] != da[lungo][0]:                     # solo i generati: la stessa maschera sui due lati
-                continue
-            lordo = float(z.loc[lungo, "scarto_atr"])
-            scarti = max(scarti, abs(float(k.loc[lungo, "scarto_atr"]) - (lordo - c)),
-                         abs(float(k.loc[nome, "scarto_atr"]) - (-lordo - c)))
-            costi_ok &= (abs(float(k.loc[lungo, "costo_atr"]) - c) < 1e-15
-                         and abs(float(k.loc[nome, "costo_atr"]) - c) < 1e-15)
-            opposti &= (float(z.loc[nome, "scarto_atr"]) == -lordo
-                        and float(z.loc[nome, "t_netto"]) == -float(z.loc[lungo, "t_netto"]))
-            piu_bassi &= float(k.loc[lungo, "t_netto"]) < float(z.loc[lungo, "t_netto"]) and float(
-                k.loc[nome, "t_netto"]) < float(z.loc[nome, "t_netto"])
-            lati.add(H)
-    check("R6. un costo costante noto c = 0,0123 ATR: lo scarto netto è il lordo − c sul long e sullo short (pagano "
-          "entrambi il costo), il costo medio è c, il t netto scende su tutti e due i lati",
-          scarti < 1e-12 and costi_ok and piu_bassi and lati == {4, 16, 32}, f"scarto massimo dall'atteso {scarti:.1e}")
-    check("R7. a costo zero lo short di un generato è il long col segno cambiato (scarto e t), al bit", opposti)
-    # 8. la serie giornaliera di rho = quella di pandas (groupby().sum()), al bit
-    rng = np.random.default_rng(3)
-    giorni = np.sort(rng.integers(19_000, 19_400, 5_000))
-    giorni = np.concatenate([giorni, np.sort(rng.integers(19_100, 19_500, 3_000))])      # due monete in fila
-    valori = rng.normal(0, 0.05, giorni.size) * rng.choice([1.0, 1e-6, 1e6], giorni.size)
-    s_nostra = serie_giornaliera(giorni, valori)
-    s_pandas = pd.Series(valori, index=giorni).groupby(level=0).sum()
-    check("R8. la serie giornaliera di rho (somma per giorno, numba) è quella di pandas groupby().sum(), al bit",
-          s_nostra.equals(s_pandas) and s_nostra.index.equals(s_pandas.index), f"{len(s_nostra)} giorni")
-
-
-def collaudi_soglia():
-    print("\nLa soglia del test individuale al posto del BH (docs/82 §15, Mattia 22/11): un caso costruito")
-    rng = np.random.default_rng(11)
-    k, blocco = 300, 40
-    nomi = [f"T{i}" for i in range(k)]
-    t = rng.normal(0.0, 1.0, k)
-    t[:5] = [2.10, 1.90, 2.50, 3.00, 1.96]                 # T3 non regge nelle due metà
-    due_meta = np.ones(k, dtype=bool)
-    due_meta[3] = False
-    tabella = pd.DataFrame({"candidato": nomi, "direction": 1, "eventi": 500, "scarto_atr": t * 0.01,
-                            "costo_atr": 0.02, "t_netto": t, "due_meta": due_meta, "incertezza_blocchi": False},
-                           columns=rosa_lista.MISURA)
-    serie = {n: pd.Series(rng.normal(size=400), index=np.arange(400)) for n in nomi}       # indipendenti
-    n = k * blocco
-    segnali = {"X": {}}
-    for i, nome in enumerate(nomi):                          # ogni trigger sulle sue barre: famiglie diverse
-        m = np.zeros(n, dtype=bool)
-        m[i * blocco: i * blocco + blocco // 2] = True
-        segnali["X"][nome] = np.packbits(m)
-    basi = {"X": {"n": n}}
-    da = {nome: (nome, 1) for nome in nomi}
-    vera = rosa_lista.misura_trigger
-    rosa_lista.misura_trigger = lambda *a, **kw: {16: (tabella, serie)}
-    try:
-        rose = misura_rosa(basi, segnali, da, REGOLE, n, 96, SOGLIA)
-    finally:
-        rosa_lista.misura_trigger = vera
-    r = rose[16].set_index("candidato").loc[nomi]
-    attese = (t >= SOGLIA) & due_meta
-    bh = benjamini_hochberg(np.array([_p_una_coda(x) for x in t]), 0.2)
-    check("S1. entra chi ha t netto ≥ 1,96 e le due metà: le candidate sono esattamente quelle, e tutte nella rosa "
-          "(famiglie e rho diversi); T0 (t 2,10) e T4 (t 1,96) entrano, T1 (1,90) no, T3 (3,00 ma non regge in una metà) "
-          "no", np.array_equal(r["candidata"].to_numpy(dtype=bool), attese)
-          and np.array_equal(r["nella_rosa"].to_numpy(dtype=bool), attese)
-          and bool(r.loc["T0", "nella_rosa"]) and bool(r.loc["T4", "nella_rosa"]) and not r.loc["T1", "nella_rosa"]
-          and not r.loc["T3", "nella_rosa"], f"{int(attese.sum())} nella rosa")
-    check("S2. con il BH di prima (20% su 300 misurati) T0 e T4 sarebbero rimasti fuori: la regola è cambiata",
-          not bh[0] and not bh[4] and int(bh.sum()) < int(attese.sum()), f"BH: {int(bh.sum())}")
-    check("S3. chi resta fuori dice perché: «t netto sotto 1,96» o «non positiva al netto in una delle due metà»",
-          r.loc["T1", "perche"] == "t netto sotto 1,96"
-          and r.loc["T3", "perche"] == "non positiva al netto in una delle due metà"
-          and "p" not in rose[16].columns and "bh" not in rose[16].columns)
+    sa, sb = (_classifica({m: d}, piantato).loc[("long", G)] for m, d in ((BTC, a), (ETH, b)))
+    ins = _classifica({BTC: a, ETH: b}, piantato).loc[("long", G)]
+    pesata = (sa["lordo_atr"] * sa["eventi"] + sb["lordo_atr"] * sb["eventi"]) / (sa["eventi"] + sb["eventi"])
+    check("C3. due monete: gli eventi si sommano e il guadagno è la media delle due pesata sugli eventi",
+          ins["eventi"] == sa["eventi"] + sb["eventi"] and abs(ins["lordo_atr"] - pesata) < 1e-12,
+          f"{sa['lordo_atr']:.4f} e {sb['lordo_atr']:.4f} → {ins['lordo_atr']:.4f}")
+    gio = _classifica({BTC: a, ETH: b.iloc[5000:]}, piantato).loc[("long", G)]
+    check("C4. una moneta più giovane nella lista: i suoi eventi si sommano a quelli dell'altra, nessun errore",
+          sa["eventi"] < gio["eventi"] < ins["eventi"])
+    # 4. short = long col segno cambiato, lo stesso costo; un generato scatta sulle stesse barre dei due lati
+    gen_l = [n for (lato, n) in una.index if lato == "long" and n in trigger_generati() and ("short", n) in una.index]
+    opposti = all(una.loc[("short", n), "lordo_atr"] == -una.loc[("long", n), "lordo_atr"]
+                  and una.loc[("short", n), "costo_atr"] == una.loc[("long", n), "costo_atr"]
+                  and una.loc[("short", n), "eventi"] == una.loc[("long", n), "eventi"] for n in gen_l)
+    check("C5. un generato: lo short è il long col segno cambiato, con lo stesso costo e gli stessi eventi; sopra zero al "
+          "più su un lato", opposti and len(gen_l) > 10
+          and not any(una.loc[("short", n), "posto"] > 0 and una.loc[("long", n), "posto"] > 0 for n in gen_l),
+          f"{len(gen_l)} generati")
 
 
 def collaudi_valutatore():
@@ -466,7 +314,9 @@ def _cfg(processi=1):
     cfg["confini"] = dict(CONFINI)
     cfg["blocchi"] = {k: v for k, v in cfg["blocchi"].items()
                       if k in ("E47", "E5", "DONCHIAN", "RSI_RIENTRO", "F3_VOLUME_ABOVE_AVG", "ADX", "X0")}
-    cfg["rosa"]["min_eventi"] = 60
+    cfg["classifica"]["min_eventi"] = 60
+    cfg["portafoglio"] = {"long": ["E47", "E5", "DONCHIAN", "RSI_RIENTRO"], "short": ["E47", "E5", "DONCHIAN", "RSI_RIENTRO"]}
+    cfg["durata"] = {"long": 16, "short": 16}
     cfg["qualita_1"]["trade_min"] = 30
     cfg["budget"].update({"teorie_turno_2": 2, "teorie_passo_2": 3, "totale": 100_000})
     cfg["altopiano"]["prove_max"] = 10
@@ -487,27 +337,30 @@ def collaudi_ricerca():
         cfg = _cfg()
         e = lancia(cfg, A, verbose=False, data=DATA)
         csv = pd.read_csv(registro.FileProve(e.cartella).percorso, dtype=str, keep_default_na=False)
-        check("L1. la ricerca su due monete finisce; la cartella è quella della lista; la rosa è salvata (S2)", e.finita
+        check("L1. la ricerca su due monete finisce; la cartella è quella della lista; lo studio è salvato accanto", e.finita
               and os.path.basename(os.path.dirname(e.cartella)) == "BINANCE_PERP_BTCUSDT+ETHUSDT_M15"
               and nome_lista([BTC, ETH]) == "BINANCE_PERP_BTCUSDT+ETHUSDT"
-              and os.path.exists(os.path.join(e.cartella, FILE_ROSA)), f"imbuto {e.imbuto}")
-        check("L2. una strategia è una riga sola nel conto (per pezzo), con due monete: nessuna riga per moneta",
+              and os.path.exists(os.path.join(cartella_studio(cfg, A), FILE_STUDIO)), f"imbuto {e.imbuto}")
+        check("L2. una strategia è una riga sola nel conto (per pezzo), con due monete: nessuna riga per moneta; il conto "
+              "della lista = le prove della ricerca + una per trigger e lato della classifica",
               not csv.duplicated(["id_ricerca", "pezzo", "id_strategia"]).any() and len(csv) == e.prove
-              == registro.conto_prove(A, [BTC, ETH], "M15") and registro.conto_prove(A, [BTC], "M15") == 0
-              and "ev_atr" in csv.columns, f"{len(csv)} prove")
+              and registro.conto_prove(A, [BTC, ETH], "M15") == e.prove + len(e.classifica)
+              and registro.conto_prove(A, [BTC], "M15") == 0 and "ev_atr" in csv.columns,
+              f"{len(csv)} prove, {len(e.classifica)} nella classifica")
         pezzi = carica_pezzi([BTC, ETH], "M15", Confini.da_config(CONFINI), S)
-        rifatta = prepara(cfg, pezzi)
-        letta = prepara(cfg, pezzi, cartella_ricerca=e.cartella)
-        check("L3. la cella 2 con la rosa salvata = la rosa rifatta: stessi valori degeneri, rosa, trigger tenuti, teorie e "
-              "budget (S2)", letta.rosa_letta and not rifatta.rosa_letta
-              and json.loads(registro.json_riga(letta.rosa)) == json.loads(registro.json_riga(rifatta.rosa))
+        rifatta = prepara(cfg, pezzi, S)
+        letta = prepara(cfg, pezzi, A)
+        check("L3. la ricerca con lo studio salvato = lo studio rifatto: stessi valori degeneri, classifica, trigger tenuti, "
+              "teorie e budget", letta.studio_letto and not rifatta.studio_letto
+              and json.loads(registro.json_riga(letta.classifica.to_dict("records")))
+              == json.loads(registro.json_riga(rifatta.classifica.to_dict("records")))
               and letta.rimaste == rifatta.rimaste and letta.tolte == json.loads(registro.json_riga(rifatta.tolte))
               and letta.tenuti == rifatta.tenuti and [t.id for t in letta.teorie] == [t.id for t in rifatta.teorie]
-              and letta.budget_massimo == rifatta.budget_massimo, f"{len(rifatta.rosa)} righe della rosa")
+              and letta.budget_massimo == rifatta.budget_massimo, f"{len(rifatta.classifica)} righe della classifica")
         a = lancia(cfg, R, ferma_dopo=2, verbose=False, data=DATA)      # §15: al netto 4 + 3 teorie in tutto
         b = lancia(cfg, R, ferma_dopo=2, verbose=False, data=DATA)
         c = lancia(cfg, R, verbose=False, data=DATA)
-        check("L4. fermata e ripresa = corsa unica, bit per bit (rosa salvata, turni, altopiano, selezione, prove)",
+        check("L4. fermata e ripresa = corsa unica, bit per bit (turni, altopiano, selezione, prove)",
               not a.finita and not b.finita and c.finita and _file(c) == _file(e),
               f"finite {a.finita}, {b.finita}, {c.finita}; file diversi "
               f"{sorted(n for n in set(_file(c)) | set(_file(e)) if _file(c).get(n) != _file(e).get(n))}")
@@ -519,11 +372,11 @@ def collaudi_ricerca():
               f"diversi: {diversi}")
         ew = lancia(cfg, W, verbose=False, data=DATA)
         check("L6. la cassaforte di ETH avvelenata (prezzi × 3): passi 1–7 identici al bit, nessuna barra di cassaforte "
-              "letta prima della cella 5", _file(ew) == _file(e))
-        # la cassaforte e la cella 6 su due monete
+              "letta prima della cella 7", _file(ew) == _file(e))
+        # la cassaforte e la cella 8 su due monete
         scelte = list(e.selezione.scelte["id_strategia"])
         tutte = list(e.selezione.tabella["id_strategia"])
-        if not scelte and tutte:                       # per collaudare la cella 6 serve una strategia entrata
+        if not scelte and tutte:                       # per collaudare la cella 8 serve una strategia entrata
             p = os.path.join(e.cartella, "selezione.json")
             dati = json.loads(_leggi(p))
             dati["tabella"][0]["esito"] = "scelta"
@@ -547,7 +400,7 @@ def collaudi_ricerca():
             tab_is = mm_out["tabella_is"]
             st = _zitto(ses.stress_test, ss, mm_out, simulazioni=1000)
             ver = _zitto(ses.verifica_trade, ss)
-            check("L8. la cella 6 su due monete: il money management sui trade di tutte e due in ordine d'ingresso, con "
+            check("L8. la cella 8 su due monete: il money management sui trade di tutte e due in ordine d'ingresso, con "
                   "ingresso, uscita, giorno e i lotti di ogni moneta; lo stress test a giorni interi; la verifica moneta "
                   "per moneta, ogni regola OK", set(tab_is["moneta"]) == {BTC, ETH}
                   and pd.DatetimeIndex(tab_is["ingresso"]).is_monotonic_increasing
@@ -563,8 +416,7 @@ def collaudi_ricerca():
 def esegui() -> int:
     t0 = time.perf_counter()
     collaudi_orologio()
-    collaudi_rosa()
-    collaudi_soglia()
+    collaudi_classifica()
     collaudi_valutatore()
     collaudi_mm()
     collaudi_ricerca()

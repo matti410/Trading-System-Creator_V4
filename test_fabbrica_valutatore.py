@@ -28,14 +28,14 @@ from engine.fabbrica import sintetici
 from engine.fabbrica.blocchi import blocchi_da_config
 from engine.fabbrica.cache import BARRE_FINESTRA_SOGLIE, Cache
 from engine.fabbrica.config import BLOCCHI_P_L2, config_standard
-from engine.fabbrica.dati import Confini, carica_pezzi
+from engine.fabbrica.dati import Confini, carica_pezzi, indicatori_fabbrica
 from engine.fabbrica.generatore import (ControlloDegenerazione, Teoria, disponibile, lati_config, teorie_turno_1,
                                         teorie_turno_2, togli_degeneri)
 from engine.fabbrica.ottimizzatore import Categoria
 from engine.fabbrica.valutatore import (Costi, Misure, Strategia, Valutatore, ValutatoreLista, id_strategia, misure_lista, obiettivo,
                                         qualita_1, trade_completi)
 from engine.giudizio import t_stat
-from engine.indicatori import aggiungi_indicatori
+
 from engine.metriche import bp_per_trade
 
 warnings.simplefilter("ignore")
@@ -65,7 +65,7 @@ def _prepara(cartella, symbol, prezzo, seme):
     cfg["blocchi"].update({u: {"perc_stop": [70, 80, 90, 95], "target": [None, 90]} for u in ("X0", "X3", "X1")})
     pezzi = carica_pezzi([symbol], "M15", Confini.da_config(cfg["confini"]), cartella)[symbol]
     costi = pezzi.costi("ricerca")
-    dfi = aggiungi_indicatori(pezzi.ricerca)
+    dfi = indicatori_fabbrica(pezzi.ricerca)
     cache = Cache(dfi, 800)
     blocchi = blocchi_da_config(cfg)
     lati = lati_config(cfg)

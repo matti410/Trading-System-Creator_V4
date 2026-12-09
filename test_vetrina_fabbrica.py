@@ -1,6 +1,7 @@
 """
 Suite di collaudo delle funzioni delle celle del notebook della fabbrica (engine/vetrina_fabbrica.py, docs/82 §7,
-lavoro L5a): ogni cella su una cartella sintetica, rieseguita, con campi sbagliati.
+lavoro L5a; dal 08/12 le celle 1–3 di docs/89: classifica, curva, ricerca): ogni cella su una cartella sintetica,
+rieseguita, con campi sbagliati.
 
 Si lancia da terminale, dalla cartella del progetto:
 
@@ -29,9 +30,10 @@ from engine import vetrina_fabbrica as vf
 from engine.fabbrica import registro, sintetici
 from engine.fabbrica.blocchi import LIMITE_LOGICO
 from engine.fabbrica.cassaforte import ESITO, INGRESSO
-from engine.fabbrica.config import cartella_asset, config_standard
+from engine.fabbrica.config import blocchi_esclusi, cartella_asset, config_standard
 from engine.fabbrica.generatore import stato_registro
-from engine.fabbrica.ricerca import FASE_ROSA, NESSUN_TRIGGER, lancia
+from engine.fabbrica.dati import Confini
+from engine.fabbrica.ricerca import FASE_CLASSIFICA, Studio, lancia
 
 warnings.simplefilter("ignore")
 matplotlib.use("Agg")
@@ -41,8 +43,8 @@ DATA = "20260101"
 ORA_FISSA = "2026-01-01T00:00:00+00:00"
 CONFINI = {"inizio": "2024-01-01 00:00", "ricerca_ore": 3000, "selezione_ore": 2000, "cassaforte_ore": 500}
 # docs/82 §12: con i valori standard ADX 14 sopra 25 è vero quasi sempre sul mercato sintetico ed esce come degenere;
-# TREND_CONTEXT dà il secondo filtro al turno 2
-BLOCCHI = ("DONCHIAN", "RSI_RIENTRO", "F3_VOLUME_ABOVE_AVG", "ADX", "TREND_CONTEXT", "X0", "X3")
+# TREND_CONTEXT dà il secondo filtro al turno 2. X3 non è più nella config standard (docs/89 §3 passo 7): scritta a mano
+BLOCCHI = ("DONCHIAN", "RSI_RIENTRO", "E5", "F3_VOLUME_ABOVE_AVG", "ADX", "TREND_CONTEXT", "X0", "X3")
 ESITI: list[bool] = []
 
 
@@ -64,13 +66,46 @@ def _zitto(funzione, *a, **k):
         return funzione(*a, **k)
 
 
-def _cfg(timeframe="M15", confini=CONFINI, blocchi=BLOCCHI):
-    cfg = config_standard([SPOT], timeframe, seme=0, processi=1)
-    cfg["confini"] = dict(confini)
-    cfg["blocchi"] = {k: v for k, v in cfg["blocchi"].items() if k in blocchi}
-    cfg["qualita_1"]["trade_min"] = 30
-    cfg["budget"].update({"teorie_turno_2": 4, "teorie_passo_2": 4})
+def _ridotta(cfg, blocchi=BLOCCHI):
+    """La config della cella 1 ridotta per il collaudo: solo i blocchi di `blocchi`, 30 trade, budget piccoli."""
+    cfg = dict(cfg, blocchi={**{k: v for k, v in cfg["blocchi"].items() if k in blocchi},
+                             **{k: {} for k in blocchi if k not in cfg["blocchi"]}})
+    cfg["qualita_1"] = dict(cfg["qualita_1"], trade_min=30)
+    cfg["budget"] = dict(cfg["budget"], teorie_turno_2=4, teorie_passo_2=4)
     return cfg
+
+
+@contextlib.contextmanager
+def _cella_1(confini=CONFINI, blocchi=BLOCCHI, ritocchi=None):
+    """
+    La cella 1 con i confini scritti (`confini`; None = quelli calcolati da confini_standard sull'ultima barra) e la
+    config ridotta ai blocchi di `blocchi` (None = la config standard intera). `ritocchi` = {sezione: {chiave: valore}}
+    sulla config. Solo per il collaudo: il notebook non ha questi campi.
+    """
+    import engine.fabbrica.config as cfg_mod
+    from engine.fabbrica.config import controlla_config
+    veri_confini, vero_studio = cfg_mod.confini_standard, vf._studio
+
+    def studio(*a, **k):
+        config, pezzi, dfs = vero_studio(*a, **k)
+        if blocchi is not None:
+            config = _ridotta(config, blocchi)
+        for sezione, valori in (ritocchi or {}).items():
+            config = dict(config, **{sezione: {**config[sezione], **valori}})
+        return controlla_config(config), pezzi, dfs
+
+    if confini is not None:
+        cfg_mod.confini_standard = lambda *a, **k: dict(confini)
+    vf._studio = studio
+    try:
+        yield
+    finally:
+        cfg_mod.confini_standard, vf._studio = veri_confini, vero_studio
+
+
+def _classifica(d, tf="M15", **k):
+    """La cella 1 come la scrive il notebook: BYBIT SPOT ETH, H teorico 16 barre, 1 processo."""
+    return vf.classifica(d, "BYBIT", "SPOT", "ETH", tf, orizzonte=k.pop("orizzonte", 16), processi=1)
 
 
 def _mercato(minuti=15, confini=CONFINI, extra=100):
@@ -147,11 +182,11 @@ def esegui() -> int:
     vf._scarica = _con_exchange(_Exchange())          # la suite non va in rete: l'exchange non risponde
     try:
         with tempfile.TemporaryDirectory() as radice:
-            r, conf = _celle(radice)
+            r, st = _celle(radice)
             _d1(radice)
             _dati_e_confini(radice)
             _volume_comprato(radice)
-            _c2(radice, r, conf)
+            _c2(radice, r, st)
             _s3(radice)
     finally:
         registro.adesso = registro_adesso
@@ -165,7 +200,7 @@ def esegui() -> int:
 
 
 def _celle(radice):
-    print("Avvio e 1 · Configura")
+    print("Avvio e 1 · Dati e classifica")
     d = os.path.join(radice, "M15")
     df = _mercato()
     sintetici.scrivi_storico(d, SPOT, "M15", df)
@@ -177,34 +212,53 @@ def _celle(radice):
 
     vuota = os.path.join(radice, "vuota")
     os.makedirs(vuota)
-    cfg = _cfg()
-    ferma = errore(lambda: _zitto(vf.configura, vuota, "BYBIT", "SPOT", "ETH", "M15", 1, cfg, DATA), ValueError,
-                   "La cella si ferma")
     corta = os.path.join(radice, "corta")
     sintetici.scrivi_storico(corta, SPOT, "M15", df.iloc[: len(df) // 2])
-    ferma_corta = errore(lambda: _zitto(vf.configura, corta, "BYBIT", "SPOT", "ETH", "M15", 1, cfg, DATA), ValueError,
-                         "La cella si ferma")
-    check("3. senza dati, o con dati che non coprono la cassaforte: la cella si ferma e dice perché; nessuna cartella "
-          "di ricerca scritta", ferma and ferma_corta and _nessuna_ricerca(vuota) and _nessuna_ricerca(corta))
-    check("4. un symbol fuori tabella o un timeframe non previsto: errore",
-          errore(lambda: vf.configura(d, "KRAKEN", "SPOT", "ETH", "M15")) and errore(
-              lambda: vf.configura(d, "BYBIT", "SPOT", "ETH", "M2")))
+    with _cella_1():
+        ferma = errore(lambda: _zitto(_classifica, vuota), ValueError, "La cella si ferma")
+        ferma_corta = errore(lambda: _zitto(_classifica, corta), ValueError, "La cella si ferma")
+    check("3. senza dati, o con dati che non coprono la cassaforte: la cella 1 si ferma e dice perché; nessuna cartella "
+          "scritta", ferma and ferma_corta and _nessuna_ricerca(vuota) and _nessuna_ricerca(corta))
+    check("4. un symbol fuori tabella, un timeframe non previsto o un H teorico non intero: errore",
+          errore(lambda: vf.classifica(d, "KRAKEN", "SPOT", "ETH", "M15"))
+          and errore(lambda: vf.classifica(d, "BYBIT", "SPOT", "ETH", "M2"))
+          and errore(lambda: vf.classifica(d, "BYBIT", "SPOT", "ETH", "M15", orizzonte=2.5)))
 
-    conf = _zitto(vf.configura, d, "BYBIT", "SPOT", "ETH", "M15", 1, cfg, DATA)
-    prove_cella_1 = _prove_rosa(d, conf.id_ricerca)
-    conf2 = _zitto(vf.configura, d, "BYBIT", "SPOT", "ETH", "M15", 1, cfg, "20270101")
-    check("5. Configura: ricerca nuova, poi la stessa cella rieseguita (anche un altro giorno) dà la stessa ricerca",
-          conf.nuova and not conf2.nuova and conf.id_ricerca == conf2.id_ricerca and conf.teorie > 0
-          and conf.budget_massimo > 0 and 0 < conf.stima_minuti[0] <= conf.stima_minuti[1]
-          and len(conf.esclusi) == 78 - 7)
-    check("5b. S4 (docs/82 §15): la cella 1 scrive già le prove della rosa nel conto, una per trigger misurato e "
-          "orizzonte; rieseguita non le scrive due volte", prove_cella_1 == len(conf.rosa) > 0
-          and _prove_rosa(d, conf.id_ricerca) == len(conf.rosa), f"{prove_cella_1} prove della rosa")
-    senza_u = dict(cfg, blocchi={k: v for k, v in cfg["blocchi"].items() if k not in ("X0", "X3")})
-    check("6. se non resta un'uscita la cella si ferma", errore(
-        lambda: _zitto(vf.configura, d, "BYBIT", "SPOT", "ETH", "M15", 1, senza_u, DATA), ValueError, "un'uscita"))
+    with _cella_1():
+        st, testo_1 = _parlato(_classifica, d)
+        st2 = _zitto(_classifica, d)
+    prove_cella_1 = _prove_studio(st)
+    sopra = st.classifica[st.classifica["posto"] > 0]
+    check("5. 1 · Dati e classifica: lo studio nuovo, poi la stessa cella rieseguita lo rilegge (stessa cartella, stessa "
+          "classifica); la classifica sul solo lato long dello spot, H teorico 16 barre; i blocchi tolti sono quelli "
+          "del timeframe e i filtri di flusso (Bybit)",
+          not st.letto and st2.letto and st.cartella == st2.cartella and st.classifica.equals(st2.classifica)
+          and len(st.classifica) > 0 and set(st.classifica["lato"]) == {"long"} and len(sopra) > 0
+          and st.config["classifica"]["orizzonte"] == 16 and st.esclusi == blocchi_esclusi("M15", [SPOT])
+          and "Classifica a 16 barre, pezzo di ricerca, prima dei costi: " in testo_1 and "(riletta)" not in testo_1,
+          f"{len(st.classifica)} misurati, {len(sopra)} sopra zero")
+    check("5b. docs/89 §6: la cella 1 scrive nel conto una prova per trigger e lato misurato; rieseguita non le "
+          "scrive due volte", prove_cella_1 == len(st.classifica) > 0 and _prove_studio(st2) == prove_cella_1,
+          f"{prove_cella_1} prove della classifica")
+    senza_u = tuple(b for b in BLOCCHI if b not in ("X0", "X3"))
+    with _cella_1(blocchi=senza_u):
+        ferma_u = errore(lambda: _zitto(_classifica, d), ValueError, "un'uscita")
+    check("6. se non resta un'uscita la cella 1 si ferma", ferma_u)
 
-    print("\n2 · La ricerca")
+    print("\n2 · Portafoglio e curva")
+    pf, testo_2 = _parlato(vf.curva, st, quanti_long=2, quanti_short=0)
+    H = st.config["classifica"]["orizzonte"]
+    file_curva = os.path.join(st.cartella, f"curva_L{len(pf.portafoglio[1])}_S0.csv")
+    letta = pd.read_csv(file_curva) if os.path.exists(file_curva) else pd.DataFrame()
+    check("6b. il portafoglio = i primi 2 long sopra zero della classifica; la curva da 1 a 2 × H barre, salvata nella "
+          "cartella dello studio; il testo dice di scegliere le durate e andare alla 3",
+          pf.portafoglio[1] == list(sopra["blocco"].head(2)) and not pf.portafoglio.get(-1)
+          and list(pf.curva["H"]) == list(range(1, 2 * H + 1)) and len(letta) == len(pf.curva)
+          and "vai alla 3" in testo_2, str(pf.portafoglio))
+    check("6c. un portafoglio vuoto (0 long e 0 short): la cella 2 si ferma e dice perché",
+          errore(lambda: _zitto(vf.curva, st, quanti_long=0, quanti_short=0), ValueError, "il portafoglio è vuoto"))
+
+    print("\n3 · La ricerca")
     righe = []
     vero = vf._stampa_avanzamento
 
@@ -218,7 +272,7 @@ def _celle(radice):
 
     vf._stampa_avanzamento = spia
     try:
-        r = _zitto(vf.ricerca, conf)
+        r, testo_3 = _parlato(vf.ricerca, pf, orizzonte_long=16, orizzonte_short=8, data=DATA)
     finally:
         vf._stampa_avanzamento = vero
     with open(os.path.join(r.cartella, vf.FILE_RIEPILOGO), encoding="utf-8") as f:
@@ -232,32 +286,39 @@ def _celle(radice):
           and righe[-1]["prove"] + r.imbuto["altopiano"] == r.prove
           and max(x["numero"] for x in righe if x["fase"] == "turno 1") == r.imbuto["turno_1"],
           "le ultime prove sono quelle della selezione, una per sopravvissuta")
-    entrano = [x for x in conf.rosa if x["nella_rosa"]]
-    check("8. riepilogo.json: imbuto, prove, lo stesso elenco dei blocchi tolti della cella 1 e i trigger della rosa",
-          riep["imbuto"] == r.imbuto and riep["prove"] == r.prove and riep["blocchi_esclusi"] == conf.esclusi
-          and riep["finita"] and riep["rosa_entrano"] == json.loads(registro.json_riga(entrano)) and entrano
-          and riep["rosa_prove"] == len(conf.rosa) > 0)
+    check("8. riepilogo.json: imbuto, prove, lo stesso elenco dei blocchi tolti della cella 1, la classifica, il "
+          "portafoglio e la durata dei due lati",
+          riep["imbuto"] == r.imbuto and riep["prove"] == r.prove and riep["blocchi_esclusi"] == st.esclusi
+          and riep["finita"] and riep["classifica"] == {"orizzonte": 16, "misurati": len(st.classifica)}
+          and riep["portafoglio"] == {"long": pf.portafoglio[1], "short": []}
+          and riep["durata"] == {"long": 16, "short": 8}
+          and "Durata dell'uscita: 16 barre long, 8 barre short." in testo_3 and "Turno 1: " in testo_3)
     righe.clear()
-    r2 = _zitto(vf.ricerca, conf)
-    check("9. rieseguita: riprende da dove era, nessuna prova in più, stesso imbuto; le prove della rosa sono ancora "
-          "quelle della cella 1 (S4: la 2 non le riscrive)",
-          r2.prove == r.prove and r2.imbuto == r.imbuto and not righe and _prove_rosa(d, conf.id_ricerca) == len(conf.rosa))
-    e_ref = lancia(cfg, os.path.join(radice, "senza_avanzamento"), verbose=False, data=DATA) if _copia(
-        d, os.path.join(radice, "senza_avanzamento")) else None
+    r2 = _zitto(vf.ricerca, pf, orizzonte_long=16, orizzonte_short=8, data="20270101")
+    check("9. rieseguita (anche un altro giorno): riprende da dove era, nessuna prova in più, stesso imbuto; le prove "
+          "della classifica sono ancora quelle della cella 1",
+          r2.id_ricerca == r.id_ricerca and r2.prove == r.prove and r2.imbuto == r.imbuto and not righe
+          and _prove_studio(st) == prove_cella_1)
+    e_ref = lancia(vf.config_ricerca(pf, 16, 8), os.path.join(radice, "senza_avanzamento"), verbose=False,
+                   data=DATA) if _copia(d, os.path.join(radice, "senza_avanzamento")) else None
     check("10. avanzamento non cambia la ricerca: la stessa senza avanzamento ha le stesse tabelle",
           e_ref is not None and e_ref.passo_1.equals(r.passo_1) and e_ref.passo_2.equals(r.passo_2)
           and e_ref.selezione.tabella.equals(r.selezione.tabella))
+    check("10b. H di un lato non intero: la cella 3 si ferma prima di ogni calcolo",
+          errore(lambda: _zitto(vf.ricerca, pf, orizzonte_long=0, orizzonte_short=8), ValueError, "H long"))
 
-    print("\n3 · L'imbuto e 4 · Le strategie rimaste")
+    print("\n4 · L'imbuto e 5 · Le strategie rimaste")
     imb = _zitto(vf.imbuto, r)
-    check("11. l'imbuto ha la rosa in testa, poi i passi della ricerca, con i due turni, e la cassaforte ancora a zero",
-          list(imb["quante"])[:10] == [r.imbuto[k] for k in ("rosa_misurati", "rosa_entrano", "turno_1",
+    check("11. l'imbuto ha la classifica e il portafoglio in testa, poi i passi della ricerca, con i due turni, e la "
+          "cassaforte ancora a zero",
+          list(imb["quante"])[:10] == [r.imbuto[k] for k in ("classifica", "portafoglio", "turno_1",
                                                                "turno_1_tenute", "turno_2", "turno_2_tenute",
                                                                "passo_2", "altopiano", "selezione", "scelte")]
-          and list(imb["passo"])[:4] == ["rosa: trigger misurati", "rosa: trigger nella ricerca", "turno 1: teorie",
+          and list(imb["passo"])[:4] == ["classifica: trigger misurati", "portafoglio: trigger", "turno 1: teorie",
                                          "turno 1: tenute"]
+          and r.imbuto["classifica"] == len(st.classifica) and r.imbuto["portafoglio"] == len(pf.portafoglio[1])
           and list(imb["quante"])[10:] == [0, 0])
-    # (15/11) i motivi di scarto della 3 raggruppati per tipo: una riga per tipo, con il numero
+    # (15/11) i motivi di scarto della 4 raggruppati per tipo: una riga per tipo, con il numero
     # sul mercato sintetico le scartate possono mancare: la selezione di prova ha i motivi di XRP perp H1 del 15/11
     import dataclasses
     from types import SimpleNamespace
@@ -285,7 +346,7 @@ def _celle(radice):
             "budget dell'altopiano finito (60 prove)": "budget dell'altopiano finito (60 prove)",
             "nessuna strategia passa la condizione 1": "nessuna strategia passa la condizione 1"}
     sbagliati = {k: vf.tipo_motivo(k) for k, v in casi.items() if vf.tipo_motivo(k) != v}
-    check("11b. (15/11) i motivi di scarto della 3 per tipo: una riga per tipo con il numero (per esempio «condizione 2, "
+    check("11b. (15/11) i motivi di scarto della 4 per tipo: una riga per tipo con il numero (per esempio «condizione 2, "
           "meno di 50 trade»), non una per valore; la somma è il numero delle scartate (dal 20/11, docs/82 §14.3, "
           "senza P(EV<0))",
           not sbagliati and sel["motivo"].is_unique and int(sel["quante"].sum()) == len(scartate)
@@ -296,22 +357,15 @@ def _celle(radice):
     check("12. le strategie rimaste numerate da 1, prima le scelte; ogni riga ha la regola in parole",
           list(tab["numero"]) == list(range(1, len(tab) + 1)) and ordine == sorted(ordine)
           and all(x.startswith("Entra ") for x in tab["regola"]))
-    colonne_g = ["EV gemello ricerca (mediana)", "gemelli meglio ricerca (su 50)", "EV gemello selezione (mediana)",
-                 "gemelli meglio selezione (su 50)"]
-    gem_ok = all(c in tab.columns for c in colonne_g) and all(
-        tab.loc[tab["id_strategia"] == i, "gemelli meglio selezione (su 50)"].iloc[0] == r.gemello[i]["selezione"]["meglio"]
-        and tab.loc[tab["id_strategia"] == i, "EV gemello ricerca (mediana)"].iloc[0] == r.gemello[i]["ricerca"]["ev_mediana"]
-        for i in tab["id_strategia"])
-    check("12b. (docs/82 §16, parte B) la 4 ha quattro colonne del gemello, una riga per strategia, scartate comprese: EV "
-          "mediano dei gemelli e quanti gemelli fanno meglio, su ricerca e su selezione (da gemello.json)",
-          gem_ok and set(r.gemello) == set(tab["id_strategia"]), str([c for c in colonne_g if c not in tab.columns]))
+    check("12b. (docs/88 §2) il gemello non c'è più: nessuna colonna del gemello nella 5",
+          not any("gemell" in c for c in tab.columns))
 
-    print("\n5 · La cassaforte")
+    print("\n7 · La cassaforte")
     prima = _registro_bytes(d)
     vuoto = _zitto(vf.cassaforte, r, "")
     check("13. campo vuoto: non entra niente, il registro non cambia", vuoto is None and _registro_bytes(d) == prima)
     import inspect
-    check("14. (10/11) nessuna frase di conferma: la cella 5 ha solo il campo dei numeri",
+    check("14. (10/11) nessuna frase di conferma: la cella 7 ha solo il campo dei numeri",
           list(inspect.signature(vf.cassaforte).parameters) == ["r", "strategie"] and not hasattr(vf, "FRASE_CONFERMA"))
     fam = tab[tab["esito"] != "scelta"]
     non_scelta = (errore(lambda: _zitto(vf.cassaforte, r, str(int(fam["numero"].iloc[0]))))
@@ -321,11 +375,10 @@ def _celle(radice):
     c = _zitto(vf.cassaforte, r, "tutte le scelte")
     scelte = list(tab[tab["esito"] == "scelta"]["id_strategia"])
     n_ingressi = len(_eventi(d, INGRESSO))
-    check("16. «tutte le scelte»: entrano le scelte, un ingresso e un esito nel registro; il gemello in cassaforte per "
-          "ognuna (docs/82 §16), nella tabella e nell'esito",
+    check("16. «tutte le scelte»: entrano le scelte, un ingresso e un esito nel registro; niente gemello (docs/88 §2)",
           c is not None and sorted(c.trade) == sorted(scelte) and n_ingressi == 1 and len(_eventi(d, ESITO)) == 1
-          and sorted(c.gemello) == sorted(scelte) and {"ev_gemello", "gemelli_meglio"} <= set(c.tabella.columns)
-          and all("gemelli_meglio" in x for x in _eventi(d, ESITO)[0]["risultati"]))
+          and not any("gemell" in x for x in c.tabella.columns)
+          and not any("gemelli_meglio" in x for x in _eventi(d, ESITO)[0]["risultati"]))
     c2 = _zitto(vf.cassaforte, r, "tutte le scelte")
     dopo = _registro_bytes(d)
     c3 = _zitto(vf.cassaforte, r, "")
@@ -337,7 +390,7 @@ def _celle(radice):
     check("18. l'imbuto legge la cassaforte dal registro: entrate e passate",
           list(imb2["quante"])[10] == len(scelte) and list(imb2["quante"])[11] == int((c.tabella["esito"] == "passa").sum()))
 
-    print("\n6 · MM, stress test e verifica dei trade")
+    print("\n8 · MM, stress test e verifica dei trade")
     catalogo = stato_registro()
     numero = int(tab[tab["id_strategia"] == scelte[0]]["numero"].iloc[0])
     check("19. un trade da vedere scritto male, o una strategia non entrata: errore prima di ogni calcolo",
@@ -357,21 +410,21 @@ def _celle(radice):
           and salvato["verifica"]["regole"] and salvato["mm"]["percentuale"] == out["mm"]["f"]
           and salvato["stress"]["controllo"] and stato_registro() == catalogo,
           f"{len(out['verifica']['regole'])} regole")
-    check("21. nella 6 nessun rimando alle schermate del Lab e nessun nome FAB_SES_…: la lente dice il nome del blocco",
+    check("21. nella 8 nessun rimando alle schermate del Lab e nessun nome FAB_SES_…: la lente dice il nome del blocco",
           "schermat" not in visto.lower() and "FAB_SES" not in visto and "Trigger scattato" in visto
-          and any(x in visto for x in ("Donchian", "RSI ", "E5 ·")) and "poi vai alla 7" in visto.lower())
+          and any(x in visto for x in ("Donchian", "RSI ", "E5 ·")) and "poi vai alla 9" in visto.lower())
     from engine.fabbrica import sessione as ses_mod
     vero_stress = ses_mod.stress_test
 
     def rotto(*a, **k):
-        raise RuntimeError("errore a metà della cella 6")
+        raise RuntimeError("errore a metà della cella 8")
 
     ses_mod.stress_test = rotto
     try:
         fermata = errore(lambda: _zitto(vf.mm_e_stress, r, numero, simulazioni=200), RuntimeError)
     finally:
         ses_mod.stress_test = vero_stress
-    check("22. dopo la 6, anche fermata da un errore a metà, le funzioni del Lab sono le stesse e stampano esattamente "
+    check("22. dopo la 8, anche fermata da un errore a metà, le funzioni del Lab sono le stesse e stampano esattamente "
           "i testi di prima; il catalogo è pulito", fermata and all(getattr(vetrina, n) is f for n, f in aiutanti.items())
           and _testi_lab() == lab_prima and stato_registro() == catalogo)
     # (15/11) il valore di 1 pip e di 1 bp con 1 lotto mai «0,00 $»; ogni testo che non era zero resta identico
@@ -381,23 +434,23 @@ def _celle(radice):
     diversi = [v for v in valori if f2(v) not in ("0,00", "-0,00") and fz(v) != f2(v)]
     altri = [None, float("nan"), 3, True, "testo", np.float64(9.123)]
     check("22b. (15/11) il valore di 1 pip e di 1 bp con 1 lotto: 0,000091 e 0,0001 invece di «0,00»; ogni numero che "
-          "non si leggeva zero è scritto identico (il Lab e la Grid Search non cambiano); nella 6 nessun «0,00 $»",
+          "non si leggeva zero è scritto identico (il Lab e la Grid Search non cambiano); nella 8 nessun «0,00 $»",
           fz(0.91 / 10_000) == "0,000091" and fz(0.0001) == "0,0001" and fz(-0.0000123) == "-0,000012"
           and fz(0.0) == "0,00" and not diversi and all(fz(x) == f2(x) for x in altri)
           and "(0,00 $ per pip)" not in visto and "con 1 lotto                                                    0,00 $"
           not in visto, f"{len(valori)} valori, diversi {diversi[:3]}")
 
-    print("\n7 · Le schede")
+    print("\n9 · Le schede")
     fatte = _zitto(vf.schede, r)
     testi = {}
     for m, j in fatte:
         with open(m, encoding="utf-8") as f:
             testi[os.path.basename(m)[:-3]] = f.read()
     con_mm = testi.get(scelte[0], "")
-    check("23. una scheda .md e .json per ogni strategia entrata; quella con la 6 porta verifica e money management, "
-          "le altre dicono «esegui la 6»", len(fatte) == len(scelte) and "Rischio a ogni trade" in con_mm
-          and "esegui la 6" not in con_mm.split("## Blocchi")[0]
-          and all("esegui la 6" in t for k, t in testi.items() if k != scelte[0]))
+    check("23. una scheda .md e .json per ogni strategia entrata; quella con la 8 porta verifica e money management, "
+          "le altre dicono «esegui la 8»", len(fatte) == len(scelte) and "Rischio a ogni trade" in con_mm
+          and "esegui la 8" not in con_mm.split("## Blocchi")[0]
+          and all("esegui la 8" in t for k, t in testi.items() if k != scelte[0]))
     import re
     from engine.fabbrica.schede import _virgola
     cammino = con_mm.split("## Il cammino")[1].split("Decide il test individuale")[0]
@@ -422,7 +475,7 @@ def _celle(radice):
     check("25. i file di questa macchina hanno il nome scritto nell'Avvio (registro_pc2.jsonl, prove_pc2.csv)",
           os.path.exists(os.path.join(cartella_asset(d, [SPOT], "M15"), "registro_pc2.jsonl"))
           and os.path.exists(os.path.join(r.cartella, "prove_pc2.csv")))
-    return r, conf
+    return r, st
 
 
 def _testi_lab() -> str:
@@ -440,12 +493,12 @@ def _testi_lab() -> str:
     return buf.getvalue()
 
 
-def _prove_rosa(d, id_ricerca) -> int:
-    """Le righe della rosa (fase «rosa») nel file delle prove di una ricerca, su questa macchina."""
-    p = registro.FileProve(os.path.join(cartella_asset(d, [SPOT], "M15"), id_ricerca)).percorso
+def _prove_studio(st) -> int:
+    """Le righe della classifica (fase «classifica») nel file delle prove dello studio, su questa macchina."""
+    p = registro.FileProve(st.cartella).percorso
     if not os.path.exists(p):
         return 0
-    return int((pd.read_csv(p, dtype=str, keep_default_na=False)["fase"] == FASE_ROSA).sum())
+    return int((pd.read_csv(p, dtype=str, keep_default_na=False)["fase"] == FASE_CLASSIFICA).sum())
 
 
 def _nessuna_ricerca(cartella) -> bool:
@@ -454,7 +507,7 @@ def _nessuna_ricerca(cartella) -> bool:
 
 
 def _copia(da, a) -> bool:
-    """Lo stesso CSV in un'altra cartella, per una ricerca da capo."""
+    """Lo stesso CSV in un'altra cartella, per una ricerca da capo (lancia rifà lo studio)."""
     os.makedirs(a, exist_ok=True)
     with open(os.path.join(da, f"{SPOT}_M15.csv"), "rb") as f, open(os.path.join(a, f"{SPOT}_M15.csv"), "wb") as g:
         g.write(f.read())
@@ -464,22 +517,17 @@ def _copia(da, a) -> bool:
 def _d1(radice):
     print("\nD1: mostra i blocchi tolti e prosegue")
     d = os.path.join(radice, "D1")
-    # 1.300 giornate di ricerca, come i dati veri (circa 1.276): con i valori standard (docs/82 §12) sulle 700 di
-    # prima tutti i trigger erano troppo rari (Donchian 20 e RSI 14 su D1), e la cella si fermava senza teorie
+    # 1.300 giornate di ricerca, come i dati veri (circa 1.276)
     confini = {"inizio": "2024-01-01 00:00", "ricerca_ore": 24 * 1300, "selezione_ore": 24 * 300,
                "cassaforte_ore": 24 * 100}
     sintetici.scrivi_storico(d, SPOT, "D1", _mercato(1440, confini, extra=5))
-    cfg = config_standard([SPOT], "D1", seme=0, processi=1)
-    cfg["confini"] = confini
-    # docs/82 §14 e §15: su queste 1.300 giornate sintetiche, al netto dei costi, nessun trigger arriva a t 1,96; il
-    # collaudo guarda i blocchi tolti, non la rosa: la soglia del test individuale a 0 (alfa 1)
-    cfg["test_individuale"]["alfa"] = 1.0
-    conf = _zitto(vf.configura, d, "BYBIT", "SPOT", "ETH", "D1", 1, cfg, DATA)
-    tolti = {e["blocco"]: e["tipo"] for e in conf.esclusi}
-    check("26. D1 con la config standard: la cella elenca i 24 blocchi tolti con il motivo (F20 limite logico) e "
-          "prosegue: la ricerca è configurata", conf.teorie > 0 and len(tolti) == 24
-          and tolti.get("F20_SESSION_OVERLAP") == LIMITE_LOGICO and "F20_SESSION_OVERLAP" not in conf.config["blocchi"],
-          f"{conf.teorie} teorie")
+    with _cella_1(confini=confini, blocchi=None):
+        st = _zitto(_classifica, d, "D1")
+    tolti = {e["blocco"]: e["tipo"] for e in st.esclusi}
+    check("26. D1 con la config standard: la cella 1 elenca i 24 blocchi tolti con il motivo (F20 limite logico) e i 10 "
+          "filtri di flusso (Bybit), e prosegue: la classifica c'è", len(st.classifica) > 0 and len(tolti) == 34
+          and tolti.get("F20_SESSION_OVERLAP") == LIMITE_LOGICO and "F20_SESSION_OVERLAP" not in st.config["blocchi"]
+          and "FLUSSO_SBIL_BASSO" in tolti, f"{len(st.classifica)} misurati, {len(tolti)} tolti")
 
 
 def _parlato(funzione, *a, **k):
@@ -493,7 +541,7 @@ def _parlato(funzione, *a, **k):
 
 
 def _dati_e_confini(radice):
-    print("\n1 · Configura: i dati a ogni avvio e i confini sull'ultima barra (09/11)")
+    print("\n1 · Dati e classifica: i dati a ogni avvio e i confini sull'ultima barra (09/11)")
     from engine.fabbrica.config import confini_standard
     d = os.path.join(radice, "giu")
     df = _mercato()
@@ -502,78 +550,75 @@ def _dati_e_confini(radice):
         prima = f.read()
     giu = _Exchange()
     vf._scarica = _con_exchange(giu)
-    conf, testo = _parlato(vf.configura, d, "BYBIT", "SPOT", "ETH", "M15", 1, _cfg(), DATA)
+    with _cella_1():
+        st, testo = _parlato(_classifica, d)
     with open(p, "rb") as f:
         dopo = f.read()
     fino = vf._data(df.index[-1] + pd.Timedelta(minutes=15))
     check("27. exchange irraggiungibile: avviso «exchange non raggiungibile: uso i dati fino a …» con la chiusura "
-          "dell'ultima barra, il CSV resta quello di prima ed è letto: la ricerca è configurata",
-          isinstance(conf, vf.Configurazione) and giu.chiamate > 0 and dopo == prima and conf.barre_ricerca > 0
+          "dell'ultima barra, il CSV resta quello di prima ed è letto: la classifica c'è",
+          isinstance(st, Studio) and giu.chiamate > 0 and dopo == prima and len(st.classifica) > 0
           and f"Exchange non raggiungibile: uso i dati fino a {fino} UTC" in testo, fino)
 
     nuova = os.path.join(radice, "nuova", "dati")             # la cartella non c'è: la cella la crea
-    _, testo_n = _parlato(vf.configura, nuova, "BYBIT", "SPOT", "ETH", "M15", 1, _cfg(), DATA)
+    with _cella_1():
+        _, testo_n = _parlato(_classifica, nuova)
     check("28. cartella dei dati che non c'è e exchange irraggiungibile: la cartella si crea, la cella si ferma perché "
           "il CSV non c'è e non si scarica", os.path.isdir(nuova) and isinstance(_, ValueError)
           and "La cella si ferma" in str(_) and not os.listdir(nuova))
 
     print("\nD1 dal 02/01/2020, l'exchange dà 6 barre nuove; config standard (confini calcolati)")
     d1 = os.path.join(radice, "D1_standard")
-    # seme 5 (20/11, docs/82 §13): su questa serie la rosa fa entrare dei trigger, e la cella prosegue
     tutto = sintetici.mercato_piantato(2_500, seme=5, minuti=1440, inizio="2020-01-02", prezzo=2_000.0)
     sintetici.scrivi_storico(d1, SPOT, "D1", tutto.iloc[:-6])
     vf._scarica = _con_exchange(_Exchange(tutto))
-    conf, testo = _parlato(vf.configura, d1, "BYBIT", "SPOT", "ETH", "D1", 1, None, DATA)
+    st, testo = _parlato(_classifica, d1, "D1")
     ultima = tutto.index[-1]
     attesi = confini_standard("D1", ultima)
-    lim = conf.limiti if isinstance(conf, vf.Configurazione) else {}
+    ok = isinstance(st, Studio)
+    lim = Confini.da_config(st.config["confini"]).limiti() if ok else {}
     check("29. dati aggiornati: «dati aggiornati fino a …» con la chiusura dell'ultima barra nuova; i confini della "
           "config sono quelli calcolati su quella barra, con le ore nella config; la cella mostra le date dei tre pezzi",
-          isinstance(conf, vf.Configurazione) and conf.config["confini"] == attesi
-          and lim["cassaforte"][1] == ultima + pd.Timedelta(days=1)
+          ok and st.config["confini"] == attesi and lim["cassaforte"][1] == ultima + pd.Timedelta(days=1)
           and f"Dati aggiornati fino a {vf._data(ultima + pd.Timedelta(days=1))} UTC (6 barre nuove)" in testo
           and all(vf._data(lim[x][0]) in testo for x in ("ricerca", "selezione", "cassaforte")),
-          f"{attesi}" if isinstance(conf, vf.Configurazione) else repr(conf)[:300])
-    # la config standard (con i trigger generati: su D1 la rosa ne fa entrare qualcuno) con i confini scritti a mano
-    a_mano = dict(config_standard([SPOT], "D1", seme=0, processi=1), confini={"inizio": "2020-01-02 00:00", "ricerca_ore": 24 * 1200,
-                                       "selezione_ore": 24 * 700, "cassaforte_ore": 24 * 400})
-    a_mano["test_individuale"]["alfa"] = 1.0       # §15: su questi dati, al netto, nessun trigger arriva a t 1,96
-    vf._scarica = _con_exchange(_Exchange())
-    conf_m, _t = _parlato(vf.configura, d1, "BYBIT", "SPOT", "ETH", "D1", 1, a_mano, DATA)
-    check("30. una config scritta a mano resta com'è, confini compresi",
-          isinstance(conf_m, vf.Configurazione) and conf_m.config["confini"] == a_mano["confini"],
-          repr(conf_m)[:200] if not isinstance(conf_m, vf.Configurazione) else "")
+          f"{attesi}" if ok else repr(st)[:300])
 
     print("\nH4: due lanci della cella 1 nello stesso giorno UTC, con barre nuove in mezzo (09/11, correzione PR #109)")
     from engine.fabbrica.config import impronta_config
     h4 = os.path.join(radice, "H4_stesso_giorno")
     ultima = pd.Timestamp("2026-11-05 16:00", tz="UTC")                 # chiude alle 20:00: stesso giorno
     n = int((ultima - pd.Timestamp("2020-01-02", tz="UTC")) / pd.Timedelta(hours=4)) + 1
-    tutto = sintetici.mercato_piantato(n, seme=11, minuti=240, inizio="2020-01-02", prezzo=2_000.0)
+    # 2 decimali sui prezzi e 3 sul volume, come i CSV veri: lo studio si rilegge solo se il pezzo di ricerca è lo
+    # stesso al bit, e con decimali lunghi il CSV riscritto dall'aggiornamento non rilegge al bit
+    tutto = sintetici.mercato_piantato(n, seme=11, minuti=240, inizio="2020-01-02", prezzo=2_000.0).round(
+        {"Open": 2, "High": 2, "Low": 2, "Close": 2, "Volume": 3})
     sintetici.scrivi_storico(h4, SPOT, "H4", tutto.iloc[:-3])           # fino alla barra delle 04:00
     vf._scarica = _con_exchange(_Exchange())                            # primo lancio: exchange irraggiungibile
-    primo, _t1 = _parlato(vf.configura, h4, "BYBIT", "SPOT", "ETH", "H4", 1, None, DATA)
+    primo, _t1 = _parlato(_classifica, h4, "H4")
     vf._scarica = _con_exchange(_Exchange(tutto))                       # secondo: arrivano le barre fino alle 16:00
-    secondo, t2 = _parlato(vf.configura, h4, "BYBIT", "SPOT", "ETH", "H4", 1, None, DATA)
-    ok = isinstance(primo, vf.Configurazione) and isinstance(secondo, vf.Configurazione)
+    secondo, t2 = _parlato(_classifica, h4, "H4")
+    ok = isinstance(primo, Studio) and isinstance(secondo, Studio)
     check("31. stesso giorno UTC, barre nuove fra i due lanci: stessi confini (fine alla mezzanotte del 05/11), stessa "
-          "impronta, stessa ricerca: il secondo lancio riprende",
+          "impronta, stesso studio: il secondo lancio lo rilegge",
           ok and "(3 barre nuove)" in t2 and impronta_config(primo.config) == impronta_config(secondo.config)
-          and primo.id_ricerca == secondo.id_ricerca and primo.nuova and not secondo.nuova
-          and secondo.limiti["cassaforte"][1] == pd.Timestamp("2026-11-05", tz="UTC"),
-          f"{primo.id_ricerca} e {secondo.id_ricerca}" if ok else f"{primo!r} {secondo!r}"[:300])
+          and primo.cartella == secondo.cartella and not primo.letto and secondo.letto
+          and Confini.da_config(secondo.config["confini"]).limiti()["cassaforte"][1]
+          == pd.Timestamp("2026-11-05", tz="UTC"),
+          f"{primo.cartella} e {secondo.cartella}" if ok else f"{primo!r} {secondo!r}"[:300])
     vf._scarica = _con_exchange(_Exchange())
 
 
 
 def _volume_comprato(radice):
-    print("\n1 · Configura: il volume comprato a mercato (05/12, docs/87 §2)")
+    print("\n1 · Dati e classifica: il volume comprato a mercato (05/12, docs/87 §2)")
     perp = "BINANCE_PERP_BTCUSDT"
     d = os.path.join(radice, "volume_comprato")
     # 2 decimali sui prezzi e 3 sul volume, come i CSV veri: con decimali lunghi read_csv non rilegge al bit e le barre
     # si conterebbero come «prezzi diversi sull'exchange»
     tutto = _mercato(minuti=60, extra=0).iloc[:3000].round({"Open": 2, "High": 2, "Low": 2, "Close": 2, "Volume": 3})
-    sintetici.scrivi_storico(d, perp, "H1", tutto.iloc[:-5])           # il CSV di prima: senza la colonna
+    p_csv = sintetici.scrivi_storico(d, perp, "H1", tutto.iloc[:-5])   # il CSV di prima: senza la colonna
+    pd.read_csv(p_csv, index_col=0).drop(columns="TakerBuyVolume").to_csv(p_csv)
     vf._scarica = _con_exchange(_Exchange12(tutto))
     r1, t1 = _parlato(vf.aggiorna_dati, d, perp, "H1")
     r2, t2 = _parlato(vf.aggiorna_dati, d, perp, "H1")
@@ -598,10 +643,10 @@ def _volume_comprato(radice):
     vf._scarica = _con_exchange(_Exchange())
 
 
-def _c2(radice, r, conf):
-    print("\n§13: la rosa e i due turni nelle celle; la stima del tempo; le ricerche delle versioni precedenti")
+def _c2(radice, r, st):
+    print("\nI testi delle celle 1 e 3; la stima del tempo; le ricerche delle versioni precedenti")
     da, a = vf.stima_minuti(370_200, 123_752, 3)
-    check("32. (15/11, D6) la stima della cella 1 viene dalla velocità vera delle due ricerche della versione 3 del 15/11 "
+    check("32. (15/11, D6) la stima della cella 3 viene dalla velocità vera delle due ricerche della versione 3 del 15/11 "
           "(BTC perp M15: 487 prove al secondo; ETH perp H1: 1.064, con 3 processi, in proporzione alle barre): 370.200 "
           "prove su 123.752 barre fanno circa 13–23 minuti; con 1 processo di più, con meno barre di meno",
           vf.RICERCHE_VERE == ((268_322, 551.494, 123_801), (221_703, 208.287, 30_950))
@@ -609,64 +654,53 @@ def _c2(radice, r, conf):
           and vf.stima_minuti(370_200, 123_752, 1)[0] > da and vf.stima_minuti(370_200, 123_752 // 4, 3)[1] < a / 3,
           f"{da:.1f}–{a:.1f} minuti")
     d = os.path.join(radice, "M15")
-    _, testo = _parlato(vf.configura, d, "BYBIT", "SPOT", "ETH", "M15", 1, _cfg(), DATA)
-    misurati = len({(x["lato"], x["blocco"]) for x in conf.rosa})
-    n_long = len([n for n in conf.tenuti[1] if n in ("DONCHIAN", "RSI_RIENTRO")])
-    check("33. la cella 1 mostra la rosa dei trigger in una riga (misurati, nella ricerca per lato, prove), i filtri, la "
-          "tabella di chi entra, le teorie dei due turni, le prove massime e la stima in minuti",
-          f"Rosa dei trigger (4, 16, 32 barre), pezzo di ricerca, al netto dei costi e con t netto di almeno 1,96: "
-          f"{misurati} misurati → nella ricerca {n_long} long ({n_long} del catalogo, 0 generati); {len(conf.rosa)} "
-          "prove, scritte nel conto." in testo
-          and "Costo di andata e ritorno di un evento della rosa (commissione e spread; il funding no), già tolto: ETH "
-          in testo
-          and "Filtri: tutti quelli che sul pezzo di ricerca scattano come serve, " in testo
-          and f"I trigger nella ricerca ({n_long})" in testo
-          and f"Turno 1: {conf.teorie} teorie; turno 2: al massimo" in testo and "minut" in testo
-          and conf.turno_2_massimo > 0, testo[testo.find("Rosa"):][:300])
+    with _cella_1():
+        _, testo = _parlato(_classifica, d)
+    pf = _zitto(vf.curva, st, quanti_long=2, quanti_short=0)
+    _, testo_3 = _parlato(vf.ricerca, pf, orizzonte_long=16, orizzonte_short=8, data=DATA)
+    sopra = int((st.classifica["posto"] > 0).sum())
+    check("33. la cella 1 mostra la classifica in una riga (misurati, sopra zero per lato, prove nel conto), i filtri di "
+          "flusso che non ci sono su Bybit e le prime righe; la 3 le teorie dei due turni, le prove massime e la stima",
+          f"Classifica a 16 barre, pezzo di ricerca, prima dei costi: {len(st.classifica)} trigger e lati misurati "
+          f"(almeno {st.config['classifica']['min_eventi']} eventi sommando le monete; una prova ciascuno, scritta nel "
+          f"conto); sopra zero {sopra} long." in testo
+          and "Filtri di flusso: non ci sono (" in testo and f"I primi {min(vf.MOSTRATI, sopra)} long" in testo
+          and "(riletta)" in testo and "Turno 1: " in testo_3 and "turno 2: al massimo" in testo_3
+          and "minut" in testo_3 and "già esiste: riprende" in testo_3, testo[testo.find("Classifica"):][:300])
     import dataclasses
-    vecchia = os.path.join(cartella_asset(d, [SPOT], "M15"), "20261109_versione1")
-    os.makedirs(vecchia)
+    from engine.fabbrica.config import VERSIONE
     with open(os.path.join(r.cartella, "config.json"), encoding="utf-8") as f:
-        cfg_v1 = dict(json.load(f), versione=1)
-    with open(os.path.join(vecchia, "config.json"), "w", encoding="utf-8") as f:
-        json.dump(cfg_v1, f)
-    r1 = dataclasses.replace(r, cartella=vecchia, id_ricerca="20261109_versione1")
-    # docs/82 §12, D4 = A (15/11) e §13 (20/11): anche le ricerche delle versioni 2 e 3 si fermano
-    vecchie = [r1]
-    for v in (2, 3, 4, 5, 6):
-        cartella_v = os.path.join(cartella_asset(d, [SPOT], "M15"), f"2026111{v}_versione{v}")
+        cfg_ora = json.load(f)
+    vecchie = []
+    for v in range(1, VERSIONE):
+        cartella_v = os.path.join(cartella_asset(d, [SPOT], "M15"), f"202611{v:02d}_versione{v}")
         os.makedirs(cartella_v)
         with open(os.path.join(cartella_v, "config.json"), "w", encoding="utf-8") as f:
-            json.dump(dict(cfg_v1, versione=v), f)
-        vecchie.append(dataclasses.replace(r, cartella=cartella_v, id_ricerca=f"2026111{v}_versione{v}"))
-    cfg_v2 = dict(cfg_v1, versione=2)
+            json.dump(dict(cfg_ora, versione=v), f)
+        vecchie.append(dataclasses.replace(r, cartella=cartella_v, id_ricerca=f"202611{v:02d}_versione{v}"))
     ferme = [errore(lambda f=f, rr=rr: _zitto(f, rr, *a), ValueError, vf.VERSIONE_VECCHIA) for rr in vecchie
              for f, a in ((vf.strategie_rimaste, ()), (vf.cassaforte, ("1",)), (vf.mm_e_stress, (1,)), (vf.schede, ()))]
-    check("34. una ricerca della versione da 1 a 6 aperta dalle celle 4–7 si ferma con «ricerca non trovata: è una "
-          "ricerca di una versione precedente della fabbrica, rilancia la cella 2 per una ricerca nuova» (D4 = A, §13, "
-          "§14, §15, §16)", all(ferme) and len(ferme) == 24
+    check("34. una ricerca di una versione da 1 a 7 aperta dalle celle 5–9 si ferma con «ricerca non trovata: è una "
+          "ricerca di una versione precedente della fabbrica, rilancia le celle 1–3 per una ricerca nuova» (docs/89)",
+          VERSIONE == 8 and all(ferme) and len(ferme) == 4 * 7
           and vf.VERSIONE_VECCHIA == "ricerca non trovata: è una ricerca di una versione precedente della fabbrica, "
-                                     "rilancia la cella 2 per una ricerca nuova", str(ferme))
+                                     "rilancia le celle 1–3 per una ricerca nuova", str(ferme))
     from engine.fabbrica.config import controlla_config
-    check("35. le config dalla versione 1 alla 6 non si rilanciano: la ricerca ha una strada sola, la versione 7 (§16)",
-          errore(lambda: controlla_config(cfg_v1), ValueError, "versione 1")
-          and errore(lambda: controlla_config(cfg_v2), ValueError, "versione 2")
-          and errore(lambda: controlla_config(dict(cfg_v1, versione=3)), ValueError, "versione 3")
-          and errore(lambda: controlla_config(dict(cfg_v1, versione=4)), ValueError, "versione 4")
-          and errore(lambda: controlla_config(dict(cfg_v1, versione=5)), ValueError, "versione 5")
-          and errore(lambda: controlla_config(dict(cfg_v1, versione=6)), ValueError, "versione 6")
-          and controlla_config(dict(cfg_v1, versione=7)) is not None)
+    check("35. le config dalla versione 1 alla 7 non si rilanciano: la ricerca ha una strada sola, la versione 8 "
+          "(docs/89)", all(errore(lambda v=v: controlla_config(dict(cfg_ora, versione=v)), ValueError, f"versione {v}")
+                           for v in range(1, 8))
+          and controlla_config(dict(cfg_ora, versione=8)) is not None)
 
-    print("\n1 · Configura: un symbol con i dati che partono dopo il 02/01/2020 (14/11, scelta B)")
+    print("\n1 · Dati e classifica: un symbol con i dati che partono dopo il 02/01/2020 (14/11, scelta B)")
     tardi = os.path.join(radice, "H4_tardi")
     inizio = pd.Timestamp("2020-01-06 08:00", tz="UTC")
     ultima = pd.Timestamp("2026-11-05 16:00", tz="UTC")
     n = int((ultima - inizio) / pd.Timedelta(hours=4)) + 1
     sintetici.scrivi_storico(tardi, SPOT, "H4", sintetici.mercato_piantato(n, seme=13, minuti=240,
                                                                             inizio="2020-01-06 08:00", prezzo=2_000.0))
-    conf_t, testo_t = _parlato(vf.configura, tardi, "BYBIT", "SPOT", "ETH", "H4", 1, None, DATA)
-    ok = isinstance(conf_t, vf.Configurazione)
-    lim = conf_t.limiti if ok else {}
+    conf_t, testo_t = _parlato(_classifica, tardi, "H4")
+    ok = isinstance(conf_t, Studio)
+    lim = Confini.da_config(conf_t.config["confini"]).limiti() if ok else {}
     ore = [(lim[p][1] - lim[p][0]) / pd.Timedelta(hours=1) for p in ("ricerca", "selezione", "cassaforte")] if ok else []
     check("36. dati dal 06/01/2020 08:00: la ricerca parte dalla prima mezzanotte UTC con i dati (07/01/2020), i tre "
           "pezzi nelle proporzioni della config standard (51% / 29% / 20% circa); la cella scrive l'inizio usato e il "
@@ -677,51 +711,32 @@ def _c2(radice, r, conf):
               "08:00 UTC: la ricerca parte dal 07/01/2020" in testo_t,
           testo_t[testo_t.find("Inizio"):][:200] if ok else repr(conf_t)[:300])
     d1 = os.path.join(radice, "D1_standard")
-    _, testo_d1 = _parlato(vf.configura, d1, "BYBIT", "SPOT", "ETH", "D1", 1, None, DATA)
+    _, testo_d1 = _parlato(_classifica, d1, "D1")
     check("37. dati dal 02/01/2020: la cella scrive «Inizio della ricerca: 02/01/2020 00:00 UTC, lo stesso per tutte le "
           "monete.» e nient'altro", "Inizio della ricerca: 02/01/2020 00:00 UTC, lo stesso per tutte le monete.\n"
           in testo_d1 and "la prima mezzanotte" not in testo_d1)
 
 
 def _s3(radice):
-    print("\n§15: quando nessun trigger entra (S3) e le prove della rosa nel conto alla cella 1 (S4)")
+    print("\nNessun trigger sopra zero su un lato, portafoglio vuoto: la cella 2 e lancia si fermano (docs/89)")
     d = os.path.join(radice, "S3")
-    # una passeggiata casuale (sintetici.mercato ha regimi di tendenza, che i breakout prendono anche al netto)
-    n = len(_mercato())
-    rng = np.random.default_rng(3)
-    c = np.round(2_000.0 * np.exp(np.cumsum(rng.normal(0.0, 0.002, n))), 2)
-    o = np.r_[c[0], c[:-1]]
-    sintetici.scrivi_storico(d, SPOT, "M15", pd.DataFrame(
-        {"Open": o, "High": np.round(np.maximum(o, c) * (1 + np.abs(rng.normal(0, 0.001, n))), 2),
-         "Low": np.round(np.minimum(o, c) * (1 - np.abs(rng.normal(0, 0.001, n))), 2), "Close": c,
-         "Volume": np.round(rng.lognormal(7.0, 0.5, n), 2)},
-        index=pd.date_range("2024-01-01", periods=n, freq="15min", tz="UTC")))
-    cfg = _cfg()
-    cfg["test_individuale"]["alfa"] = 1e-12            # e la soglia a 7,13, per non dipendere dal caso
-    fermata, testo = _parlato(vf.configura, d, "BYBIT", "SPOT", "ETH", "M15", 1, cfg, DATA)
-    base = cartella_asset(d, [SPOT], "M15")
-    from engine.fabbrica.config import impronta_config
-    cartelle = [c for c in os.listdir(base) if c.endswith("_" + impronta_config(cfg)[:12])]
-    prove = _prove_rosa(d, cartelle[0]) if len(cartelle) == 1 else -1
-    check("39. S3: nessun trigger nella rosa: prima dello stop una riga dice quanti sono misurati (nella ricerca 0), le "
-          "prove scritte nel conto, il costo di andata e ritorno e il t netto più alto con la soglia; poi la cella si ferma "
-          "con il messaggio di sempre", isinstance(fermata, ValueError) and str(fermata) == NESSUN_TRIGGER
-          and "→ nella ricerca 0; " in testo and "prove, scritte nel conto." in testo
-          and "Costo di andata e ritorno di un evento della rosa" in testo and "Il t netto più alto è " in testo
-          and "per entrare serve almeno " in testo and "la cella si ferma (non resta un trigger)" in testo,
-          testo[testo.find("Rosa"):][:400])
-    misurati = testo[testo.find("al netto dei costi: ") + 20:].split(" misurati")[0] if "al netto dei costi: " in testo else ""
-    fermata2, _ = _parlato(vf.configura, d, "BYBIT", "SPOT", "ETH", "M15", 1, cfg, DATA)
-    check("40. S4: anche quando la cella si ferma le prove della rosa sono nel conto (una per trigger misurato e "
-          "orizzonte), una volta sola: rieseguita non ne aggiunge", prove > 0 and misurati and isinstance(fermata2, ValueError)
-          and _prove_rosa(d, cartelle[0]) == prove, f"{prove} prove, {misurati} trigger misurati")
+    sintetici.scrivi_storico(d, SPOT, "M15", _mercato())
+    with _cella_1():
+        st = _zitto(_classifica, d)
+    prove = _prove_studio(st)
+    from engine.fabbrica.generatore import scegli_portafoglio
+    vuoto = scegli_portafoglio(st.classifica, {1: 0})
+    cfg = dict(st.config, portafoglio={"long": [], "short": []}, durata={"long": 16, "short": 16})
     e = None
     try:
         e = lancia(cfg, d, verbose=False, data=DATA)
     except ValueError as x:
         e = x
-    check("41. S4 anche dalla cella 2 (lancia) sulla stessa config: si ferma con lo stesso messaggio, nessuna prova in "
-          "più", isinstance(e, ValueError) and str(e) == NESSUN_TRIGGER and _prove_rosa(d, cartelle[0]) == prove)
+    check("39. un portafoglio vuoto: la cella 2 si ferma («il portafoglio è vuoto»); lancia con la config senza "
+          "trigger si ferma con lo stesso motivo; nessuna prova in più, quelle della classifica restano una volta sola",
+          vuoto == {1: []} and errore(lambda: _zitto(vf.curva, st, 0, 0), ValueError, "il portafoglio è vuoto")
+          and isinstance(e, ValueError) and "portafoglio è vuoto" in str(e) and prove == len(st.classifica) > 0
+          and _prove_studio(st) == prove, repr(e)[:200])
 
 
 if __name__ == "__main__":

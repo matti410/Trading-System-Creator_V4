@@ -5235,17 +5235,26 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
         with _zitto():
             bd = mm.banda(tab_is, capitale, f, len(tab_oos), n_sim=simulazioni, limiti=limiti)
         out["banda"] = bd
-        fatti = p_oos["lotti"] > 0
-        lotti0 = float(p_oos.loc[fatti, "lotti"].iloc[0]) if fatti.any() else 0.0
-        fissi = capitale + np.cumsum(lotti0 * tab_oos["pips_netti"] * tab_oos["valore_uscita"])
+        # D18 (docs/88 §4, 08/12): «senza MM» = la stessa cifra in dollari a ogni trade, su tutte le monete: quella
+        # del primo trade fatto con il MM (lotti × nozionale di un lotto), divisa per il nozionale di un lotto di
+        # ogni trade. Prima erano i lotti del primo trade, fermi.
+        fatti = (p_oos["lotti"] > 0).to_numpy()
+        primo = int(np.argmax(fatti)) if fatti.any() else None
+        cifra = (float(p_oos["lotti"].iloc[primo]) * float(tab_oos["nozionale_lotto"].iloc[primo])
+                 if primo is not None else 0.0)
+        nozionale = tab_oos["nozionale_lotto"].to_numpy(dtype=float)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            lotti_fissi = np.where(nozionale > 0, cifra / nozionale, 0.0)
+        fissi = capitale + np.cumsum(lotti_fissi * tab_oos["pips_netti"].to_numpy(dtype=float)
+                                     * tab_oos["valore_uscita"].to_numpy(dtype=float))
         n = np.arange(len(tab_oos) + 1)
         fig, ax = plt.subplots(figsize=(11, 4.6))
         ax.fill_between(n, bd["p5"], bd["p95"], alpha=.2, label="banda prevista sull'in-sample (5°–95°)")
         ax.plot(n, bd["p50"], lw=1, color="grey", label="previsione tipica")
         ax.plot(n, np.r_[capitale, p_oos["capitale_dopo"].to_numpy()], lw=2, color="#1f5f99",
                 label=f"out-of-sample, {_fmt(f * 100)} % per trade")
-        ax.plot(n, np.r_[capitale, fissi.to_numpy()], lw=1.2, ls="--", color="#c26a1b",
-                label=f"out-of-sample, {_fmt(lotti0, cifre)} lotti fissi")
+        ax.plot(n, np.r_[capitale, fissi], lw=1.2, ls="--", color="#c26a1b",
+                label=f"out-of-sample senza MM: {_fmt(cifra, 0)} $ a ogni trade")
         ax.axhline(capitale, color="black", lw=.8)
         ax.set_xlabel("trade out-of-sample")
         ax.set_ylabel("capitale ($)")
@@ -5312,7 +5321,8 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
         "Kelly e optimal f sono il bordo del precipizio: la percentuale che col senno di poi avrebbe reso di più, "
         "e oltre la quale il drawdown esplode. Stare molto sotto è normale. Nel grafico del conto guarda se la linea "
         "blu resta dentro la banda prevista: fuori dal basso vuol dire che i dati mai visti sono andati peggio del "
-        "piano. La linea tratteggiata mostra lo stesso periodo con i lotti fermi a quelli del primo trade.",
+        "piano. La linea tratteggiata mostra lo stesso periodo senza money management: la stessa cifra in dollari a ogni "
+        "trade, quella del primo trade.",
         "Annota la percentuale scelta e non cambiarla dopo aver visto l'out-of-sample: se la ritocchi finché il conto "
         "ti piace, smette di essere una prova. Dal vivo tieni accanto la tabella di controllo: se dopo 3, 6 o 12 mesi "
         "il drawdown supera la colonna «da allarme» riduci o metti in pausa, oltre «da fermarsi» fermati e ristudia "

@@ -22,7 +22,7 @@ congelati, sul pezzo di selezione.
 - Test individuale, che decide: t netto in ATR sulla selezione >= giudizio.soglia_rumore(1, alfa) = 1,96 con alfa 5%.
 - Famiglie fra le strategie che passano (famiglie_strategie), lato per lato, sui segnali finali (trigger, filtri,
   quarantena) di ricerca + selezione: solo segnali, non è una prova. Con più monete le barre di tutte le monete messe
-  in fila (rosa_lista.in_fila): due strategie sono parenti se entrano sulle stesse barre della stessa moneta. Due strategie stanno insieme se famiglie.famiglie
+  in fila (classifica.in_fila): due strategie sono parenti se entrano sulle stesse barre della stessa moneta. Due strategie stanno insieme se famiglie.famiglie
   le unisce (famiglia 60%, lift 1,3) o se famiglie.sovrapposizioni le dà doppioni (quota 70%, lift 1,3). Di ogni
   famiglia resta la strategia con il t di selezione più alto (a parità, l'id più piccolo): esito «scelta»; le altre
   «stessa famiglia». Le strategie temporanee stanno in un registro isolato, che torna identico anche dopo un errore.
@@ -43,13 +43,12 @@ from engine import registry as reg
 from engine.famiglie import famiglie as famiglie_misurate
 from engine.famiglie import sovrapposizioni
 from engine.giudizio import soglia_rumore
-from engine.indicatori import aggiungi_indicatori
 
 from .blocchi import blocchi_da_config
 from .cache import Cache, MemoriaComune
-from .dati import imposta_mercato_crypto
+from .dati import imposta_mercato_crypto, indicatori_fabbrica
 from .generatore import NOME_LATO, Teoria, _registro_isolato, _serie
-from .rosa_lista import in_fila
+from .classifica import in_fila
 from .valutatore import Costi, Misure, Strategia, Valutatore, ValutatoreLista, id_strategia
 
 PEZZO = "selezione"
@@ -76,7 +75,7 @@ def pezzo_selezione(pezzi) -> PezzoSelezione:
     ricerca, selezione = pezzi.df("ricerca"), pezzi.df(PEZZO)
     if not ricerca.index[-1] < selezione.index[0]:
         raise ValueError("ricerca e selezione si sovrappongono: i pezzi sono sbagliati.")
-    df = aggiungi_indicatori(pd.concat([ricerca, selezione]))      # toglie le barre di riscaldamento in testa
+    df = indicatori_fabbrica(pd.concat([ricerca, selezione]))      # toglie le barre di riscaldamento in testa
     inizio = int(pd.DatetimeIndex(df.index).searchsorted(selezione.index[0]))
     if not pd.DatetimeIndex(df.index[inizio:]).equals(pd.DatetimeIndex(selezione.index)):
         raise ValueError("il pezzo di selezione ha perso delle barre con gli indicatori: la selezione si ferma.")

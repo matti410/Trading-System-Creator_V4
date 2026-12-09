@@ -60,7 +60,7 @@ ATTESI = {
 }
 CAMPI_SCHEDA = ("id_strategia", "id_ricerca", "impronta_config", "impronte_dati", "monete", "timeframe", "lato",
                 "blocchi", "uscita", "regole", "esiti", "altopiano", "test_individuale", "prove", "cassaforte", "mm",
-                "stress", "software", "blocchi_esclusi", "verifica", "turno", "rosa_trigger", "per_moneta", "gemello")
+                "stress", "software", "blocchi_esclusi", "verifica", "turno", "per_moneta", "classifica")
 
 
 def check(nome: str, ok: bool, dettaglio: str = "") -> None:
@@ -84,9 +84,15 @@ def _zitto(funzione, *a, **k):
 def _cfg(symbol, timeframe="M15", confini=CONFINI, blocchi=BLOCCHI):
     cfg = config_standard([symbol], timeframe, seme=0, processi=1)
     cfg["confini"] = dict(confini)
-    cfg["blocchi"] = {k: v for k, v in cfg["blocchi"].items() if k in blocchi}
+    # X3 non è più nella config standard (docs/89 §3 passo 7): scritta a mano, con i valori standard
+    cfg["blocchi"] = {**{k: v for k, v in cfg["blocchi"].items() if k in blocchi},
+                      **{k: {} for k in blocchi if k not in cfg["blocchi"]}}
     cfg["qualita_1"]["trade_min"] = 30
-    cfg["budget"].update({"teorie_turno_2": 4, "teorie_passo_2": 4})
+    cfg["budget"].update({"teorie_turno_2": 4, "teorie_passo_2": 4, "totale": 100_000})
+    # il portafoglio a mano (docs/89 §3 passo 5): i due trigger sui lati della moneta (lo spot solo long), 16 barre
+    cfg["portafoglio"] = {"long": ["DONCHIAN", "RSI_RIENTRO"],
+                          "short": [] if "_SPOT_" in symbol else ["DONCHIAN", "RSI_RIENTRO"]}
+    cfg["durata"] = {"long": 16, "short": 16}
     return cfg
 
 
@@ -241,7 +247,7 @@ def _esclusi():
     cfg_r = dict(cfg, blocchi={k: v for k, v in cfg["blocchi"].items() if k != "ADX"})
     tolti_r = {e["blocco"]: e["tipo"] for e in sch.esclusi_dalla_config(cfg_r)}
     check("8. sulla config standard l'elenco della scheda è quello del timeframe; un blocco tolto a mano è «tolto "
-          "dalla config»", tolti == blocchi_esclusi("D1") and tolti_r.get("ADX") == sch.TOLTO_DALLA_CONFIG
+          "dalla config»; su Bybit anche i filtri di flusso", tolti == blocchi_esclusi("D1", [SPOT]) and tolti_r.get("ADX") == sch.TOLTO_DALLA_CONFIG
           and tolti_r.get("F20_SESSION_OVERLAP") == LIMITE_LOGICO)
     trigger = {b.nome for b in blocchi_da_config(cfg) if b.tipo == "trigger"}
     senza_t = dict(cfg, blocchi={k: v for k, v in cfg["blocchi"].items() if k not in trigger})
@@ -258,15 +264,41 @@ def _giro(radice, symbol, timeframe, confini):
     d = os.path.join(radice, timeframe)
     df = _mercato(MINUTI_TIMEFRAME[timeframe], confini)
     sintetici.scrivi_storico(d, symbol, timeframe, df)
+    cfg = _cfg(symbol, timeframe, confini)
     if symbol == PERP:
         sintetici.scrivi_funding(d, symbol, df, seme=3)
-    e = lancia(_cfg(symbol, timeframe, confini), d, verbose=False, data=DATA)
+        # docs/89 §3 passo 11: su Binance i filtri sono quelli di flusso, con i confini dal pezzo di ricerca (cella 1)
+        from engine.fabbrica.config import blocchi_flusso, soglie_flusso
+        from engine.fabbrica.dati import Confini, carica_pezzi, indicatori_fabbrica
+        pezzi = carica_pezzi([symbol], timeframe, Confini.da_config(confini), d)
+        cfg["blocchi"] = {**{k: v for k, v in cfg["blocchi"].items() if k in ("DONCHIAN", "RSI_RIENTRO", "X0")},
+                          **blocchi_flusso(soglie_flusso({symbol: indicatori_fabbrica(pezzi[symbol].ricerca)}))}
+    e = lancia(cfg, d, verbose=False, data=DATA)
     scelte = list(e.selezione.scelte["id_strategia"])
     if not scelte:
         check(f"{n}. il giro arriva in cassaforte", False, f"nessuna scelta: imbuto {e.imbuto}")
         return
-    c = entra(d, e.id_ricerca, scelte)
-    id0 = scelte[0]
+    id0, c = scelte[0], None
+    if symbol == PERP:
+        # docs/89 §3 passo 11: «dalla sola scheda gli stessi trade, anche con un filtro di flusso». Sui dati inventati il
+        # flusso non porta niente e nessuna strategia con il flusso è fra le scelte: qui ne entra una della selezione
+        # (quella con il t più alto), saltando la regola «solo le scelte», che non è quello che si collauda
+        from engine.fabbrica import cassaforte as cas_mod
+        tab = e.selezione.tabella
+        con_flusso = tab[tab["teoria"].str.contains("FLUSSO_")].sort_values("t", ascending=False)
+        check(f"{n}b. nella selezione c'è una strategia con un filtro di flusso: la sua scheda è quella dei collaudi che "
+              "seguono", len(con_flusso) > 0, f"{len(con_flusso)} con un filtro di flusso")
+        if len(con_flusso):
+            id0 = con_flusso["id_strategia"].iloc[0]
+            scelte = [id0, *scelte]
+            vera = cas_mod.controlla_ammessa
+            cas_mod.controlla_ammessa = lambda tabella, i: None
+            try:
+                c = entra(d, e.id_ricerca, scelte)
+            finally:
+                cas_mod.controlla_ammessa = vera
+    if c is None:
+        c = entra(d, e.id_ricerca, scelte)
     sc = sch.componi_scheda(e, c, id0, None)
     md, js = sch.scrivi_scheda(sc, os.path.join(radice, f"schede_{timeframe}"))
     letta = sch.leggi_scheda(js)
@@ -283,22 +315,23 @@ def _giro(radice, symbol, timeframe, confini):
           and {r["pezzo"] for r in letta["per_moneta"]} == {"selezione", "cassaforte"}
           and [x["passo"] for x in letta["esiti"]] == [f"passo 1, turno {letta['turno']}", "altopiano",
                                                        "selezione", "cassaforte"]
-          and letta["turno"] in (1, 2) and letta["rosa_trigger"]["prove"] == len(e.rosa) > 0
-          and letta["rosa_trigger"]["entrano"] == json.loads(json.dumps([r for r in e.rosa if r["nella_rosa"]]))
-          and letta["rosa_trigger"]["entrano"]
-          and letta["gemello"] == json.loads(json.dumps({**e.gemello[id0], "cassaforte": c.gemello[id0]}))
-          and letta["gemello"]["cassaforte"]["estrazioni"] == 50)
+          and letta["turno"] in (1, 2) and letta["classifica"]["misurati"] == len(e.classifica) > 0
+          and letta["classifica"]["portafoglio"] == _cfg(symbol, timeframe, confini)["portafoglio"]
+          and letta["classifica"]["durata"] == {"long": 16, "short": 16}
+          and {(x["lato"], x["blocco"]) for x in letta["classifica"]["righe"]}
+          <= {(l, b) for l in ("long", "short") for b in ("DONCHIAN", "RSI_RIENTRO")}
+          and "gemello" not in letta and "rosa_trigger" not in letta)
     with open(md, encoding="utf-8") as f:
         testo = f.read()
     sezioni = ("## Regole", "## Da dove viene", "## Il cammino", "## Da leggere", "## Verifica dei trade",
                "## Money management e stress test", "## Blocchi tolti su questo timeframe",
-               "## La rosa dei trigger", "## Il gemello a ingresso casuale")
-    check(f"{n + 2}. il .md ha le sezioni, le regole in parole, «non calcolati» senza la 6, e finisce con la frase "
+               "## La classifica e il portafoglio")
+    check(f"{n + 2}. il .md ha le sezioni, le regole in parole, «non calcolati» senza la 8, e finisce con la frase "
           f"«{sch.FRASE_FINALE}»", all(x in testo for x in sezioni) and testo.rstrip().endswith(sch.FRASE_FINALE)
-          and all(r in testo for r in letta["regole"]) and "esegui la 6" in testo
-          and f"- Turno {letta['turno']} del passo 1" in testo and "trigger misurati sul pezzo di ricerca" in testo
+          and all(r in testo for r in letta["regole"]) and "esegui la 8" in testo
+          and f"- Turno {letta['turno']} del passo 1" in testo and "trigger e lati misurati" in testo
+          and "rosa" not in testo.lower() and "gemello" not in testo.lower()
           and "Moneta per moneta" in testo and "ev_atr" in testo
-          and all(f"- {p.capitalize()}: EV " in testo for p in ("ricerca", "selezione", "cassaforte"))
           and sch.leggi_scheda(md) == letta)
     altra = json.loads(json.dumps(letta))
     chiave = next(iter(altra["strategia"]["valori"][altra["strategia"]["trigger"]]), None)
@@ -330,7 +363,7 @@ def _giro(radice, symbol, timeframe, confini):
                                          "parametri": {"capitale": 10000.0, "drawdown_max_pct": 20.0, "anni": 1.0,
                                                        "modello": "rischio fisso", "leva": 0.0}})
     testo_mm = sch.testo_md(ins)
-    check(f"{n + 4}. con il riassunto della 6 la scheda porta verifica e money management", ins["verifica"]["regole"]
+    check(f"{n + 4}. con il riassunto della 8 la scheda porta verifica e money management", ins["verifica"]["regole"]
           and "| r | OK |" in testo_mm and "la massima del symbol" in testo_mm and "Rischio a ogni trade: 1,00 %" in testo_mm)
 
 

@@ -1,7 +1,8 @@
 """
 I blocchi della fabbrica (docs/82 P-L2, lavoro L2): i mattoncini con cui il generatore di L3 costruisce le teorie.
 
-    blocchi = blocchi_da_config({"timeframe": "M15", "blocchi": {"E47": {}, "RSI_RIENTRO": {}, "X3": {}}})
+    blocchi = blocchi_da_config({"timeframe": "M15", "durata": {"long": 21, "short": 21},
+                                 "blocchi": {"E47": {}, "RSI_RIENTRO": {}, "X0": {}}})
     b = blocchi[1]
     b.parametri                                     # gli spazi dei parametri, al passo più fine (Intero, Reale, Categoria)
     b.griglia                                       # i valori larghi del passo 1 (P-L2), in barre
@@ -16,11 +17,18 @@ I blocchi della fabbrica (docs/82 P-L2, lavoro L2): i mattoncini con cui il gene
 - Dal 15/11 (docs/82 §12): RSI_RIENTRO, DONCHIAN, ADX e ATR_RELATIVO hanno un valore solo per parametro, il valore
   standard (VALORI_STANDARD), con i periodi in BARRE, gli stessi su ogni timeframe. Una config scritta a mano può
   ancora dare i periodi dei quattro blocchi in ore (convertiti come sopra) o in barre.
-- Dal 29/11 (docs/82 §16, parte A): anche le uscite stanno sul valore standard, in BARRE su ogni timeframe: la durata è
-  l'orizzonte della rosa a cui il trigger è entrato (gli orizzonti della config, `rosa.orizzonti_barre`; la teoria tiene
-  quelli del suo trigger, generatore.SpazioTeoria), stop al 90° percentile (VALORI_STANDARD_USCITA), target spento,
-  finestra dello stop di 500 barre (cache.BARRE_FINESTRA_SOGLIE). La durata non si scrive nell'uscita: viene dalla
-  rosa. Una config scritta a mano può dare altri percentili dello stop e il target.
+- Dal 29/11 (docs/82 §16, parte A): anche le uscite stanno sul valore standard, in BARRE su ogni timeframe: stop al
+  90° percentile (VALORI_STANDARD_USCITA), target spento, finestra dello stop di 500 barre
+  (cache.BARRE_FINESTRA_SOGLIE). Una config scritta a mano può dare altri percentili dello stop e il target.
+- Dal 08/12 (docs/89 §3 passi 6–8): la durata dell'uscita è l'H del lato scelto da Mattia nella cella 3 (config
+  «durata»: {"long": H, "short": H}); la griglia della durata ha i due valori, la teoria tiene quello del suo lato
+  (generatore.orizzonti_portafoglio, SpazioTeoria). La durata non si scrive nell'uscita. Una config senza «durata» (solo
+  le sonde: un blocco provato da solo) ha la durata ORIZZONTE_STANDARD. Nella config standard resta solo l'uscita X0;
+  X1 e X3 restano nel catalogo.
+- I 10 filtri di flusso (docs/89 §3 passo 8, FILTRI_FLUSSO): stati sì/no sulle colonne di flusso a 14 barre di
+  dati.indicatori_fabbrica, uguali per long e short, una famiglia per colonna (due stati della stessa colonna non stanno
+  nella stessa teoria). I confini (terzili e mediana del pezzo di ricerca di tutte le monete, config.soglie_flusso) si
+  scrivono nella config come valori fissi del blocco: entrano nell'impronta della strategia, l'altopiano non li sposta.
 - Spazio di un parametro: stesso minimo e massimo della griglia, passo più fine (1 barra, 1 per le soglie intere, 0,1 per
   la soglia di ATR relativo).
 - I blocchi del catalogo prendono la condizione dal registro (engine.registry): i dizionari non cambiano. Il loro
@@ -246,9 +254,11 @@ USCITE_CATALOGO = {
     "X1": ("X1_CYCLE_TURN_DOWN", "X1_SHORT_CYCLE_TURN_UP", "svolta del ciclo"),
 }
 # Le uscite sul valore standard (docs/82 §16, decisioni di Mattia del 29/11, D1 = A e D4 = A): stop al 90° percentile,
-# target spento; la durata è l'orizzonte della rosa del trigger (ORIZZONTI_STANDARD nella config standard, in barre su
-# ogni timeframe). Prima erano le griglie di P-L2 (durata 1, 2, 4, 8 ore; stop 70, 80, 90, 95; target spento o 90).
-ORIZZONTI_STANDARD = (4, 16, 32)
+# target spento. La durata (08/12, docs/89) è l'H del lato, dalla config («durata»). Prima erano le griglie di P-L2
+# (durata 1, 2, 4, 8 ore; stop 70, 80, 90, 95; target spento o 90), poi gli orizzonti della rosa (4, 16, 32).
+# ORIZZONTE_STANDARD: l'H teorico di partenza della cella 1 (l'esempio di docs/88 §1), che Mattia cambia; è anche la
+# durata di un'uscita provata senza config completa.
+ORIZZONTE_STANDARD = 21
 VALORI_STANDARD_USCITA = {"perc_stop": (90,), "target": (None,)}
 # I percentili dello stop da cui l'altopiano prende i vicini (docs/82 §16.2, D2 = A): i valori adiacenti, 90 → 80 e 95.
 PERCENTILI_STOP = (70, 80, 90, 95)
@@ -369,6 +379,70 @@ CALCOLI_NUOVI = {
     "ADX": ("filtro", FAMIGLIA_ADX_ATR, _adx),
     "ATR_RELATIVO": ("filtro", FAMIGLIA_ADX_ATR, _atr_relativo),
 }
+
+
+# ------------------------------------------------------------------ i filtri di flusso (docs/89 §3 passo 8, 08/12)
+FINESTRA_FLUSSO = 14                       # indicatori.FINESTRE_FABBRICA: la vista della fabbrica (docs/86 decisione 9)
+STORIA_FLUSSO = 200                        # indicatori.FINESTRA_LUNGA: percentile e mediana
+# nome -> (colonna, famiglia, regola). Regole: «sotto» col < sotto; «fascia» da <= col < a; «da» col >= da; «si»
+# col == +1; «no» col == -1. I confini sono i valori del blocco nella config (config.soglie_flusso, config_standard).
+FILTRI_FLUSSO = {
+    "FLUSSO_SBIL_BASSO": ("sbil", "flusso: sbilancio", "sotto"),
+    "FLUSSO_SBIL_MEDIO": ("sbil", "flusso: sbilancio", "fascia"),
+    "FLUSSO_SBIL_ALTO": ("sbil", "flusso: sbilancio", "da"),
+    "FLUSSO_PCT_BASSO": ("pct", "flusso: percentile dello sbilancio", "sotto"),
+    "FLUSSO_PCT_MEDIO": ("pct", "flusso: percentile dello sbilancio", "fascia"),
+    "FLUSSO_PCT_ALTO": ("pct", "flusso: percentile dello sbilancio", "da"),
+    "FLUSSO_ACCORDO_SI": ("accordo", "flusso: accordo con il prezzo", "si"),
+    "FLUSSO_ACCORDO_NO": ("accordo", "flusso: accordo con il prezzo", "no"),
+    "FLUSSO_ASSORB_ALTO": ("assorb", "flusso: assorbimento", "da"),
+    "FLUSSO_ASSORB_BASSO": ("assorb", "flusso: assorbimento", "sotto"),
+}
+PARAMETRI_FLUSSO = {"sotto": ("sotto",), "fascia": ("da", "a"), "da": ("da",), "si": (), "no": ()}
+MOTIVO_SENZA_FLUSSO = "Bybit non dà il volume comprato a mercato"
+
+
+def _colonna_flusso(cache, nome: str) -> np.ndarray:
+    colonna = f"{FILTRI_FLUSSO[nome][0]}_{FINESTRA_FLUSSO}"
+    if colonna not in cache.df.columns:
+        raise ValueError(f"{nome}: il df non ha la colonna {colonna}: si prepara con dati.indicatori_fabbrica.")
+    return cache.df[colonna].to_numpy(dtype=float)
+
+
+def _calcolo_flusso(nome: str) -> Callable:
+    """La maschera di un filtro di flusso: NaN (riscaldamento, volume comprato mancante) = falso."""
+    regola = FILTRI_FLUSSO[nome][2]
+
+    def calcola(cache, lato: int, v: dict) -> np.ndarray:
+        x = _colonna_flusso(cache, nome)
+        with np.errstate(invalid="ignore"):
+            if regola == "sotto":
+                return x < float(v["sotto"])
+            if regola == "fascia":
+                return (x >= float(v["da"])) & (x < float(v["a"]))
+            if regola == "da":
+                return x >= float(v["da"])
+            return x == (1.0 if regola == "si" else -1.0)
+    return calcola
+
+
+def _blocco_flusso(nome: str, config_blocco: dict, minuti: int) -> "Blocco":
+    """Un filtro di flusso: i confini sono valori fissi (Categoria di un valore), scritti nella config."""
+    colonna, famiglia, regola = FILTRI_FLUSSO[nome]
+    attesi = PARAMETRI_FLUSSO[regola]
+    if set(config_blocco) != set(attesi):
+        raise ValueError(f"{nome}: servono i confini {list(attesi)} (config.soglie_flusso), non {sorted(config_blocco)}")
+    parametri, griglia = [], {}
+    for chiave in attesi:
+        valori = list(config_blocco[chiave])
+        if len(valori) != 1 or isinstance(valori[0], bool) or not isinstance(valori[0], (int, float)) \
+                or not np.isfinite(valori[0]):
+            raise ValueError(f"{nome}: {chiave} è un numero solo, il confine scritto nella config, non {valori!r}")
+        parametri.append(Categoria(chiave, (float(valori[0]),)))
+        griglia[chiave] = (float(valori[0]),)
+    finestre = {"flusso": FINESTRA_FLUSSO, **({"storia": STORIA_FLUSSO} if colonna in ("pct", "assorb") else {})}
+    return Blocco(nome, "filtro", famiglia, minuti, tuple(parametri), griglia, neutro=True, finestre_barre=finestre,
+                  _calcola=_calcolo_flusso(nome))
 
 
 # ------------------------------------------------------------------ il blocco
@@ -530,7 +604,7 @@ def _non_scatta(nome: str, timeframe: str, di_base: str) -> ValueError:
                       "config standard, che lo lascia fuori da sola con il suo motivo.")
 
 
-def _blocco(nome: str, config_blocco: dict, timeframe: str, orizzonti=ORIZZONTI_STANDARD) -> Blocco:
+def _blocco(nome: str, config_blocco: dict, timeframe: str, durate=(ORIZZONTE_STANDARD,)) -> Blocco:
     minuti = MINUTI_TIMEFRAME[timeframe]
     if nome in TRIGGER_CATALOGO or nome in FILTRI_CATALOGO:
         if config_blocco:
@@ -554,30 +628,32 @@ def _blocco(nome: str, config_blocco: dict, timeframe: str, orizzonti=ORIZZONTI_
         lungo, corto, famiglia = USCITE_CATALOGO[nome]
         durata = [k for k in config_blocco if k.startswith("durata")]
         if durata:
-            raise ValueError(f"{nome}: {durata[0]} non si scrive nell'uscita: la durata è l'orizzonte della rosa a cui il "
-                             "trigger è entrato (rosa.orizzonti_barre, docs/82 §16).")
-        griglie = {"durata_barre": tuple(orizzonti), **VALORI_STANDARD_USCITA}
+            raise ValueError(f"{nome}: {durata[0]} non si scrive nell'uscita: la durata è l'H del lato, dal campo «durata» "
+                             "della config (docs/89 §3 passo 7).")
+        griglie = {"durata_barre": tuple(durate), **VALORI_STANDARD_USCITA}
         parametri, griglia = _parametri(nome, griglie, config_blocco, minuti)
         finestre = {"soglie_adattive": BARRE_FINESTRA_SOGLIE}
         return Blocco(nome, "uscita", famiglia, minuti, parametri, griglia, finestre_barre=finestre, _catalogo=(lungo, corto))
+    if nome in FILTRI_FLUSSO:
+        return _blocco_flusso(nome, config_blocco, minuti)
     if nome in CALCOLI_NUOVI:
         tipo, famiglia, calcola = CALCOLI_NUOVI[nome]
         parametri, griglia = _parametri(nome, VALORI_STANDARD[nome], config_blocco, minuti)
         return Blocco(nome, tipo, famiglia, minuti, parametri, griglia, neutro=tipo == "filtro", _calcola=calcola)
-    noti = sorted([*TRIGGER_CATALOGO, *FILTRI_CATALOGO, *USCITE_CATALOGO, *CALCOLI_NUOVI])
+    noti = sorted([*TRIGGER_CATALOGO, *FILTRI_CATALOGO, *USCITE_CATALOGO, *CALCOLI_NUOVI, *FILTRI_FLUSSO])
     raise ValueError(f"blocco {nome!r} sconosciuto: {noti}, o un trigger generato (docs/83)")
 
 
 def blocchi_da_config(config: dict) -> list[Blocco]:
     """
     I blocchi di config["blocchi"] ({nome: griglie}), sul timeframe di config["timeframe"]. {} = per le uscite i valori
-    standard (docs/82 §16: durata = gli orizzonti di config["rosa"]["orizzonti_barre"], ORIZZONTI_STANDARD se la config
-    non ha la rosa; stop 90, target spento), per RSI_RIENTRO, DONCHIAN, ADX e ATR_RELATIVO i valori standard
-    (VALORI_STANDARD, docs/82 §12).
+    standard (stop 90, target spento; la durata = gli H di config["durata"], docs/89, ORIZZONTE_STANDARD se la config
+    non ha la durata), per RSI_RIENTRO, DONCHIAN, ADX e ATR_RELATIVO i valori standard (VALORI_STANDARD, docs/82 §12).
+    I filtri di flusso vogliono i loro confini (FILTRI_FLUSSO).
     """
     timeframe = config["timeframe"]
     if timeframe not in MINUTI_TIMEFRAME:
         raise ValueError(f"timeframe {timeframe!r} non previsto: {sorted(MINUTI_TIMEFRAME)}")
-    orizzonti = tuple((config.get("rosa") or {}).get("orizzonti_barre") or ORIZZONTI_STANDARD)
-    return [_blocco(nome, config_blocco or {}, timeframe, orizzonti)
+    durate = tuple(sorted({int(h) for h in (config.get("durata") or {}).values()})) or (ORIZZONTE_STANDARD,)
+    return [_blocco(nome, config_blocco or {}, timeframe, durate)
             for nome, config_blocco in config["blocchi"].items()]

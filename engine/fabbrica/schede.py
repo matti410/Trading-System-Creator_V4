@@ -16,15 +16,14 @@ Le schede della fabbrica (docs/82 P10 e §6, lavoro L5a): un .json e un .md per 
 - La scheda porta anche i blocchi tolti su quel timeframe, con il motivo (08/11), e l'esito delle regole della verifica
   dei trade (schermata 8 del Lab) quando la cella 6 del notebook è stata eseguita per quella strategia.
 - C2 (docs/82 §11.8): «Da dove viene» dice il turno del passo 1 da cui viene la teoria (1 o 2).
-- Dal 20/11 (docs/82 §13): la sezione «La rosa dei trigger» dice quanti trigger sono stati misurati e quali sono
-  entrati nella ricerca; un trigger generato ha la sua regola in parole dalla ricetta (testo_generato). Dal 22/11
-  (§15) dice che la rosa è al netto del costo di andata e ritorno e che decide il t netto di almeno 1,96.
+- Dal 20/11 (docs/82 §13) un trigger generato ha la sua regola in parole dalla ricetta (testo_generato). Dal 08/12
+  (docs/89, versione 3 della scheda) la sezione «La classifica e il portafoglio» (al posto della rosa): l'H teorico,
+  quanti trigger misurati, i trigger del portafoglio con il loro posto e la durata dei due lati. I filtri di flusso
+  hanno il loro testo (TESTI_FILTRI). Il gemello non c'è più.
 - In fondo al .md sempre la frase FRASE_FINALE (Mattia, 08/11).
 - Dal 20/11 (docs/82 §14, versione 2 della scheda): la strategia vale per la lista di monete della config; EV,
   drawdown e totale in ATR (decide l'ATR), i bp accanto; sotto il cammino la tabella per moneta (selezione e
   cassaforte: trade, EV, t), solo da leggere. I trade si rifanno moneta per moneta.
-- Dal 29/11 (docs/82 §16, parte B): la sezione «Il gemello a ingresso casuale», una riga per pezzo (ricerca, selezione,
-  cassaforte), solo da leggere (gemello.in_parole); nel .json il campo «gemello».
 """
 from __future__ import annotations
 
@@ -39,7 +38,8 @@ from .cache import BARRE_FINESTRA_SOGLIE
 from .valutatore import Strategia, id_strategia
 
 FRASE_FINALE = "La scheda descrive cosa è successo sui dati; la decisione è tua."
-VERSIONE_SCHEDA = 2              # 2 dal 20/11 (docs/82 §14): la lista di monete, l'ATR, la tabella per moneta
+VERSIONE_SCHEDA = 3              # 2 dal 20/11 (docs/82 §14): la lista di monete, l'ATR, la tabella per moneta; 3 dal
+#                                  08/12 (docs/89): la classifica e il portafoglio al posto della rosa, niente gemello
 TOLTO_DALLA_CONFIG = "tolto dalla config"
 
 __all__ = ["FRASE_FINALE", "componi_scheda", "esclusi_dalla_config", "leggi_scheda", "regole_in_parole",
@@ -146,6 +146,44 @@ TESTI_FILTRI = {
                                      f"{d.in_barre(v['lungo_barre'])} è sopra "
                                      f"{_numero(v['soglia'])}"),
 }
+
+
+# I filtri di flusso (docs/89 §3 passo 8, docs/87 §3): le colonne di indicatori.colonne_flusso a 14 barre, i confini
+# scritti nella config (calcolati sul pezzo di ricerca di tutte le monete).
+def _c(x) -> str:
+    """Un confine del flusso con tre decimali e la virgola: 0.3333 → «0,333»."""
+    return f"{float(x):.3f}".replace(".", ",")
+
+
+def _sbil(d) -> str:
+    return (f"lo sbilancio del volume a mercato delle ultime {d(14)} (volume comprato meno venduto a mercato, diviso il "
+            "volume, da -1 a +1)")
+
+
+def _pct(d) -> str:
+    return (f"il percentile dello sbilancio del volume a mercato delle ultime {d(14)} fra quelli delle {d(200)} prima "
+            "(da 0 a 1)")
+
+
+def _assorb(d) -> str:
+    return (f"l'assorbimento delle ultime {d(14)} (lo sbilancio del volume a mercato diviso il movimento del prezzo, "
+            f"rispetto alla sua mediana delle {d(200)} prima: alto = flusso forte, prezzo fermo)")
+
+
+TESTI_FILTRI.update({
+    "FLUSSO_SBIL_BASSO": lambda v, d, l: f"{_sbil(d)} è sotto {_c(v['sotto'])}",
+    "FLUSSO_SBIL_MEDIO": lambda v, d, l: f"{_sbil(d)} è almeno {_c(v['da'])} e sotto {_c(v['a'])}",
+    "FLUSSO_SBIL_ALTO": lambda v, d, l: f"{_sbil(d)} è almeno {_c(v['da'])}",
+    "FLUSSO_PCT_BASSO": lambda v, d, l: f"{_pct(d)} è sotto {_c(v['sotto'])}",
+    "FLUSSO_PCT_MEDIO": lambda v, d, l: f"{_pct(d)} è almeno {_c(v['da'])} e sotto {_c(v['a'])}",
+    "FLUSSO_PCT_ALTO": lambda v, d, l: f"{_pct(d)} è almeno {_c(v['da'])}",
+    "FLUSSO_ACCORDO_SI": lambda v, d, l: (f"{_sbil(d)} ha lo stesso segno del rendimento delle stesse barre: flusso "
+                                          "e prezzo d'accordo"),
+    "FLUSSO_ACCORDO_NO": lambda v, d, l: (f"{_sbil(d)} ha il segno opposto al rendimento delle stesse barre: flusso e "
+                                          "prezzo in disaccordo"),
+    "FLUSSO_ASSORB_ALTO": lambda v, d, l: f"{_assorb(d)} è almeno {_c(v['da'])}",
+    "FLUSSO_ASSORB_BASSO": lambda v, d, l: f"{_assorb(d)} è sotto {_c(v['sotto'])}",
+})
 TESTI_USCITE = {                       # la regola d'uscita; None = nessuna regola oltre a durata, stop e target
     "X0": lambda l: None,
     "X3": lambda l: _su(l, "il MACD scende sotto la sua signal", "il MACD sale sopra la sua signal"),
@@ -342,8 +380,10 @@ def nome_breve(blocco: str, valori: dict, timeframe: str) -> str:
     (5 ore)», «RSI 14 barre (3,5 ore), soglia 30» (dal 15/11 in barre, docs/82 §12), «E47 · rottura dopo compressione».
     Al posto dei nomi temporanei FAB_SES_… del catalogo.
     """
-    from .blocchi import FILTRI_CATALOGO, TRIGGER_CATALOGO, USCITE_CATALOGO, trigger_generati
+    from .blocchi import FILTRI_CATALOGO, FILTRI_FLUSSO, TRIGGER_CATALOGO, USCITE_CATALOGO, trigger_generati
     m = MINUTI_TIMEFRAME[timeframe]
+    if blocco in FILTRI_FLUSSO:
+        return f"{blocco} · {FILTRI_FLUSSO[blocco][1]}"
     if blocco in trigger_generati():
         return f"{blocco} · {generato_in_parole(blocco)}"
     v = valori or {}
@@ -413,15 +453,21 @@ def esclusi_dalla_config(config: dict) -> list[dict]:
     """
     I blocchi standard che non sono nella config, con il motivo (08/11): quelli tolti sul timeframe hanno il motivo di
     blocchi.MOTIVI_ESCLUSIONE (limite logico, approssimazione esclusa per scelta, escluso solo dall'elenco); gli altri
-    sono «tolto dalla config». Sulla config standard è config.blocchi_esclusi(timeframe).
+    sono «tolto dalla config». I filtri di flusso fuori dalla config su Bybit hanno il motivo «Bybit non dà il volume
+    comprato a mercato» (docs/89 §3 passo 8). Sulla config standard è config.blocchi_esclusi(timeframe, monete).
     """
+    from engine.exchange import ha_volume_comprato
+    from .blocchi import FILTRI_FLUSSO, LIMITE_LOGICO, MOTIVO_SENZA_FLUSSO
     from .config import BLOCCHI_STANDARD
     tf = config["timeframe"]
+    senza_flusso = not ha_volume_comprato(config["monete"][0])
     out = []
-    for nome in BLOCCHI_STANDARD:
+    for nome in (*BLOCCHI_STANDARD, *FILTRI_FLUSSO):
         if nome in config["blocchi"]:
             continue
-        tipo, motivo = MOTIVI_ESCLUSIONE.get((nome, tf), (TOLTO_DALLA_CONFIG, "non è nella config di questa ricerca"))
+        altro = ((LIMITE_LOGICO, MOTIVO_SENZA_FLUSSO) if nome in FILTRI_FLUSSO and senza_flusso
+                 else (TOLTO_DALLA_CONFIG, "non è nella config di questa ricerca"))
+        tipo, motivo = MOTIVI_ESCLUSIONE.get((nome, tf), altro)
         out.append({"blocco": nome, "tipo": tipo, "motivo": motivo})
     return out
 
@@ -544,12 +590,7 @@ def componi_scheda(esito_ricerca, esito_cas, id_strat: str, mm: dict | None = No
         "cassaforte": {"data": ingresso.get("quando"), "tratto": esito_cas.tratto, "esito": cas.get("esito"),
                        "entrate_nel_tratto": esito_cas.conto.get("entrate_nel_tratto")},
         "blocchi_esclusi": esclusi_dalla_config(config),
-        "gemello": {"ricerca": (getattr(esito_ricerca, "gemello", {}) or {}).get(id_strat, {}).get("ricerca"),
-                    "selezione": (getattr(esito_ricerca, "gemello", {}) or {}).get(id_strat, {}).get("selezione"),
-                    "cassaforte": (getattr(esito_cas, "gemello", {}) or {}).get(id_strat)},
-        "rosa_trigger": {"misurati": len({(r["lato"], r["blocco"]) for r in esito_ricerca.rosa}),
-                         "prove": len(esito_ricerca.rosa),
-                         "entrano": [r for r in esito_ricerca.rosa if r["nella_rosa"]]},
+        "classifica": _classifica(esito_ricerca, config),
         "mm": (mm or {}).get("mm"), "stress": (mm or {}).get("stress"), "verifica": (mm or {}).get("verifica"),
         "parametri_mm": (mm or {}).get("parametri"),
         "software": commit_software(),
@@ -557,9 +598,15 @@ def componi_scheda(esito_ricerca, esito_cas, id_strat: str, mm: dict | None = No
     return _pulito(sc)
 
 
-def _gemello_in_parole(g, pezzo: str) -> str:
-    from .gemello import in_parole
-    return in_parole(g, pezzo)
+def _classifica(esito_ricerca, config: dict) -> dict:
+    """(docs/89) La classifica e il portafoglio per la scheda: H teorico, trigger e lati misurati, durata dei lati e
+    le righe della classifica dei trigger del portafoglio."""
+    tab = esito_ricerca.classifica
+    port = {(lato, n) for lato, nomi in config["portafoglio"].items() for n in nomi}
+    righe = [r for r in tab.to_dict("records") if (r["lato"], r["blocco"]) in port] if len(tab) else []
+    return {"orizzonte": config["classifica"]["orizzonte"], "misurati": int(len(tab)),
+            "portafoglio": {k: list(v) for k, v in config["portafoglio"].items()}, "durata": dict(config["durata"]),
+            "righe": righe}
 
 
 def _tipo(nome: str) -> str:
@@ -620,7 +667,8 @@ def nome_monete(monete) -> str:
 
 def testo_md(sc: dict) -> str:
     """La scheda in parole (§6): Regole · Da dove viene · Il cammino (con la tabella per moneta, §14) · Da leggere ·
-    Verifica, MM e stress test · Blocchi tolti sul timeframe · La rosa dei trigger (§13); in fondo la frase finale."""
+    Verifica, MM e stress test · Blocchi tolti sul timeframe · La classifica e il portafoglio; in fondo la frase
+    finale."""
     t = sc["test_individuale"]
     pr, cas = sc["prove"], sc["cassaforte"]
     da, a = cas["tratto"]["da"], cas["tratto"]["a"]
@@ -647,12 +695,6 @@ def testo_md(sc: dict) -> str:
              *_tabella_md([{**r, "moneta": r["moneta"].rsplit("_", 1)[1].removesuffix("USDT")}
                            for r in sc.get("per_moneta") or []],
                           ["pezzo", "moneta", "trade", "ev_atr", "ev_bp", "t"]), "",
-             "## Il gemello a ingresso casuale",
-             "La stessa strategia con ingressi a caso al posto del trigger, 50 volte: i filtri, le uscite e i costi restano. "
-             "Solo da leggere: sulla ricerca dice poco (la strategia è stata scelta lì), sulla selezione di più, in "
-             "cassaforte è pulito.", "",
-             *[f"- {_gemello_in_parole((sc.get('gemello') or {}).get(p), p)}" for p in ("ricerca", "selezione", "cassaforte")],
-             "",
              "## Da leggere",
              f"- Prove di questa ricerca: {_f(pr['questa_ricerca'])}; su questo asset: {_f(pr['asset'])}; soglia "
              f"corrispondente: {_f(pr['soglia_da_leggere'])}.",
@@ -662,7 +704,7 @@ def testo_md(sc: dict) -> str:
     if sc.get("verifica"):
         righe += _tabella_md(sc["verifica"]["regole"])
     else:
-        righe.append("Non calcolata: esegui la 6 per questa strategia.")
+        righe.append("Non calcolata: esegui la 8 per questa strategia.")
     righe += ["", "## Money management e stress test"]
     if sc.get("mm"):
         par = sc.get("parametri_mm") or {}
@@ -678,20 +720,23 @@ def testo_md(sc: dict) -> str:
                           f"{sc['stress'].get('unita')}):", ""]
             righe += _tabella_md(sc["stress"].get("controllo") or [])
     else:
-        righe.append("Non calcolati: esegui la 6 per questa strategia.")
+        righe.append("Non calcolati: esegui la 8 per questa strategia.")
     righe += ["", "## Blocchi tolti su questo timeframe"]
     if sc["blocchi_esclusi"]:
         righe += [f"- {e['blocco']} ({e['tipo']}): {e['motivo']}." for e in sc["blocchi_esclusi"]]
     else:
         righe.append("Nessuno: c'erano tutti i blocchi della lista.")
-    righe += ["", "## La rosa dei trigger"]
-    rosa = sc.get("rosa_trigger")
-    if rosa:
-        entrano = list(dict.fromkeys((r["lato"], r["blocco"]) for r in rosa["entrano"]))
-        righe.append(f"- {_f(rosa['misurati'])} trigger misurati sul pezzo di ricerca, al netto del costo di andata e "
-                     f"ritorno ({_f(rosa['prove'])} prove nel conto); {_f(len(entrano))} nella rosa (t netto di almeno "
-                     "1,96 e scarto netto positivo nelle due metà), entrati nella ricerca.")
-        righe += _tabella_md(rosa["entrano"], ["orizzonte", "lato", "blocco", "eventi", "t"])
+    righe += ["", "## La classifica e il portafoglio"]
+    c = sc.get("classifica")
+    if c:
+        port = c["portafoglio"]
+        righe.append(f"- Guadagno medio prima dei costi a {_f(c['orizzonte'])} barre (l'H teorico), sul pezzo di "
+                     f"ricerca: {_f(c['misurati'])} trigger e lati misurati (una prova ciascuno nel conto).")
+        righe.append(f"- Portafoglio scelto dalla classifica: {_f(len(port.get('long', [])))} long, "
+                     f"{_f(len(port.get('short', [])))} short; durata dell'uscita {_f(c['durata']['long'])} barre "
+                     f"long, {_f(c['durata']['short'])} barre short.")
+        righe += _tabella_md(c["righe"], ["lato", "posto", "blocco", "eventi", "lordo_atr", "lordo_bp", "costo_atr",
+                                          "in_comune", "simile"])
     else:
         righe.append("Non registrata in questa scheda.")
     righe += ["", FRASE_FINALE, ""]
@@ -762,9 +807,10 @@ def trade_da_scheda(sc: dict, cartella_dati) -> dict:
 # controlli di coerenza dei testi, usati dai collaudi
 def blocchi_senza_testo() -> list[str]:
     """I blocchi senza testo in parole (deve essere vuota): quelli di P-L2 e, dal 12/11 (C1), tutto il catalogo."""
-    from .blocchi import CALCOLI_NUOVI, FILTRI_CATALOGO, TRIGGER_CATALOGO, USCITE_CATALOGO
+    from .blocchi import CALCOLI_NUOVI, FILTRI_CATALOGO, FILTRI_FLUSSO, TRIGGER_CATALOGO, USCITE_CATALOGO
     from .config import BLOCCHI_STANDARD
     testi = {**TESTI_TRIGGER, **TESTI_FILTRI, **TESTI_USCITE}
-    tutti = dict.fromkeys((*BLOCCHI_STANDARD, *TRIGGER_CATALOGO, *FILTRI_CATALOGO, *CALCOLI_NUOVI, *USCITE_CATALOGO))
+    tutti = dict.fromkeys((*BLOCCHI_STANDARD, *TRIGGER_CATALOGO, *FILTRI_CATALOGO, *CALCOLI_NUOVI, *USCITE_CATALOGO,
+                           *FILTRI_FLUSSO))
     return [n for n in tutti if n not in testi]
 
