@@ -237,9 +237,10 @@ def _fmt_non_zero(v, decimali=2):
 def _tabella_html(df: pd.DataFrame, titolo: str | None = None, decimali=None) -> str:
     decimali = decimali or {}
     righe = []
-    for _, r in df.iterrows():
-        celle = "".join(f"<td>{html.escape(_fmt(r[c], decimali.get(c, 2)))}</td>"
-                        for c in df.columns)
+    # valori letti per posizione: iterrows() in una tabella tutta numerica trasforma gli interi in decimali
+    for valori in df.itertuples(index=False, name=None):
+        celle = "".join(f"<td>{html.escape(_fmt(x, decimali.get(c, 2)))}</td>"
+                        for c, x in zip(df.columns, valori))
         righe.append(f"<tr>{celle}</tr>")
     testa = "".join(f"<th>{html.escape(str(c))}</th>" for c in df.columns)
     t = f"<div class='vt-titolo'>{html.escape(titolo)}</div>" if titolo else ""
