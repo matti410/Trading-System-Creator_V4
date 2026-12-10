@@ -25,6 +25,9 @@ import pandas as pd
 
 from engine import registry as reg
 from engine import vetrina, vetrina_verifica
+import dataclasses
+
+from engine.fabbrica import cassaforte as cas_mod
 from engine.fabbrica import dati as dati_mod
 from engine.fabbrica import registro, sintetici
 from engine.fabbrica import sessione as ses
@@ -117,6 +120,7 @@ def esegui() -> int:
         with tempfile.TemporaryDirectory() as radice:
             _regole(radice)
             _giro(radice)
+        _buy_hold_a_mano()
     finally:
         registro.adesso = registro_adesso
     print("\n" + "=" * 70)
@@ -221,10 +225,12 @@ def _giro(radice):
           tipi == ["avvio_ricerca", "fine_ricerca", "ingresso_cassaforte", "esito_cassaforte"] and dentro
           and [x["id_strategia"] for x in eventi[2]["strategie"]] == scelte)
     primo = tab.iloc[0]
-    check("12. decide il test individuale: t in cassaforte >= 1,96; la DONCHIAN piantata passa",
-          primo["teoria"].startswith("L|DONCHIAN|") and primo["t"] >= 1.96 and primo["esito"] == "passa"
-          and (tab["esito"] == np.where(tab["t"] >= tab["soglia_test"], "passa", "non passa")).all()
-          and abs(primo["soglia_test"] - 1.959964) < 1e-6, f"t selezione {primo['t_selezione']:.1f}, cassaforte {primo['t']:.1f}")
+    check("12. (10/12, decisione B) decide l'EV netto in ATR sopra zero, il t è solo da leggere: la DONCHIAN piantata "
+          "passa; su ogni riga esito = EV > 0; nessuna colonna soglia_test, nemmeno nel registro",
+          primo["teoria"].startswith("L|DONCHIAN|") and primo["ev_atr"] > 0 and primo["esito"] == "passa"
+          and (tab["esito"] == np.where(tab["ev_atr"] > 0, "passa", "non passa")).all()
+          and "soglia_test" not in tab and all("soglia_test" not in x for x in eventi[3]["risultati"]),
+          f"t selezione {primo['t_selezione']:.1f}, cassaforte {primo['t']:.1f}")
     p = c.pezzo[SPOT]
     v = Valutatore(blocchi_da_config(cfg), Cache(p.df, 500), Costi(p.df, p.costi), p.inizio)
     uguali = all(np.allclose(v.bp(strategia_da_riga(r, [SPOT], "M15")),
@@ -249,6 +255,28 @@ def _giro(radice):
     c_bis = esito_cassaforte(A, e.id_ricerca)
     check("16. l'esito si rifà identico, senza un ingresso nuovo né prove nuove", c_bis.tabella.equals(tab)
           and fermo() == stato)
+    vera_mis = cas_mod.misure_trade
+
+    def finte(ev, t):
+        def f(*a, **k):
+            tutti, per = vera_mis(*a, **k)
+            return dataclasses.replace(tutti, ev_atr=ev, t=t), per
+        return f
+
+    rifatti = {}
+    for nome, ev, t in (("positivo", 0.03, 1.10), ("negativo", -0.03, -1.10)):
+        cas_mod.misure_trade = finte(ev, t)
+        try:
+            rifatti[nome] = esito_cassaforte(A, e.id_ricerca).tabella
+        finally:
+            cas_mod.misure_trade = vera_mis
+    pos, neg = rifatti["positivo"], rifatti["negativo"]
+    check("16b. (10/12, decisione B) in cassaforte una strategia con EV +0,03 ATR e t 1,10 (sotto 1,96) passa; con EV "
+          "-0,03 ATR non passa, con il motivo; il t (1,10) resta accanto, solo da leggere",
+          (pos["esito"] == "passa").all() and (pos["t"] == 1.10).all() and (pos["motivo"] == "").all()
+          and (neg["esito"] == "non passa").all()
+          and (neg["motivo"] == "EV netto -0.0300 ATR, non sopra zero").all() and fermo() == stato,
+          f"{len(pos)} strategie; {neg['motivo'].iloc[0]}")
     check("17. separazione dal Lab, cassaforte compresa: la cartella dello studio e i dati restano identici al bit",
           _fotografia(A, salta="fabbrica") == foto_studio)
     pezzi = carica_pezzi([SPOT], "M15", Confini.da_config(cfg["confini"]), A)[SPOT]
@@ -306,6 +334,28 @@ def _giro(radice):
     _sessione(radice, A, e, c, cfg)
 
 
+# ------------------------------------------------------------------ il buy & hold, a mano
+def _buy_hold_a_mano():
+    print("\nLa linea del buy & hold (cella 8) rifatta a mano su dati inventati")
+    ore = pd.date_range("2025-01-01", periods=6, freq="h", tz="UTC")
+    chiusure = {"A": pd.Series([100.0, 110.0, 120.0, 90.0, 100.0, 150.0], index=ore),
+                "B": pd.Series([10.0, 10.0, 5.0, 20.0, 40.0, 10.0], index=ore)}
+    # tre trade: il primo entra alla barra 1 (si compra lì: A a 110, B a 10, 5.000 $ ciascuna), escono alle barre 2,
+    # 4 e a metà fra la 4 e la 5 (si legge la chiusura della 4)
+    entrate = [ore[1], ore[2], ore[3]]
+    uscite = [ore[2], ore[4], ore[4] + pd.Timedelta(minutes=30)]
+    valori = ses.buy_hold(chiusure, entrate, uscite, 10_000.0)
+    attesi = [5_000 * 120 / 110 + 5_000 * 5 / 10, 5_000 * 100 / 110 + 5_000 * 40 / 10,
+              5_000 * 100 / 110 + 5_000 * 40 / 10]
+    check("33. buy & hold a mano: 10.000 $ a parti uguali su due monete, comprate alla chiusura della barra del primo "
+          "trade, lette alla data di uscita di ogni trade (l'ultima chiusura fino a quella data)",
+          np.allclose(valori, attesi, rtol=1e-13, atol=0) and ses.buy_hold(chiusure, [], [], 10_000.0).size == 0,
+          f"{[round(v, 2) for v in valori]}")
+    entrate_dopo = [ore[0], ore[2], ore[3]]
+    check("34. il primo trade decide il giorno dell'acquisto: entrata alla barra 0 = si compra a 100 e a 10",
+          np.allclose(ses.buy_hold(chiusure, entrate_dopo, uscite[:1], 10_000.0), [5_000 * 1.2 + 5_000 * 0.5]))
+
+
 # ------------------------------------------------------------------ l'adattatore della Sessione (P9)
 def _sessione(radice, A, e, c, cfg):
     print("\nL'adattatore della Sessione per le schermate 7, 9 e 8 del Lab (docs/82 P9)")
@@ -351,6 +401,14 @@ def _sessione(radice, A, e, c, cfg):
           "senza trade sovrapposti la storia vera è quella di oggi, al bit", uguali_t and uguali_r and len(sel) > 0)
     mm = _zitto(ses.money_management, ss, simulazioni=300)
     st = _zitto(ses.stress_test, ss, mm, simulazioni=2_000)
+    tab_oos = ses.tabella_lista(ss, "volatilita", "oos")
+    c_spot = s.df["Close"]
+    p0 = float(c_spot[c_spot.index <= pd.DatetimeIndex(tab_oos["entrata"]).min()].iloc[-1])
+    a_mano = [10_000.0] + [10_000.0 * float(c_spot[c_spot.index <= u].iloc[-1]) / p0 for u in tab_oos["uscita"]]
+    check("25b. (10/12) la linea del buy & hold sul grafico del conto (fuori campione = selezione + cassaforte): 10.000 $ "
+          "comprati alla chiusura della barra del primo trade, letti all'uscita di ogni trade, come a mano",
+          np.allclose(mm["buy_hold"], a_mano, rtol=1e-12, atol=0) and len(mm["buy_hold"]) == len(tab_oos) + 1,
+          f"{len(tab_oos)} trade, da {a_mano[0]:.0f} a {a_mano[-1]:.2f} $")
     check("25. money management (300 simulazioni) e stress test a giorni interi girano sulle Sessioni, in bp",
           s.mm is mm and {"rischio", "sintesi"} <= set(mm) and st["unita"] == "bp"
           and st["sizing"]["esposizione_usd"] >= 0 and st["sizing"]["lotti"][0]["moneta"] == SPOT)

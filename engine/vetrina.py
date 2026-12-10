@@ -4968,7 +4968,8 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
                            capitale: float = 10_000.0, drawdown_max_pct: float = 20.0,
                            anni: float = 1.0, simulazioni: int = SIMULAZIONI_MM,
                            titolo: str = "", modello: str = "volatilità",
-                           storia: pd.DataFrame | None = None, leva: float | None = None) -> dict:
+                           storia: pd.DataFrame | None = None, leva: float | None = None,
+                           buy_hold=None) -> dict:
     """
     La sezione «Money management» con gli argomenti espliciti: la usa il
     notebook di ricerca (Sessione 5); il Lab passa da `money_management(s)`.
@@ -4989,6 +4990,9 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
     leva     19/10/2026: la leva massima da usare (nozionale <= capitale x leva).
              None = la massima del symbol, come prima; un numero fra 1 e la
              massima concessa in Italia (engine/simboli.leva_scelta), oltre si ferma.
+    buy_hold 10/12/2026 (fabbrica, cella 8): una funzione (tabella dei trade out-of-sample) -> il valore in dollari del
+             buy & hold all'uscita di ogni trade; la linea va sul grafico del conto, solo da leggere, e in
+             out["buy_hold"] (il capitale, poi un valore per trade). None = nessuna linea (il Lab).
 
     Ritorna un dict: modello, confronto, f, calibrazione, rischio, sintesi,
     percorso_is, percorso_oos, banda, tabella_is, tabella_oos, kelly,
@@ -5255,6 +5259,9 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
                 label=f"out-of-sample, {_fmt(f * 100)} % per trade")
         ax.plot(n, np.r_[capitale, fissi], lw=1.2, ls="--", color="#c26a1b",
                 label=f"out-of-sample senza MM: {_fmt(cifra, 0)} $ a ogni trade")
+        if buy_hold is not None:
+            out["buy_hold"] = np.r_[float(capitale), np.asarray(buy_hold(tab_oos), dtype=float)]
+            ax.plot(n, out["buy_hold"], lw=1.2, color="#2e8b57", label="buy & hold, parti uguali")
         ax.axhline(capitale, color="black", lw=.8)
         ax.set_xlabel("trade out-of-sample")
         ax.set_ylabel("capitale ($)")

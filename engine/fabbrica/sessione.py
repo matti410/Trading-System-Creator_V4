@@ -29,6 +29,9 @@ cambiarle.
 - La verifica dei trade del Lab cerca trigger e filtri per nome nel catalogo (engine.registry). I blocchi della fabbrica
   si registrano per il tempo della Sessione con nomi FAB_SES_<n>_<blocco>: ogni nome restituisce la maschera già
   calcolata dalla fabbrica, letta per data, così non riparte da zero all'inizio della cassaforte. chiudi(s) li toglie.
+- Il buy & hold sul grafico del conto (10/12, Mattia; buy_hold): il capitale diviso a parti uguali fra le monete,
+  comprate alla chiusura della barra del primo trade fuori campione e tenute, letto alla data di uscita di ogni trade
+  (la chiusura dell'ultima barra fino a quella data), senza costi né funding. Solo da leggere.
 - La finestra delle soglie adattive della fabbrica va al money management (money_management_trade, finestra) e alla
   verifica (verifica_trade, finestra). Dal 29/11 (docs/82 §16, D4 = A) è di 500 barre su ogni timeframe, come le
   schermate del Lab (prima 125 ore, che sono 500 barre solo su M15).
@@ -310,7 +313,8 @@ def money_management(ss: dict, capitale: float = 10_000.0, drawdown_max_pct: flo
     Schermata 7 per la fabbrica, su tutte le monete insieme (docs/82 §14.4): vetrina.money_management_trade (la funzione
     che la schermata del Lab chiama) sulla tabella della lista (_tabelle_lista), con la finestra delle soglie in barre
     del timeframe e il lag della fabbrica. D17: «in-sample» = la selezione, «out-of-sample» = selezione + cassaforte
-    (le date passate vanno dall'inizio della selezione). Salva in s.mm di ogni Sessione, come il Lab.
+    (le date passate vanno dall'inizio della selezione). Sul grafico del conto la linea del buy & hold (buy_hold), solo
+    da leggere. Salva in s.mm di ogni Sessione, come il Lab.
     simulazioni: None = quelle del Lab (vetrina.SIMULAZIONI_MM); meno solo nei collaudi.
     """
     from engine.vetrina import SIMULAZIONI_MM, money_management_trade
@@ -319,6 +323,7 @@ def money_management(ss: dict, capitale: float = 10_000.0, drawdown_max_pct: flo
     primo = next(iter(ss.values()))
     u = primo.uscite
     titolo = f"{', '.join(m.rsplit('_', 1)[1][:-4] for m in ss)} · {primo.filtro}"
+    chiusure = {m: s.df["Close"] for m, s in ss.items()}
     with _tabelle_lista(ss):
         out = money_management_trade(
             primo.symbol, "is", primo.df_is.loc[primo.fabbrica["inizio_selezione"]:], "oos",
@@ -327,11 +332,34 @@ def money_management(ss: dict, capitale: float = 10_000.0, drawdown_max_pct: flo
             n_barre_long=u["n_barre_long"], n_barre_short=u["n_barre_short"], finestra=primo.fabbrica["finestra"],
             lag=primo.fabbrica["lag"], cartella=primo.cartella, capitale=capitale, drawdown_max_pct=drawdown_max_pct,
             anni=anni, titolo=titolo, modello=modello, storia=None, leva=leva,
-            simulazioni=SIMULAZIONI_MM if simulazioni is None else int(simulazioni))
+            simulazioni=SIMULAZIONI_MM if simulazioni is None else int(simulazioni),
+            buy_hold=lambda tab: buy_hold(chiusure, tab["entrata"], tab["uscita"], capitale))
     for s in ss.values():
         s.mm = out
         s.tabelle["money_management"] = {"rischio": out["rischio"], "sintesi": out["sintesi"]}
     return out
+
+
+def buy_hold(chiusure: dict, entrate, uscite, capitale: float) -> np.ndarray:
+    """
+    (10/12) La linea del buy & hold sul grafico del conto della cella 8, solo da leggere. `chiusure` = {moneta: serie
+    Close con le date}: `capitale` diviso a parti uguali fra le monete, comprate alla chiusura della barra del primo
+    trade (la prima di `entrate`) e tenute. Il valore in dollari alla data di ogni uscita (`uscite`, nell'ordine dei
+    trade): la chiusura dell'ultima barra fino a quella data. Senza costi né funding.
+    """
+    uscite = pd.DatetimeIndex(uscite)
+    if not len(uscite):
+        return np.zeros(0)
+    inizio = pd.DatetimeIndex(entrate).min()
+    quota = float(capitale) / len(chiusure)
+    valore = np.zeros(len(uscite))
+    for m, c in chiusure.items():
+        prezzi = c.to_numpy(dtype=float)
+        i0 = int(c.index.searchsorted(inizio, side="right")) - 1
+        if i0 < 0:
+            raise ValueError(f"{m}: nessuna barra fino al primo trade ({inizio}).")
+        valore += quota * prezzi[c.index.searchsorted(uscite, side="right") - 1] / prezzi[i0]
+    return valore
 
 
 # ------------------------------------------------------------------ stress test (schermata 9, §14.4)

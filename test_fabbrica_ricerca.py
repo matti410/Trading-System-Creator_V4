@@ -790,7 +790,7 @@ def _valori_standard(check, radice, n) -> int:
     except ValueError as err:
         msg = str(err)
     check(f"{n + 5}. una config della versione 7 (con la rosa) si ferma con il messaggio: questa fabbrica legge solo la "
-          f"versione {VERSIONE}, rilancia le celle 1–3", VERSIONE == 9 and "versione 7" in msg and "solo la versione 9" in msg
+          f"versione {VERSIONE}, rilancia le celle 1–3", VERSIONE == 10 and "versione 7" in msg and "solo la versione 10" in msg
           and "rilancia le celle 1–3" in msg, msg)
 
     # il vantaggio piantato a 40 barre: con la config standard il canale resta 20

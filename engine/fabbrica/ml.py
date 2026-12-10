@@ -404,12 +404,12 @@ def strategia(dati: dict, config: dict, lato: int, soglia: float) -> Strategia:
     return Strategia.da_teoria(Teoria(int(lato), "ML", (), u.nome), valori)
 
 
-def riga_strategia(s: Strategia, misure, config: dict, soglia_test: float) -> dict:
+def riga_strategia(s: Strategia, misure, config: dict) -> dict:
     """La riga della strategia ML, con le colonne della tabella della selezione (selezione.COLONNE): nessun controllo
-    di qualità né test in selezione; esito «scelta», così la 7 la accetta."""
+    in selezione; esito «scelta», così la 7 la accetta."""
     return {"teoria": s.teoria_id, "id_strategia": id_strategia(s, config["monete"], config["timeframe"]),
             "lato": NOME_LATO[s.lato], **misure.come_dict(), "qualita_2": None, "motivo_q2": "",
-            "soglia_test": soglia_test, "test": None, "famiglia": None, "esito": "scelta",
+            "famiglia": None, "esito": "scelta",
             "motivo": f"ML: soglia al {s.valori_di('ML')['soglia']:g}° percentile, nessun controllo di qualità",
             "valori": json.dumps(s.come_dict()["valori"], ensure_ascii=False, sort_keys=True)}
 

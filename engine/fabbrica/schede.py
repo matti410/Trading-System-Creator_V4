@@ -42,8 +42,10 @@ from .cache import BARRE_FINESTRA_SOGLIE
 from .valutatore import Strategia, id_strategia
 
 FRASE_FINALE = "La scheda descrive cosa è successo sui dati; la decisione è tua."
-VERSIONE_SCHEDA = 3              # 2 dal 20/11 (docs/82 §14): la lista di monete, l'ATR, la tabella per moneta; 3 dal
-#                                  08/12 (docs/89): la classifica e il portafoglio al posto della rosa, niente gemello
+VERSIONE_SCHEDA = 4              # 2 dal 20/11 (docs/82 §14): la lista di monete, l'ATR, la tabella per moneta; 3 dal
+#                                  08/12 (docs/89): la classifica e il portafoglio al posto della rosa, niente gemello;
+#                                  4 dal 10/12 (decisione B): decide l'EV netto sopra zero, il t solo da leggere (campo
+#                                  «t» al posto di «test_individuale», che esce anche da config_strategia)
 TOLTO_DALLA_CONFIG = "tolto dalla config"
 
 __all__ = ["FRASE_FINALE", "componi_scheda", "esclusi_dalla_config", "leggi_scheda", "regole_in_parole",
@@ -584,10 +586,11 @@ def componi_scheda(esito_ricerca, esito_cas, id_strat: str, mm: dict | None = No
          "esito": p2.get("esito"), "motivo": p2.get("motivo") or f"{p2.get('prove_altopiano')} prove di altopiano"},
         {"passo": "selezione", "pezzo": "selezione", "trade": sel.get("trade"), "ev_atr": sel.get("ev_atr"),
          "ev_bp": sel.get("ev_bp"), "t": sel.get("t"), "dd_atr": sel.get("dd_atr"),
-         "condizione": "qualità 2 e test individuale", "esito": sel.get("esito"),
+         "condizione": "qualità 2 e EV netto sopra zero", "esito": sel.get("esito"),
          "motivo": sel.get("motivo") or sel.get("motivo_q2") or ""},
         {"passo": "cassaforte", "pezzo": "cassaforte", "trade": cas.get("trade"), "ev_atr": cas.get("ev_atr"),
-         "ev_bp": cas.get("ev_bp"), "t": cas.get("t"), "dd_atr": cas.get("dd_atr"), "condizione": "test individuale",
+         "ev_bp": cas.get("ev_bp"), "t": cas.get("t"), "dd_atr": cas.get("dd_atr"),
+         "condizione": "EV netto sopra zero",
          "esito": cas.get("esito"), "motivo": cas.get("motivo") or ""},
     ]
     if ml is not None:                     # il ML non ha passo 1 né altopiano: la soglia scelta in selezione
@@ -600,7 +603,6 @@ def componi_scheda(esito_ricerca, esito_cas, id_strat: str, mm: dict | None = No
         if tab is not None and len(tab):
             per_moneta += [{"pezzo": pezzo, **{k: r[k] for k in ("moneta", "trade", "ev_atr", "ev_bp", "t")}}
                            for r in tab[tab["id_strategia"] == id_strat].to_dict("records")]
-    soglia = cas.get("soglia_test", sel.get("soglia_test"))
     sc = {
         "versione_scheda": VERSIONE_SCHEDA,
         "id_strategia": id_strat, "id_ricerca": esito_ricerca.id_ricerca, "impronta_config": impronta_config(config),
@@ -612,14 +614,13 @@ def componi_scheda(esito_ricerca, esito_cas, id_strat: str, mm: dict | None = No
         "strategia": {**st.come_dict(), "teoria": teoria},
         "config_strategia": {"monete": monete, "timeframe": timeframe, "confini": dict(config["confini"]),
                              "blocchi": blocchi_config,
-                             "test_individuale": dict(config["test_individuale"]),
                              **({"ml": ml.pop("modello")} if ml is not None else {})},
         "esiti": esiti,
         "per_moneta": per_moneta,
         "altopiano": None if ml is not None else _altopiano(esito_ricerca.cartella, teoria,
                                                              p2.get("id_strategia") or id_strat),
         **({"ml": ml} if ml is not None else {}),
-        "test_individuale": {"soglia": soglia, "selezione": sel.get("t"), "cassaforte": cas.get("t")},
+        "t": {"selezione": sel.get("t"), "cassaforte": cas.get("t")},
         "prove": {"questa_ricerca": esito_ricerca.conto.get("questa_ricerca"), "asset": esito_cas.conto.get("asset"),
                   "soglia_da_leggere": esito_cas.conto.get("soglia_da_leggere")},
         "cassaforte": {"data": ingresso.get("quando"), "tratto": esito_cas.tratto, "esito": cas.get("esito"),
@@ -685,8 +686,9 @@ def _quando(iso) -> str:
 
 def _virgola(testo) -> str:
     """
-    (15/11) I numeri di un motivo del cammino con la virgola decimale, come il resto della scheda: «t 1.38 sotto 1.96»
-    → «t 1,38 sotto 1,96». I motivi sono scritti dal codice con il punto decimale e senza separatore delle migliaia.
+    (15/11) I numeri di un motivo del cammino con la virgola decimale, come il resto della scheda: «EV netto -0.0123
+    ATR» → «EV netto -0,0123 ATR». I motivi sono scritti dal codice con il punto decimale e senza separatore delle
+    migliaia.
     Solo nel .md: il .json resta com'è.
     """
     import re
@@ -704,7 +706,7 @@ def testo_md(sc: dict) -> str:
     """La scheda in parole (§6): Regole · Da dove viene · Il cammino (con la tabella per moneta, §14) · Da leggere ·
     Verifica, MM e stress test · Blocchi tolti sul timeframe · La classifica e il portafoglio; in fondo la frase
     finale."""
-    t = sc["test_individuale"]
+    t = sc["t"]
     pr, cas = sc["prove"], sc["cassaforte"]
     da, a = cas["tratto"]["da"], cas["tratto"]["a"]
     righe = [f"# Strategia {sc['id_strategia']} · {nome_monete(sc['monete'])} · {sc['timeframe']} · {sc['lato']}", "",
@@ -727,9 +729,9 @@ def testo_md(sc: dict) -> str:
              *_tabella_md([{**e, "motivo": _virgola(e.get("motivo"))} for e in sc["esiti"]],
                           ["passo", "pezzo", "trade", "ev_atr", "ev_bp", "t", "dd_atr", "esito", "motivo"]),
              "",
-             f"Decide il test individuale: t contro {_f(t['soglia'])}. In selezione t {_f(t['selezione'])}, in "
-             f"cassaforte t {_f(t['cassaforte'])}. EV, drawdown e totale in ATR (quanto si muove di solito la moneta "
-             "in un giorno); i bp accanto, da leggere.", "",
+             "Decide l'EV netto in ATR sopra zero (in selezione con la condizione di qualità 2). Il t, solo da "
+             f"leggere: in selezione {_f(t['selezione'])}, in cassaforte {_f(t['cassaforte'])}. EV, drawdown e totale "
+             "in ATR (quanto si muove di solito la moneta in un giorno); i bp accanto, da leggere.", "",
              "Moneta per moneta, solo da leggere (la strategia vale per tutta la lista):", "",
              *_tabella_md([{**r, "moneta": r["moneta"].rsplit("_", 1)[1].removesuffix("USDT")}
                            for r in sc.get("per_moneta") or []],

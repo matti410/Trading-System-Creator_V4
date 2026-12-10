@@ -44,6 +44,9 @@ La config della fabbrica (docs/82 P2 e §6, lavoro L3a).
   e senza budget e processi: la cartella della classifica.
 - Dal 10/12 (lavoro C) la versione 9: stessi campi della 8; cambia solo la chiave delle cache dei livelli
   (engine/livelli.py), così classifiche e ricerche fatte con il difetto non si rileggono.
+- Dal 10/12 (lavoro D, decisione B di Mattia) la versione 10: il t non decide più, né in selezione né in cassaforte
+  (decide l'EV netto in ATR sopra zero); esce il campo `test_individuale`, e la soglia da leggere del conto delle prove
+  usa alfa 5% fisso. Le ricerche della 9 non si rileggono con l'esito vecchio.
 """
 from __future__ import annotations
 
@@ -68,18 +71,18 @@ from .dati import Confini
 # §16): le uscite sul valore standard e niente zoom (il budget senza «giri_zoom» e «prove_per_giro»). 8 dal 08/12
 # (docs/89): il flusso nuovo (classifica, portafoglio, durata dei lati, filtri di flusso, niente genetico). 9 dal 10/12
 # (lavoro C): la chiave delle cache dei livelli (engine/livelli.py) prende anche l'impronta dei prezzi; con la 8 due
-# monete con le stesse date si scambiavano OVERNIGHT_RETURN, E22 ed E23. Una strada
-# sola: le ricerche delle versioni precedenti restano su disco e nel conto, le celle 4–9 su una di esse si fermano con
-# «ricerca non trovata».
-VERSIONE = 9
+# monete con le stesse date si scambiavano OVERNIGHT_RETURN, E22 ed E23. 10 dal 10/12 (lavoro D, decisione B): il t
+# non decide più (decide l'EV netto in ATR sopra zero), esce il campo «test_individuale». Una strada sola: le ricerche
+# delle versioni precedenti restano su disco e nel conto, le celle 4–9 su una di esse si fermano con «ricerca non
+# trovata».
+VERSIONE = 10
 CAMPI = ("versione", "monete", "timeframe", "confini", "lati", "blocchi", "classifica", "portafoglio", "durata",
-         "modelli", "qualita_1", "qualita_2", "altopiano", "test_individuale", "budget", "seme", "processi")
+         "modelli", "qualita_1", "qualita_2", "altopiano", "budget", "seme", "processi")
 SOTTOCAMPI = {
     "qualita_1": ("trade_min", "ev_min", "peso_max", "totale_su_dd_min"),
     "qualita_2": ("trade_min", "peso_max", "totale_su_dd_min"),
     "altopiano": ("variazione_ore", "spostamento_min_barre", "mediana_min", "peggiore_min", "candidati_max",
                   "prove_max"),
-    "test_individuale": ("alfa",),
     "budget": ("totale", "teorie_turno_2", "teorie_passo_2"),
     "classifica": ("orizzonte", "min_eventi", "catalogo_generato"),
     "portafoglio": ("long", "short"),
@@ -224,7 +227,6 @@ def controlla_config(config: dict) -> dict:
     _numero(alt["peggiore_min"], "altopiano.peggiore_min", 0.0, 1.0)
     _intero(alt["candidati_max"], "altopiano.candidati_max", 1)
     _intero(alt["prove_max"], "altopiano.prove_max", 0)
-    _numero(config["test_individuale"]["alfa"], "test_individuale.alfa", 0.0, 1.0, aperto_sotto=True)
     _intero(bud["totale"], "budget.totale", 0)
     for k in ("teorie_turno_2", "teorie_passo_2"):
         _intero(bud[k], f"budget.{k}", 1)
@@ -464,7 +466,7 @@ def config_standard(monete, timeframe: str = "M15", seme: int = 0, processi: int
                     confini: dict | None = None, totale: int | None = None, orizzonte: int = ORIZZONTE_STANDARD,
                     flusso: dict | None = None, portafoglio: dict | None = None, durata: dict | None = None) -> dict:
     """
-    La config della versione 9 (docs/89) sulla lista `monete` (symbol interi, stesso exchange e mercato), con tutti i
+    La config della versione 10 (docs/89) sulla lista `monete` (symbol interi, stesso exchange e mercato), con tutti i
     blocchi di BLOCCHI_STANDARD ammessi sul timeframe e i loro valori standard (RSI_RIENTRO, DONCHIAN, ADX e
     ATR_RELATIVO un valore solo per parametro, in barre; l'uscita X0 stop 90 e target spento), più tutti i trigger
     generati dopo DONCHIAN e, con `flusso` (i confini di soglie_flusso), i 10 filtri di flusso dopo ATR_RELATIVO. I
@@ -505,7 +507,6 @@ def config_standard(monete, timeframe: str = "M15", seme: int = 0, processi: int
         "qualita_2": {"trade_min": 50, "peso_max": 0.15, "totale_su_dd_min": 0.5},
         "altopiano": {"variazione_ore": 0.15, "spostamento_min_barre": 1, "mediana_min": 0.7, "peggiore_min": 0.4,
                       "candidati_max": 3, "prove_max": 60},
-        "test_individuale": {"alfa": 0.05},
         "budget": {"totale": 0, "teorie_turno_2": 150, "teorie_passo_2": 150},
         "seme": seme, "processi": processi,
     }

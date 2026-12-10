@@ -59,7 +59,7 @@ ATTESI = {
                               "VWAP_SESSION_CLOSE")}},
 }
 CAMPI_SCHEDA = ("id_strategia", "id_ricerca", "impronta_config", "impronte_dati", "monete", "timeframe", "lato",
-                "blocchi", "uscita", "regole", "esiti", "altopiano", "test_individuale", "prove", "cassaforte", "mm",
+                "blocchi", "uscita", "regole", "esiti", "altopiano", "t", "prove", "cassaforte", "mm",
                 "stress", "software", "blocchi_esclusi", "verifica", "turno", "per_moneta", "classifica")
 
 
