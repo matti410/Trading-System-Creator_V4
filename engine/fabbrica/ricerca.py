@@ -22,7 +22,7 @@ Il portafoglio e la durata (docs/89 §3 passi 4–7). La ricerca prova solo i tr
 «portafoglio», scelti da Mattia alla cella 2) con tutti i filtri rimasti; ogni uscita dura l'H del suo lato (config
 «durata», cella 3), stop al 90° percentile delle escursioni di 500 barre, target spento. Una teoria = un punto solo.
 
-Passo 1 (P4). Sul solo pezzo di ricerca, una teoria alla volta: la griglia completa (con la config della versione 8,
+Passo 1 (P4). Sul solo pezzo di ricerca, una teoria alla volta: la griglia completa (con la config dalla versione 8,
 un punto). L'obiettivo è il t netto; la condizione di qualità 1 decide: la teoria è tenuta se la sua strategia passa
 e vale il suo t. C2 (docs/82 §11.4): il passo 1 si fa in due turni. Turno 1: le teorie T+U e T+F+U (passo_1.jsonl,
 fase «passo_1»). Turno 2: alle `teorie_turno_2` teorie T+F tenute con il t più alto (i due lati insieme, a parità
@@ -275,7 +275,7 @@ class _Lavoro:
 
     # -------------------------------------------------------------- passo 1
     def passo_1(self, teoria: Teoria, fase: str = FASE_TURNO_1) -> dict:
-        """Il passo 1 di una teoria, la griglia completa (con la versione 8 un punto); `fase` è quella scritta su ogni
+        """Il passo 1 di una teoria, la griglia completa (dalla versione 8 un punto); `fase` è quella scritta su ogni
         prova (C2: «passo_1» o «passo_1_turno_2»)."""
         st = SpazioTeoria(teoria, self.blocchi, self.rimaste, self.orizzonti)
         pt = _ProveTeoria(self, teoria)

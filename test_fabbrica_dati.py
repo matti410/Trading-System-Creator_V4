@@ -225,7 +225,7 @@ def esegui() -> int:
         print("\nLa config (docs/82 P2 e §6)")
         cfg = config_standard([PERP], "M15")
         check("28. la config standard ha i campi di §6 e passa i controlli", tuple(cfg) == CAMPI and controlla_config(cfg) is cfg
-              and len(cfg["blocchi"]) == 76 + N_GENERATI and cfg["versione"] == 8 and cfg["lati"] == ["long", "short"]
+              and len(cfg["blocchi"]) == 76 + N_GENERATI and cfg["versione"] == 9 and cfg["lati"] == ["long", "short"]
               and cfg["monete"] == [PERP] and "ev_min" in cfg["qualita_1"] and "p_ev_neg_max" not in cfg["qualita_2"]
               and cfg["classifica"] == {"orizzonte": 21, "min_eventi": 200, "catalogo_generato": 1}
               and cfg["portafoglio"] == {"long": [], "short": []} and cfg["durata"] == {"long": 21, "short": 21}

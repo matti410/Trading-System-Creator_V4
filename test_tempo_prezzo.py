@@ -28,6 +28,7 @@ from entry_short import (
     entry_short_asian_range_breakdown,
     entry_short_prev_day_low_breakdown,
 )
+from filter_conditions import _variazione_notturna, filter_overnight_down, filter_overnight_up
 
 
 def esegui() -> int:
@@ -236,6 +237,40 @@ def esegui() -> int:
         "13. primo_del_giorno: esattamente un trigger per giornata",
         int(uno.sum()) == n_giorni,
         f"{int(uno.sum())} trigger su {n_giorni} giornate",
+    )
+
+    # --- 14. due monete con le stesse date: la cache non le scambia -----
+    # (10/12/2026, lavoro C) La chiave delle cache dei livelli ha anche
+    # l'impronta dei prezzi: OVERNIGHT_RETURN, E22 ed E23 di una moneta
+    # calcolati dopo un'altra moneta con le stesse date sono quelli che ha
+    # da sola.
+    def livelli_moneta(d: pd.DataFrame) -> dict:
+        return {
+            "OVERNIGHT_RETURN": _variazione_notturna(d),
+            "F21_OVERNIGHT_UP": filter_overnight_up(d),
+            "F21_OVERNIGHT_DOWN": filter_overnight_down(d),
+            "E22_ASIAN_RANGE_BREAKOUT": entry_asian_range_breakout(d),
+            "E22_SHORT_ASIAN_RANGE_BREAKDOWN": entry_short_asian_range_breakdown(d),
+            "E23_PREV_DAY_HIGH_BREAKOUT": entry_prev_day_high_breakout(d),
+            "E23_SHORT_PREV_DAY_LOW_BREAKDOWN": entry_short_prev_day_low_breakdown(d),
+        }
+
+    moneta_a = mercato("2024-01-01", "2024-04-01", seme=11)
+    moneta_b = mercato("2024-01-01", "2024-04-01", seme=12)
+    svuota_cache()
+    sola_a = livelli_moneta(moneta_a)
+    svuota_cache()
+    sola_b = livelli_moneta(moneta_b)
+    svuota_cache()
+    dopo_a = livelli_moneta(moneta_a)
+    dopo_b = livelli_moneta(moneta_b)
+    diverse = [n for n in sola_a if not (dopo_a[n].equals(sola_a[n]) and dopo_b[n].equals(sola_b[n]))]
+    distinte = not sola_a["OVERNIGHT_RETURN"].equals(sola_b["OVERNIGHT_RETURN"])
+    check(
+        "14. due monete con le stesse date e prezzi diversi, una dopo l'altra nello stesso processo: "
+        "OVERNIGHT_RETURN, E22 ed E23 di ognuna identici a quelli calcolati da sola",
+        moneta_a.index.equals(moneta_b.index) and distinte and not diverse,
+        f"diverse: {diverse}" if diverse else "",
     )
 
     # ===================================================================

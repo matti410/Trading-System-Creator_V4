@@ -26,6 +26,9 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
   addestrato una volta sulla ricerca (`<ricerca>/ml.json`), percentile sugli ultimi 500 casi del lato, tabella dei
   decili da leggere, soglia scritta da Mattia; le strategie ML vanno in cassaforte, MM e scheda come le altre, con il
   buy & hold accanto.
+- **Lavoro C, la chiave dei livelli** (10/12, PR in bozza del ramo `chiave-livelli`): le cache di `engine/livelli.py`
+  riconoscono i dati anche dai prezzi (impronta di High, Low, Close); prima, con più monete con le stesse date, la
+  seconda moneta riceveva OVERNIGHT_RETURN, E22 ed E23 della prima. Config versione 9: classifiche e ricerche si rifanno.
 - **Notebook sospesi**, in `archivio/`: Lab Crypto, Grid Search, Mappa delle anomalie, Collaudo del catalogo, Lab
   broker. Non si mantengono e non si fanno prove di identità. I moduli di `engine/` restano tutti.
 - Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`, `lightgbm==4.7.0` (la cella Avvio li installa se mancano).
@@ -41,4 +44,4 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 
 ## Prossimo passo
 
-Il merge del lavoro B (lo fa Mattia).
+Il merge del lavoro C (lo fa Mattia).

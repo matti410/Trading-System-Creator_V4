@@ -33,6 +33,8 @@ delle 16:45, che e' in quarantena, ma l'ultima barra pulita, le 16:30 NY.
 """
 from __future__ import annotations
 
+import hashlib
+
 import numpy as np
 import pandas as pd
 
@@ -40,8 +42,11 @@ from engine.quarantena import quarantena as _calcola_quarantena, rollover_attivo
 from engine.sessioni import barre_da_apertura
 
 # Cache: queste funzioni vengono chiamate una volta per entry, su df identici.
-# La chiave e' l'identita' dell'indice (lunghezza, prima e ultima barra):
-# se cambi dati, la cache si rinnova da sola.
+# La chiave e' l'identita' dell'indice (lunghezza, prima e ultima barra) piu'
+# un'impronta dei prezzi (High, Low, Close): se cambi dati, la cache si rinnova
+# da sola. L'impronta c'e' dal 10/12/2026 (lavoro C): prima due monete con le
+# stesse date, calcolate una dopo l'altra nello stesso processo, si scambiavano
+# i livelli (OVERNIGHT_RETURN, E22, E23 della seconda moneta erano della prima).
 _CACHE_Q: dict[tuple, pd.DataFrame] = {}
 _CACHE_R: dict[tuple, pd.DataFrame] = {}
 
@@ -51,8 +56,10 @@ _CACHE_R: dict[tuple, pd.DataFrame] = {}
 PAUSA_MINUTI = 60
 
 
-def _chiave(idx: pd.DatetimeIndex) -> tuple:
-    return (len(idx), idx[0], idx[-1])
+def _chiave(df: pd.DataFrame) -> tuple:
+    idx = pd.DatetimeIndex(df.index)
+    prezzi = np.ascontiguousarray(df[["High", "Low", "Close"]].to_numpy(dtype=np.float64))
+    return (len(idx), idx[0], idx[-1], hashlib.sha1(prezzi.tobytes()).hexdigest())
 
 
 def quarantena_cached(df: pd.DataFrame) -> pd.DataFrame:
@@ -61,7 +68,7 @@ def quarantena_cached(df: pd.DataFrame) -> pd.DataFrame:
     la chiave contiene anche la finestra del rollover in uso
     (engine.quarantena.rollover_attivo: spenta sui dati da exchange).
     """
-    k = _chiave(pd.DatetimeIndex(df.index)) + (rollover_attivo(),)
+    k = _chiave(df) + (rollover_attivo(),)
     if k not in _CACHE_Q:
         _CACHE_Q[k] = _calcola_quarantena(df, verbose=False)
     return _CACHE_Q[k]
@@ -196,7 +203,7 @@ def range_finestra(
     nello storico) produce NaN: non si inventa un livello che non c'e'.
     """
     idx = pd.DatetimeIndex(df.index)
-    chiave = (_chiave(idx), inizio, fine, id(quarantena), _GIORNATA_ATTIVA)
+    chiave = (_chiave(df), inizio, fine, id(quarantena), _GIORNATA_ATTIVA)
     if chiave in _CACHE_R:
         return _CACHE_R[chiave]
 

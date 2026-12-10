@@ -42,6 +42,8 @@ La config della fabbrica (docs/82 P2 e §6, lavoro L3a).
   dell'altopiano + 2). I filtri di flusso entrano con i loro confini (soglie_flusso, calcolati dalla cella 1 sul pezzo
   di ricerca di tutte le monete). impronta_studio = l'impronta senza le scelte delle celle 2 e 3 (portafoglio, durata)
   e senza budget e processi: la cartella della classifica.
+- Dal 10/12 (lavoro C) la versione 9: stessi campi della 8; cambia solo la chiave delle cache dei livelli
+  (engine/livelli.py), così classifiche e ricerche fatte con il difetto non si rileggono.
 """
 from __future__ import annotations
 
@@ -64,10 +66,12 @@ from .dati import Confini
 # lista di monete, l'ATR che decide, la condizione 2 senza P(EV<0). 6 dal 22/11 (docs/82 §15): la rosa al netto del
 # costo di andata e ritorno, decide il test individuale (niente BH, il campo «rosa» senza «q»). 7 dal 29/11 (docs/82
 # §16): le uscite sul valore standard e niente zoom (il budget senza «giri_zoom» e «prove_per_giro»). 8 dal 08/12
-# (docs/89): il flusso nuovo (classifica, portafoglio, durata dei lati, filtri di flusso, niente genetico). Una strada
+# (docs/89): il flusso nuovo (classifica, portafoglio, durata dei lati, filtri di flusso, niente genetico). 9 dal 10/12
+# (lavoro C): la chiave delle cache dei livelli (engine/livelli.py) prende anche l'impronta dei prezzi; con la 8 due
+# monete con le stesse date si scambiavano OVERNIGHT_RETURN, E22 ed E23. Una strada
 # sola: le ricerche delle versioni precedenti restano su disco e nel conto, le celle 4–9 su una di esse si fermano con
 # «ricerca non trovata».
-VERSIONE = 8
+VERSIONE = 9
 CAMPI = ("versione", "monete", "timeframe", "confini", "lati", "blocchi", "classifica", "portafoglio", "durata",
          "modelli", "qualita_1", "qualita_2", "altopiano", "test_individuale", "budget", "seme", "processi")
 SOTTOCAMPI = {
@@ -460,7 +464,7 @@ def config_standard(monete, timeframe: str = "M15", seme: int = 0, processi: int
                     confini: dict | None = None, totale: int | None = None, orizzonte: int = ORIZZONTE_STANDARD,
                     flusso: dict | None = None, portafoglio: dict | None = None, durata: dict | None = None) -> dict:
     """
-    La config della versione 8 (docs/89) sulla lista `monete` (symbol interi, stesso exchange e mercato), con tutti i
+    La config della versione 9 (docs/89) sulla lista `monete` (symbol interi, stesso exchange e mercato), con tutti i
     blocchi di BLOCCHI_STANDARD ammessi sul timeframe e i loro valori standard (RSI_RIENTRO, DONCHIAN, ADX e
     ATR_RELATIVO un valore solo per parametro, in barre; l'uscita X0 stop 90 e target spento), più tutti i trigger
     generati dopo DONCHIAN e, con `flusso` (i confini di soglie_flusso), i 10 filtri di flusso dopo ATR_RELATIVO. I

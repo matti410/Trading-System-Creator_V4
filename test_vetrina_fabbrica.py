@@ -680,16 +680,16 @@ def _c2(radice, r, st):
         vecchie.append(dataclasses.replace(r, cartella=cartella_v, id_ricerca=f"202611{v:02d}_versione{v}"))
     ferme = [errore(lambda f=f, rr=rr: _zitto(f, rr, *a), ValueError, vf.VERSIONE_VECCHIA) for rr in vecchie
              for f, a in ((vf.strategie_rimaste, ()), (vf.cassaforte, ("1",)), (vf.mm_e_stress, (1,)), (vf.schede, ()))]
-    check("34. una ricerca di una versione da 1 a 7 aperta dalle celle 5–9 si ferma con «ricerca non trovata: è una "
+    check("34. una ricerca di una versione da 1 a 8 aperta dalle celle 5–9 si ferma con «ricerca non trovata: è una "
           "ricerca di una versione precedente della fabbrica, rilancia le celle 1–3 per una ricerca nuova» (docs/89)",
-          VERSIONE == 8 and all(ferme) and len(ferme) == 4 * 7
+          VERSIONE == 9 and all(ferme) and len(ferme) == 4 * 8
           and vf.VERSIONE_VECCHIA == "ricerca non trovata: è una ricerca di una versione precedente della fabbrica, "
                                      "rilancia le celle 1–3 per una ricerca nuova", str(ferme))
     from engine.fabbrica.config import controlla_config
-    check("35. le config dalla versione 1 alla 7 non si rilanciano: la ricerca ha una strada sola, la versione 8 "
+    check("35. le config dalla versione 1 alla 8 non si rilanciano: la ricerca ha una strada sola, la versione 9 "
           "(docs/89)", all(errore(lambda v=v: controlla_config(dict(cfg_ora, versione=v)), ValueError, f"versione {v}")
-                           for v in range(1, 8))
-          and controlla_config(dict(cfg_ora, versione=8)) is not None)
+                           for v in range(1, 9))
+          and controlla_config(dict(cfg_ora, versione=9)) is not None)
 
     print("\n1 · Dati e classifica: un symbol con i dati che partono dopo il 02/01/2020 (14/11, scelta B)")
     tardi = os.path.join(radice, "H4_tardi")
