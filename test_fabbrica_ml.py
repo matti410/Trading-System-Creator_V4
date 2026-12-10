@@ -341,7 +341,7 @@ def _giro(A, cfg):
           and np.isnan(c["percentile"].to_numpy()[:500]).all())
     tabella = vf.numerate(r).set_index("id_strategia")
     m70 = vl.valuta(s70)
-    riga = tabella.loc[ml.riga_strategia(s70, m70, config, 1.96)["id_strategia"]]
+    riga = tabella.loc[ml.riga_strategia(s70, m70, config)["id_strategia"]]
     check("21. i numeri della strategia ML nella tabella = quelli del valutatore con i suoi sì/no (trade veri del motore, "
           "uno alla volta per moneta)", riga["trade"] == m70.trade and riga["ev_atr"] == m70.ev_atr and riga["t"] == m70.t)
     check("22. il blocco ML senza i sì/no calcolati: errore che dice cosa fare",
@@ -354,9 +354,11 @@ def _giro(A, cfg):
     numeri = ", ".join(str(x) for x in ml_righe["numero"])
     c7, testo7 = _parlato(vf.cassaforte, r, numeri)
     ids_ml = list(ml_righe["id_strategia"])
-    check("24. 7 · la cassaforte accetta i numeri delle strategie ML: sigillo nel registro, test individuale, una prova "
-          "ciascuna; accanto il buy & hold per moneta e la media",
+    t_ml = c7.tabella.set_index("id_strategia").loc[ids_ml]
+    check("24. 7 · la cassaforte accetta i numeri delle strategie ML: sigillo nel registro, decide l'EV netto sopra zero "
+          "(10/12, decisione B; il t solo da leggere), una prova ciascuna; accanto il buy & hold per moneta e la media",
           set(ids_ml) <= set(c7.tabella["id_strategia"]) and all(len(c7.trade[i]) == 2 for i in ids_ml)
+          and (t_ml["esito"] == np.where(t_ml["ev_atr"] > 0, "passa", "non passa")).all()
           and "buy & hold" in testo7 and "media" in testo7 and len(registro.FileProve(r.cartella)) == prove_prima + 4)
     # i percentili della selezione sono gli stessi sul pezzo di selezione e su quello di cassaforte; l'ultima barra della
     # selezione no: sul suo pezzo il motore la toglie sempre (non c'è la barra dopo per entrare), sulla cassaforte no

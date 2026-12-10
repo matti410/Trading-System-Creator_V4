@@ -3,7 +3,7 @@ La selezione della fabbrica (docs/82 P6 e P7, lavoro L4a): le strategie che regg
 congelati, sul pezzo di selezione.
 
     sel = seleziona(esito.sopravvissute, pezzi, config, id_ricerca, prove)    # FileProve della ricerca, o None
-    sel.tabella          # una riga per strategia: misure, condizione 2, test individuale, famiglia, esito, motivo
+    sel.tabella          # una riga per strategia: misure, condizione 2, famiglia, esito, motivo
     sel.scelte           # le strategie con esito «scelta»: le sole che possono andare oltre (cassaforte, L4b)
     controlla_ammessa(sel.tabella, id_strategia)   # si ferma se la strategia non è fra le scelte
 
@@ -16,10 +16,11 @@ congelati, sul pezzo di selezione.
   barra resta fuori dai trade (motore_veloce, U7): non si chiude con un prezzo inventato. I costi sono quelli del pezzo
   di selezione (Pezzi.costi("selezione")), con il funding dei due pezzi attaccato.
 - Condizione di qualità 2 (qualita_2): almeno `trade_min` trade; il trade migliore al massimo `peso_max` dei guadagni;
-  totale / drawdown almeno `totale_su_dd_min`. Dal 20/11 (docs/82 §14.3, accettata da Mattia) senza P(EV<0): il t
-  decide già (con t = 1,96 la P(EV<0) è circa 2,5%), e il bootstrap pesca un trade alla volta, quindi non vede i trade
-  sovrapposti su più monete.
-- Test individuale, che decide: t netto in ATR sulla selezione >= giudizio.soglia_rumore(1, alfa) = 1,96 con alfa 5%.
+  totale / drawdown almeno `totale_su_dd_min`. Dal 20/11 (docs/82 §14.3, accettata da Mattia) senza P(EV<0): il
+  bootstrap pesca un trade alla volta, quindi non vede i trade sovrapposti su più monete.
+- Decide (dal 10/12, decisione B di Mattia): passa chi passa la condizione 2 e ha l'EV netto in ATR sulla selezione
+  sopra zero. Il t (netto, in ATR, con i trade sovrapposti) resta calcolato e mostrato, solo da leggere; serve ancora
+  a ordinare (la migliore di ogni famiglia). Prima decideva il test individuale, t >= 1,96.
 - Famiglie fra le strategie che passano (famiglie_strategie), lato per lato, sui segnali finali (trigger, filtri,
   quarantena) di ricerca + selezione: solo segnali, non è una prova. Con più monete le barre di tutte le monete messe
   in fila (classifica.in_fila): due strategie sono parenti se entrano sulle stesse barre della stessa moneta. Due strategie stanno insieme se famiglie.famiglie
@@ -27,8 +28,8 @@ congelati, sul pezzo di selezione.
   famiglia resta la strategia con il t di selezione più alto (a parità, l'id più piccolo): esito «scelta»; le altre
   «stessa famiglia». Le strategie temporanee stanno in un registro isolato, che torna identico anche dopo un errore.
 - Il conto (P7): ogni strategia valutata sulla selezione è una riga nel file delle prove (pezzo «selezione»). La
-  tabella mostra accanto al test individuale la soglia che corrisponderebbe al totale k delle prove dell'asset: solo
-  da leggere, nessun esito dipende da k.
+  tabella mostra la soglia del t che corrisponderebbe al totale k delle prove dell'asset (alfa 5% fisso): solo da
+  leggere, nessun esito dipende da k.
 """
 from __future__ import annotations
 
@@ -42,7 +43,6 @@ import pandas as pd
 from engine import registry as reg
 from engine.famiglie import famiglie as famiglie_misurate
 from engine.famiglie import sovrapposizioni
-from engine.giudizio import soglia_rumore
 
 from .blocchi import blocchi_da_config
 from .cache import Cache, MemoriaComune
@@ -110,25 +110,21 @@ def qualita_2(m: Misure, q: dict) -> tuple[bool, str]:
     return True, ""
 
 
-def soglia_test(alfa: float) -> float:
-    """La soglia del test individuale: una prova sola (k = 1), 1,96 con alfa 5%."""
-    return soglia_rumore(1, alfa)
+def ev_sopra_zero(m: Misure) -> tuple[bool, str]:
+    """(10/12, decisione B di Mattia) L'EV netto in ATR sopra zero: (passa, motivo). Vuoto se passa. Il t non decide."""
+    if m.ev_atr == m.ev_atr and m.ev_atr > 0:
+        return True, ""
+    return False, (f"EV netto {m.ev_atr:.4f} ATR, non sopra zero" if m.ev_atr == m.ev_atr
+                   else "EV netto non calcolabile (nessun trade)")
 
 
 def giudica(m: Misure, config: dict) -> dict:
-    """Le misure di una strategia sulla selezione e il giudizio: condizione 2, poi il test individuale, che decide."""
+    """Le misure di una strategia sulla selezione e il giudizio: condizione 2, poi l'EV netto in ATR sopra zero."""
     passa_q2, motivo_q2 = qualita_2(m, config["qualita_2"])
-    soglia = soglia_test(config["test_individuale"]["alfa"])
-    passa_t = bool(m.t == m.t and m.t >= soglia)
-    if not passa_q2:
-        motivo = f"condizione 2: {motivo_q2}"
-    elif not passa_t:
-        motivo = (f"test individuale: t {m.t:.2f} sotto {soglia:.2f}" if m.t == m.t
-                  else "test individuale: t non calcolabile")
-    else:
-        motivo = ""
-    return {**m.come_dict(), "qualita_2": passa_q2, "motivo_q2": motivo_q2,
-            "soglia_test": soglia, "test": passa_t, "passa": passa_q2 and passa_t, "motivo": motivo}
+    passa_ev, motivo_ev = ev_sopra_zero(m)
+    motivo = f"condizione 2: {motivo_q2}" if not passa_q2 else motivo_ev
+    return {**m.come_dict(), "qualita_2": passa_q2, "motivo_q2": motivo_q2, "passa": passa_q2 and passa_ev,
+            "motivo": motivo}
 
 
 # ------------------------------------------------------------------ le strategie
@@ -206,7 +202,7 @@ def famiglie_strategie(maschere: dict, df: pd.DataFrame, lato: int, punteggi: di
 
 # ------------------------------------------------------------------ la selezione
 COLONNE = ["teoria", "id_strategia", "lato", "trade", "totale_atr", "ev_atr", "ev_bp", "t", "dd_atr", "peso_max",
-           "totale_su_dd", "qualita_2", "motivo_q2", "soglia_test", "test", "famiglia", "esito", "motivo", "valori"]
+           "totale_su_dd", "qualita_2", "motivo_q2", "famiglia", "esito", "motivo", "valori"]
 COLONNE_MONETA = ["id_strategia", "moneta", "trade", "ev_atr", "ev_bp", "t"]     # §14.1 punto 5: solo da leggere
 
 
@@ -237,7 +233,7 @@ def _righe_prove(id_ricerca: str, tabella: pd.DataFrame) -> list[dict]:
 def seleziona(sopravvissute: pd.DataFrame, pezzi, config: dict, id_ricerca: str = "", prove=None) -> Selezione:
     """
     Le sopravvissute dell'altopiano (righe con teoria, id_strategia, valori) sul pezzo di selezione: una riga per
-    strategia con misure, condizione 2, test individuale, famiglia, esito e motivo (vedi la testa del file). Con
+    strategia con misure, condizione 2, famiglia, esito e motivo (vedi la testa del file). Con
     `prove` (registro.FileProve della ricerca) ogni strategia valutata diventa una riga del file delle prove.
     """
     monete, timeframe = config["monete"], config["timeframe"]
@@ -304,9 +300,9 @@ def ammesse(tabella: pd.DataFrame) -> list[str]:
 
 
 def con_conto(sel: Selezione, conto: dict) -> Selezione:
-    """La tabella con il conto delle prove accanto al test individuale: solo da leggere (P7)."""
+    """La tabella con il conto delle prove accanto alla condizione 2: solo da leggere (P7)."""
     t = sel.tabella.copy()
-    pos = t.columns.get_loc("test") + 1
+    pos = t.columns.get_loc("motivo_q2") + 1
     t.insert(pos, "prove_asset", conto.get("asset"))
     t.insert(pos + 1, "soglia_da_leggere", conto.get("soglia_da_leggere"))
     return Selezione(t, sel.famiglie, sel.sovrapposizioni, dict(conto), sel.per_moneta)

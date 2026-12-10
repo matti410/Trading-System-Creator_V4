@@ -4,7 +4,7 @@ legge l'ultimo pezzo di dati. Dal 10/11 (docs/81 §2): ogni strategia entra quan
 conferma; il registro degli ingressi resta, solo come annotazione da leggere.
 
     esito = entra(cartella_dati, id_ricerca, ["id1", "id2"])
-    esito.tabella        # una riga per strategia: t di selezione, trade, EV (ATR e bp), t in cassaforte, soglia, esito
+    esito.tabella        # una riga per strategia: t di selezione, trade, EV (ATR e bp), t in cassaforte, esito
     esito.per_moneta     # una riga per strategia e moneta (trade, EV, t): solo da leggere (docs/82 §14.1)
     esito.trade          # {id_strategia: {symbol: trade del motore completo sulla cassaforte}}
     esito_cassaforte(cartella_dati, id_ricerca)    # rifà l'esito delle strategie già entrate (nessun ingresso nuovo)
@@ -20,9 +20,9 @@ L'ordine di `entra`, che è la regola (docs/82 P8):
    selezione e cassaforte attaccate per gli indicatori, i segnali spenti prima della prima barra della cassaforte,
    l'ultima barra è quella della cassaforte e un trade ancora aperto lì resta fuori (motore, U7). Costi e funding del
    pezzo di cassaforte di ogni moneta. I trade di tutte le monete in un solo elenco, in ATR, con il t dei trade
-   sovrapposti (docs/82 §14.2). Decide il test individuale: t netto >= selezione.soglia_test(alfa) = 1,96. Ogni
-   strategia è una prova (pezzo «cassaforte») nel file delle prove della ricerca; l'esito va nel registro (evento
-   «esito_cassaforte»).
+   sovrapposti (docs/82 §14.2). Decide l'EV netto in ATR sopra zero (selezione.ev_sopra_zero; dal 10/12, decisione
+   B di Mattia; prima il test individuale, t >= 1,96); il t resta accanto, solo da leggere. Ogni strategia è una
+   prova (pezzo «cassaforte») nel file delle prove della ricerca; l'esito va nel registro (evento «esito_cassaforte»).
 
 - Il tratto è la lista di monete, timeframe, inizio e fine della cassaforte (stesse date per tutte le monete). Una strategia può entrare più volte, nello stesso
   tratto o in altri (10/11): ogni ingresso è un evento nel registro e ha il suo esito. Le prove non crescono: la stessa
@@ -31,8 +31,8 @@ L'ordine di `entra`, che è la regola (docs/82 P8):
 - Le strategie entrate in un tratto (ognuna una volta) sono un numero da leggere, contato su tutte le macchine; non
   decide nulla.
 - Le strategie ML (docs/89 §3 passo 16, lavoro B) stanno in <ricerca>/ml.json, in fondo alla tabella della selezione:
-  entrano come le altre (sigillo nel registro, test individuale, nessun blocco a un secondo ingresso). L'unica cosa in
-  più: prima di valutare, i sì/no del blocco ML su tutte le monete insieme (ml.metti_segnali), con la finestra dei
+  entrano come le altre (sigillo nel registro, EV netto sopra zero, nessun blocco a un secondo ingresso). L'unica
+  cosa in più: prima di valutare, i sì/no del blocco ML su tutte le monete insieme (ml.metti_segnali), con la finestra dei
   percentili che continua dalla selezione. Il buy & hold accanto lo mostra la cella 7.
 - Il registro è un file di annotazioni, solo in aggiunta (10/11, scelta B): niente catena di impronte, non ferma
   niente (registro.py). PC e Colab che scrivono nello stesso momento, prima che Drive sincronizzi, non si vedono.
@@ -55,7 +55,7 @@ from . import registro
 from .config import cartella_asset, controlla_config, impronta_config, nome_lista
 from .dati import Confini, PermessoCassaforte, _utc, carica_pezzi, imposta_mercato_crypto, indicatori_fabbrica
 from .generatore import NOME_LATO
-from .selezione import (COLONNE_MONETA, controlla_ammessa, righe_per_moneta, soglia_test, strategia_da_riga,
+from .selezione import (COLONNE_MONETA, controlla_ammessa, ev_sopra_zero, righe_per_moneta, strategia_da_riga,
                         valutatore_lista)
 from .valutatore import durata_uscita, id_strategia, in_atr, misure_lista, trade_completi, unisci
 
@@ -217,18 +217,15 @@ def _valuta(config, pezzi, aperte: dict, righe_sel: pd.DataFrame, dati_ml: dict 
     cfg = ml_mod.config_con_ml(config, dati_ml, soglie) if soglie else config
     v = valutatore_lista(cfg, p)
     segnali = ml_mod.metti_segnali(v, cfg, list(strategie.values())) if soglie else {}
-    soglia = soglia_test(config["test_individuale"]["alfa"])
     righe, trade, per_moneta = [], {}, []
     for r in righe_sel.to_dict("records"):
         s = strategie[r["id_strategia"]]
         t = {m: trade_completi(s, v.per_moneta[m], p[m].costi) for m in monete}
         mis, per = misure_trade(t, v, durata_uscita(s))
-        passa = bool(mis.t == mis.t and mis.t >= soglia)
+        passa, motivo = ev_sopra_zero(mis)
         righe.append({"teoria": r["teoria"], "id_strategia": r["id_strategia"], "lato": NOME_LATO[s.lato],
-                      "t_selezione": r["t"], "ev_atr_selezione": r["ev_atr"], **mis.come_dict(), "soglia_test": soglia,
-                      "esito": "passa" if passa else "non passa",
-                      "motivo": "" if passa else (f"t {mis.t:.2f} sotto {soglia:.2f}" if mis.t == mis.t
-                                                  else "t non calcolabile")})
+                      "t_selezione": r["t"], "ev_atr_selezione": r["ev_atr"], **mis.come_dict(),
+                      "esito": "passa" if passa else "non passa", "motivo": motivo})
         per_moneta += righe_per_moneta(r["id_strategia"], per)
         trade[r["id_strategia"]] = t
     segnali_id = {i: segnali[ml_mod.chiave(s)] for i, s in strategie.items() if s.trigger == "ML"}
@@ -257,7 +254,7 @@ def _apri_e_valuta(cartella_dati, config, base, cartella, id_ricerca, ingressi: 
     k = registro.conto_prove(cartella_dati, monete, timeframe)
     id_tratto = ingressi[0]["tratto"]["id"]
     eventi = registro.leggi_registro(base)
-    conto = {"asset": k, "soglia_da_leggere": soglia_rumore(k, config["test_individuale"]["alfa"]) if k else None,
+    conto = {"asset": k, "soglia_da_leggere": soglia_rumore(k) if k else None,
              "entrate_nel_tratto": len(_entrate(eventi, id_tratto))}
     tab["prove_asset"], tab["soglia_da_leggere"] = conto["asset"], conto["soglia_da_leggere"]
     tab["entrate_nel_tratto"] = conto["entrate_nel_tratto"]
@@ -271,8 +268,7 @@ def _apri_e_valuta(cartella_dati, config, base, cartella, id_ricerca, ingressi: 
             registro.scrivi_evento(base, {
                 "tipo": ESITO, "id_ricerca": id_ricerca, "tratto": e["tratto"],
                 "ingresso": {"macchina": e["macchina"], "n": e["n"]},
-                "risultati": sotto[["id_strategia", "trade", "ev_atr", "ev_bp", "t", "soglia_test",
-                                    "esito"]].to_dict("records"),
+                "risultati": sotto[["id_strategia", "trade", "ev_atr", "ev_bp", "t", "esito"]].to_dict("records"),
                 "prove": {"asset": conto["asset"], "soglia_da_leggere": conto["soglia_da_leggere"]},
                 "entrate_nel_tratto": conto["entrate_nel_tratto"]})
     return EsitoCassaforte(ingressi[0]["tratto"], tab, trade, ingressi, conto, config, pezzi, pezzo, per_moneta,

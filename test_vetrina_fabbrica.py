@@ -324,7 +324,7 @@ def _celle(radice):
     from types import SimpleNamespace
     prova = ["condizione 2: totale / drawdown 0.31, sotto 0.5"] * 2 + [
         "condizione 2: totale / drawdown -0.94, sotto 0.5", "condizione 2: 40 trade, meno di 50",
-        "condizione 2: 12 trade, meno di 50", "test individuale: t 1.38 sotto 1.96"]
+        "condizione 2: 12 trade, meno di 50", "EV netto -0.0123 ATR, non sopra zero"]
     finta = pd.concat([r.selezione.tabella, pd.DataFrame({"esito": ["scartata"] * len(prova), "motivo": prova})],
                       ignore_index=True)
     r_prova = dataclasses.replace(r, selezione=SimpleNamespace(tabella=finta))
@@ -341,7 +341,7 @@ def _celle(radice):
             "condizione 2: il trade migliore pesa il 17.2% dei guadagni, oltre il 15%":
                 "condizione 2, il trade migliore pesa oltre il 15% dei guadagni",
             "condizione 2: totale / drawdown 0.31, sotto 0.5": "condizione 2, totale / drawdown sotto 0,5",
-            "test individuale: t 1.38 sotto 1.96": "test individuale, t sotto 1,96",
+            "EV netto -0.0123 ATR, non sopra zero": "EV netto in ATR non sopra zero",
             "nessuna delle 3 candidate regge l'altopiano": "nessuna candidata regge l'altopiano",
             "budget dell'altopiano finito (60 prove)": "budget dell'altopiano finito (60 prove)",
             "nessuna strategia passa la condizione 1": "nessuna strategia passa la condizione 1"}
@@ -453,15 +453,15 @@ def _celle(radice):
           and all("esegui la 8" in t for k, t in testi.items() if k != scelte[0]))
     import re
     from engine.fabbrica.schede import _virgola
-    cammino = con_mm.split("## Il cammino")[1].split("Decide il test individuale")[0]
+    cammino = con_mm.split("## Il cammino")[1].split("Decide l'EV netto")[0]
     motivi = [r_.split("|")[-2].strip() for r_ in cammino.strip().splitlines()[2:]]
     from engine.fabbrica.schede import leggi_scheda, testo_md
     sc_mm = leggi_scheda(next(j for m, j in fatte if os.path.basename(m)[:-3] == scelte[0]))
     due_anni = testo_md({**sc_mm, "parametri_mm": {**(sc_mm.get("parametri_mm") or {}), "anni": 2}})
     check("23b. (15/11) scheda .md: «1 anno» al singolare (2 anni al plurale)",
           ", 1 anno, modello" in con_mm and "1 anni" not in con_mm and ", 2 anni, modello" in due_anni)
-    check("23c. (15/11) scheda .md: i numeri dei motivi del cammino con la virgola («t 1,38 sotto 1,96»); il .json "
-          "resta com'è", _virgola("t 1.38 sotto 1.96") == "t 1,38 sotto 1,96"
+    check("23c. (15/11) scheda .md: i numeri dei motivi del cammino con la virgola («EV netto -0,0123 ATR»); il .json "
+          "resta com'è", _virgola("EV netto -0.0123 ATR") == "EV netto -0,0123 ATR"
           and _virgola("92 prove di zoom, 1 di altopiano") == "92 prove di zoom, 1 di altopiano"
           and _virgola(None) == "" and motivi and not any(re.search(r"\d\.\d", m_) for m_ in motivi),
           f"motivi {motivi}")
@@ -680,16 +680,16 @@ def _c2(radice, r, st):
         vecchie.append(dataclasses.replace(r, cartella=cartella_v, id_ricerca=f"202611{v:02d}_versione{v}"))
     ferme = [errore(lambda f=f, rr=rr: _zitto(f, rr, *a), ValueError, vf.VERSIONE_VECCHIA) for rr in vecchie
              for f, a in ((vf.strategie_rimaste, ()), (vf.cassaforte, ("1",)), (vf.mm_e_stress, (1,)), (vf.schede, ()))]
-    check("34. una ricerca di una versione da 1 a 8 aperta dalle celle 5–9 si ferma con «ricerca non trovata: è una "
+    check("34. una ricerca di una versione da 1 a 9 aperta dalle celle 5–9 si ferma con «ricerca non trovata: è una "
           "ricerca di una versione precedente della fabbrica, rilancia le celle 1–3 per una ricerca nuova» (docs/89)",
-          VERSIONE == 9 and all(ferme) and len(ferme) == 4 * 8
+          VERSIONE == 10 and all(ferme) and len(ferme) == 4 * 9
           and vf.VERSIONE_VECCHIA == "ricerca non trovata: è una ricerca di una versione precedente della fabbrica, "
                                      "rilancia le celle 1–3 per una ricerca nuova", str(ferme))
     from engine.fabbrica.config import controlla_config
-    check("35. le config dalla versione 1 alla 8 non si rilanciano: la ricerca ha una strada sola, la versione 9 "
-          "(docs/89)", all(errore(lambda v=v: controlla_config(dict(cfg_ora, versione=v)), ValueError, f"versione {v}")
-                           for v in range(1, 9))
-          and controlla_config(dict(cfg_ora, versione=9)) is not None)
+    check("35. le config dalla versione 1 alla 9 non si rilanciano: la ricerca ha una strada sola, la versione 10 "
+          "(docs/89; 10 dal 10/12, decisione B)", all(errore(lambda v=v: controlla_config(dict(cfg_ora, versione=v)),
+                                                             ValueError, f"versione {v}") for v in range(1, 10))
+          and controlla_config(dict(cfg_ora, versione=10)) is not None)
 
     print("\n1 · Dati e classifica: un symbol con i dati che partono dopo il 02/01/2020 (14/11, scelta B)")
     tardi = os.path.join(radice, "H4_tardi")

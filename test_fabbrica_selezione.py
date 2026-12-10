@@ -33,7 +33,7 @@ from engine.fabbrica.dati import Confini, carica_pezzi
 from engine.fabbrica.generatore import Teoria, stato_registro
 from engine.fabbrica.ricerca import lancia
 from engine.fabbrica.selezione import (PREFISSO, ammesse, controlla_ammessa, famiglie_strategie,
-                                       giudica, pezzo_selezione, seleziona, soglia_test, strategia_da_riga, teoria_da_id)
+                                       giudica, pezzo_selezione, seleziona, strategia_da_riga, teoria_da_id)
 from engine.fabbrica.valutatore import Costi, Strategia, Valutatore, id_strategia, trade_completi
 from engine.indicatori import atr_giornaliero_chiuso
 from engine.giudizio import soglia_rumore, t_stat
@@ -171,18 +171,29 @@ def giro_a_mano(cartella, guadagni_sel, aperto_alla_fine=True):
 def esegui() -> int:
     t0 = time.perf_counter()
     q2 = config_standard([PERP], "M15")["qualita_2"]
-    cfg_q = {"qualita_2": q2, "test_individuale": {"alfa": 0.05}}
+    cfg_q = {"qualita_2": q2}
 
     # ------------------------------------------------------------------ le regole, su bp fatti a mano
-    print("Le regole: condizione di qualità 2 e test individuale (docs/82 P6)")
-    check("1. la soglia del test individuale è quella di una prova sola: 1,96",
-          soglia_test(0.05) == soglia_rumore(1, 0.05) and abs(soglia_test(0.05) - 1.959964) < 1e-6)
-    sotto, sopra = giudica(_m(_con_t(1.95)), cfg_q), giudica(_m(_con_t(1.97)), cfg_q)
-    check("2. t appena sotto 1,96: passa la condizione 2, non il test individuale, che decide",
-          abs(sotto["t"] - 1.95) < 1e-12 and sotto["qualita_2"] and not sotto["test"] and not sotto["passa"]
-          and sotto["motivo"].startswith("test individuale"), f"t {sotto['t']:.6f}")
-    check("3. t appena sopra 1,96: passa", abs(sopra["t"] - 1.97) < 1e-12 and sopra["passa"] and sopra["motivo"] == "",
-          f"t {sopra['t']:.6f}")
+    print("Le regole: condizione di qualità 2 e EV netto sopra zero (decisione B di Mattia, 10/12)")
+    sotto, poco = giudica(_m(_con_t(1.95)), cfg_q), giudica(_m(_con_t(0.5)), cfg_q)
+    negativo = giudica(_m(_con_t(-0.5)), cfg_q)
+    # la condizione 2 con totale / drawdown libero: così si vede la regola dell'EV da sola
+    libera = {"qualita_2": {**q2, "totale_su_dd_min": -1e9}}
+    negativo_l, zero_l = giudica(_m(_con_t(-0.5)), libera), giudica(_m(np.tile([1.0, -1.0], 50)), libera)
+    check("1. (10/12, decisione B) il t non decide più: config senza test_individuale, nessuna colonna «test» né "
+          "«soglia_test»", "test_individuale" not in config_standard([PERP], "M15")
+          and not {"test", "soglia_test"} & (set(sotto) | set(sel_mod.COLONNE)))
+    check("2. EV positivo e t sotto 1,96 (1,95 e 0,5): passano la condizione 2 e la selezione, nessun motivo",
+          abs(sotto["t"] - 1.95) < 1e-12 and sotto["ev_atr"] > 0 and sotto["passa"] and sotto["motivo"] == ""
+          and abs(poco["t"] - 0.5) < 1e-12 and poco["ev_atr"] > 0 and poco["passa"] and poco["motivo"] == "",
+          f"t {sotto['t']:.2f} e {poco['t']:.2f}, EV {sotto['ev_atr']:.4f} e {poco['ev_atr']:.4f}")
+    check("3. EV negativo (t -0,5): non passa. Con la condizione 2 standard lo ferma già totale / drawdown sotto 0,5; "
+          "con totale / drawdown libero passa la condizione 2 e lo ferma l'EV, con il motivo; EV zero esatto non passa",
+          negativo["ev_atr"] < 0 and not negativo["passa"] and negativo["motivo"].startswith("condizione 2: totale")
+          and negativo_l["qualita_2"] and not negativo_l["passa"] and negativo_l["motivo"].startswith("EV netto -")
+          and negativo_l["motivo"].endswith("ATR, non sopra zero") and zero_l["qualita_2"] and zero_l["ev_atr"] == 0
+          and not zero_l["passa"] and zero_l["motivo"] == "EV netto 0.0000 ATR, non sopra zero",
+          f"{negativo['motivo']}; {negativo_l['motivo']}")
     alterni = np.tile([2.0, -1.0], 25)
     casi = {
         "49 trade": (alterni[:49], "49 trade, meno di 50"),
@@ -204,15 +215,15 @@ def esegui() -> int:
           g_tdd["t"] > 1.96 and g_peso["t"] > 1.96 and not g_tdd["passa"] and not g_peso["passa"],
           f"t {g_tdd['t']:.2f} e {g_peso['t']:.2f}")
     g50 = giudica(_m(alterni), cfg_q)
-    check("6. 50 trade esatti: la regola dei trade passa (alterni +2 / -1, t sopra 1,96)", g50["passa"] and g50["trade"] == 50,
+    check("6. 50 trade esatti: la regola dei trade passa (alterni +2 / -1, EV sopra zero)", g50["passa"] and g50["trade"] == 50,
           f"t {g50['t']:.2f}")
     vuota = giudica(_m(np.array([])), cfg_q)
     check("7. nessun trade: scartata, nessun errore", not vuota["passa"] and vuota["trade"] == 0)
     zero, p_neg = giudica(_m(np.tile([1.0, -1.0], 50)), cfg_q), giudica(_m(np.tile([1.27, -1.0], 50)), cfg_q)
-    check("7b. docs/82 §14.3: la condizione 2 non ha più P(EV<0) né il verdetto: P(EV<0) oltre il 5% passa la condizione "
-          "2 e la ferma il t, che decide; EV zero non passa", p_neg["qualita_2"] and not p_neg["passa"]
-          and p_neg["motivo"].startswith("test individuale") and not zero["passa"] and "p_ev_neg" not in p_neg
-          and "p_ev_neg_max" not in q2, p_neg["motivo"])
+    check("7b. docs/82 §14.3: la condizione 2 non ha più P(EV<0) né il verdetto; dal 10/12 nemmeno il t decide: con P(EV<0) "
+          "oltre il 5% ma EV positivo passa; EV zero non passa", p_neg["qualita_2"] and p_neg["passa"]
+          and p_neg["t"] < 1.96 and not zero["passa"] and "p_ev_neg" not in p_neg and "p_ev_neg_max" not in q2,
+          f"t {p_neg['t']:.2f}; EV zero: {zero['motivo']}")
 
     with tempfile.TemporaryDirectory() as radice:
         # ------------------------------------------------------------------ il mercato fatto a mano
@@ -252,8 +263,8 @@ def esegui() -> int:
               and abs(r["ev_bp"] - attesi.mean()) < 1e-9 and abs(r["ev_atr"] - in_atr_a_mano.mean()) < 1e-9
               and abs(r["t"] - t_stat(in_atr_a_mano)) < 1e-6,
               f"EV {r['ev_bp']:.4f} bp contro {attesi.mean():.4f} a mano; {r['ev_atr']:.4f} ATR")
-        check("12. passa la regola: condizione 2 e test individuale, esito «scelta»",
-              bool(r["qualita_2"]) and bool(r["test"]) and r["esito"] == "scelta", f"t {r['t']:.1f}")
+        check("12. passa la regola: condizione 2 e EV netto sopra zero, esito «scelta»",
+              bool(r["qualita_2"]) and r["ev_atr"] > 0 and r["esito"] == "scelta", f"t {r['t']:.1f}")
         B = os.path.join(radice, "mano_b")
         sel_b = giro_a_mano(B, [0.6, 0.4] * 24 + [0.6])[0].tabella.iloc[0]
         check("13. 49 segnali chiusi più quello aperto alla fine: 49 trade, non passa (meno di 50)",
@@ -264,7 +275,7 @@ def esegui() -> int:
         sel_c = giro_a_mano(C, gs_c)[0].tabella.iloc[0]
         ev_c = np.mean([bp_a_mano(g, costi_sel) for g in gs_c])
         check("14. guadagni lordi più piccoli dei costi: EV netto negativo come a mano, non passa",
-              abs(sel_c["ev_bp"] - ev_c) < 1e-9 and ev_c < 0 and sel_c["esito"] == "scartata" and not sel_c["test"],
+              abs(sel_c["ev_bp"] - ev_c) < 1e-9 and ev_c < 0 and sel_c["esito"] == "scartata",
               f"EV {sel_c['ev_bp']:.3f} bp; {sel_c['motivo']}")
 
         # ------------------------------------------------------------------ il percorso corto contro il motore
@@ -390,9 +401,9 @@ def esegui() -> int:
         canale_v = valori_v.get("DONCHIAN", {}).get("canale_barre")
         durata_v = valori_v.get("X0", {}).get("durata_barre")
         check("25. la teoria piantata passa la selezione: DONCHIAN long scelta, canale 20 (il valore standard, fermo) e "
-              "durata 16, la durata del lato scritta alla cella 3 (docs/89), t sopra 1,96",
+              "durata 16, la durata del lato scritta alla cella 3 (docs/89), EV sopra zero",
               primo is not None and primo["teoria"].startswith("L|DONCHIAN|") and canale_v == 20
-              and durata_v == 16 and primo["t"] >= 1.96 and primo["esito"] == "scelta",
+              and durata_v == 16 and primo["ev_atr"] > 0 and primo["esito"] == "scelta",
               f"{primo['teoria'] if primo is not None else '-'}: canale {canale_v}, durata {durata_v}, "
               f"t {primo['t'] if primo is not None else float('nan'):.1f}; imbuto {e.imbuto}")
         famiglie_ok = all(tab.loc[tab["esito"] == "stessa famiglia", "famiglia"].isin(scelte["id_strategia"]))
@@ -412,11 +423,11 @@ def esegui() -> int:
               sorted(righe_sel["id_strategia"]) == sorted(e.sopravvissute["id_strategia"])
               and len(righe_sel) == len(tab) and (righe_sel["fase"] == "selezione").all())
         k = registro.conto_prove(V, [SPOT], "M15")
-        check("29. conto delle prove: totale dell'asset (con le prove della classifica) e soglia corrispondente accanto "
-              "al test, solo da leggere", e.conto["asset"] == k == len(csv_v) + len(e.classifica)
+        check("29. conto delle prove: totale dell'asset (con le prove della classifica) e soglia del t corrispondente "
+              "(alfa 5% fisso) accanto alla condizione 2, solo da leggere", e.conto["asset"] == k == len(csv_v) + len(e.classifica)
               and e.conto["questa_ricerca"] == len(csv_v)
               and (tab["prove_asset"] == k).all() and np.allclose(tab["soglia_da_leggere"], soglia_rumore(k))
-              and list(tab.columns).index("soglia_da_leggere") == list(tab.columns).index("test") + 2,
+              and list(tab.columns).index("soglia_da_leggere") == list(tab.columns).index("motivo_q2") + 2,
               f"k = {k}, soglia {soglia_rumore(k):.2f}")
         fine = [x for x in registro.leggi_registro(cartella_asset(V, [SPOT], "M15")) if x["tipo"] == "fine_ricerca"]
         check("30. registro: la fine porta imbuto con selezione e scelte, conto e una riga per strategia selezionata",

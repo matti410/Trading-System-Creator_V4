@@ -703,7 +703,7 @@ _TIPI_MOTIVO = (
     (r"^condizione 2: il trade migliore pesa il \S+ dei guadagni, oltre il (\S+)$",
      "condizione 2, il trade migliore pesa oltre il {0} dei guadagni"),
     (r"^condizione 2: totale / drawdown \S+, sotto (\S+)$", "condizione 2, totale / drawdown sotto {0}"),
-    (r"^test individuale: t \S+ sotto (\S+)$", "test individuale, t sotto {0}"),
+    (r"^EV netto \S+ ATR, non sopra zero$", "EV netto in ATR non sopra zero"),
     (r"^nessuna delle \d+ candidate regge l'altopiano$", "nessuna candidata regge l'altopiano"),
     (r"^budget dell'altopiano finito \((\d+) prove\)$", "budget dell'altopiano finito ({0} prove)"),
     (r"^nessuna strategia passa la condizione 1$", "nessuna strategia passa la condizione 1"),
@@ -788,11 +788,11 @@ def strategie_rimaste(r) -> pd.DataFrame:
         _mostra(("", vive))
     else:
         _nota("Nessuna strategia è arrivata viva alla fine della selezione.")
-    soglia = float(t["soglia_test"].iloc[0]) if len(t) else None
-    _nota(f"Decide il t di selezione contro {_f(soglia)}. EV in ATR: 0,05 ATR = un ventesimo di un giorno tipico della "
-          f"moneta, al netto dei costi; i bp accanto. Da leggere: {_f(r.conto.get('asset'))} prove su questa lista, "
-          f"soglia corrispondente {_f(r.conto.get('soglia_da_leggere'))}. «Stessa famiglia»: entrano quasi negli stessi "
-          "momenti di una scelta, che le rappresenta.")
+    _nota(f"Decide l'EV netto in selezione sopra zero (in ATR), dopo la condizione di qualità 2; il t è solo da "
+          f"leggere. EV in ATR: 0,05 ATR = un ventesimo di un giorno tipico della moneta, al netto dei costi; i bp "
+          f"accanto. Da leggere: {_f(r.conto.get('asset'))} prove su questa lista, soglia del t corrispondente "
+          f"{_f(r.conto.get('soglia_da_leggere'))}. «Stessa famiglia»: entrano quasi negli stessi momenti di una "
+          "scelta, che le rappresenta.")
     _per_moneta(r.selezione.per_moneta, t[["id_strategia", "numero"]], "selezione")
     scartate = tab[tab["esito"] == "scartata"].drop(columns=["id_strategia"])
     if len(scartate):
@@ -840,7 +840,7 @@ def ml(r, soglia_long=None, soglia_short=None) -> dict:
     from engine.fabbrica import ml as ml_mod
     from engine.fabbrica.dati import Confini, carica_pezzi
     from engine.fabbrica.generatore import NOME_LATO
-    from engine.fabbrica.selezione import pezzo_selezione, soglia_test, valutatore_lista
+    from engine.fabbrica.selezione import pezzo_selezione, valutatore_lista
     _controlla_versione(r)
     if r.selezione is None:
         raise ValueError("la ricerca non è finita: rilancia la 3 fino in fondo.")
@@ -880,10 +880,9 @@ def ml(r, soglia_long=None, soglia_short=None) -> dict:
     if nuove:
         print("Trade delle strategie ML con il motore…", flush=True)
         ml_mod.metti_segnali(vl, cfg, nuove, inizio)
-        soglia_t = soglia_test(config["test_individuale"]["alfa"])
         gia = {x["id_strategia"] for x in dati["strategie"]}
         for s in nuove:
-            riga = ml_mod.riga_strategia(s, vl.valuta(s), config, soglia_t)
+            riga = ml_mod.riga_strategia(s, vl.valuta(s), config)
             if riga["id_strategia"] not in gia:
                 dati["strategie"].append(riga)
                 gia.add(riga["id_strategia"])
@@ -980,10 +979,10 @@ def cassaforte(r, strategie: str = ""):
         bh["moneta"] = [x if x == "media" else x.rsplit("_", 1)[1].removesuffix("USDT") for x in bh["moneta"]]
         _mostra(("Accanto alle strategie ML: il buy & hold in cassaforte (bp), solo da leggere",
                  bh.rename(columns={"rendimento_bp": "buy & hold (bp)"})))
-    _nota(f"Decide il t in cassaforte contro {_f(float(tab['soglia_test'].iloc[0]))}. Da leggere: strategie entrate "
+    _nota(f"Decide l'EV netto in cassaforte sopra zero (in ATR); il t è solo da leggere. Da leggere: strategie entrate "
           f"finora in questo tratto {_f(c.conto.get('entrate_nel_tratto'))}; prove su questo asset "
-          f"{_f(c.conto.get('asset'))}, soglia corrispondente {_f(c.conto.get('soglia_da_leggere'))}. Le strategie ML "
-          "hanno il numero scritto dalla cella 6; accanto trovi il buy & hold.")
+          f"{_f(c.conto.get('asset'))}, soglia del t corrispondente {_f(c.conto.get('soglia_da_leggere'))}. Le "
+          "strategie ML hanno il numero scritto dalla cella 6; accanto trovi il buy & hold.")
     return c
 
 
@@ -1124,7 +1123,10 @@ def mm_e_stress(r, numero: int, capitale: float = 10_000.0, drawdown_max_pct: fl
                                   modello=modello, leva=leva, simulazioni=simulazioni)
         _nota("In-sample = selezione: la percentuale si sceglie solo sui suoi trade. Out-of-sample = selezione + "
               "cassaforte: la curva fuori campione va dall'inizio della selezione alla fine della cassaforte, con il "
-              "money management e senza (la stessa cifra in dollari a ogni trade). La ricerca non entra.")
+              "money management e senza (la stessa cifra in dollari a ogni trade). La ricerca non entra. La linea "
+              "verde «buy & hold, parti uguali», solo da leggere: il capitale diviso a parti uguali fra le monete, comprate "
+              "alla chiusura della barra del primo trade fuori campione e tenute, letto alla data di uscita di ogni "
+              "trade (senza costi né funding).")
         if len(ss) > 1:
             _nota("Più monete insieme: ogni trade prende i lotti dal capitale dei trade già chiusi in quel momento, e "
                   "la leva somma le posizioni aperte su tutte le monete (rischio 0,5% a trade: tre trade aperti insieme "

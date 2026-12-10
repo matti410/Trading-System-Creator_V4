@@ -79,7 +79,11 @@ e indicatore TradingView sono fuori da questo incarico.
 - **Budget:** il numero massimo di strategie provate. Ogni strategia provata è una **prova**.
 - **Cassaforte:** l'ultimo pezzo di dati dell'asset, mai usato per costruire le strategie. Ogni strategia ci entra
   quante volte si vuole (10/11); ogni ingresso è registrato, solo come annotazione da leggere.
-- **Test individuale:** il t netto della strategia contro la soglia per una prova sola. È il test che decide.
+- **Chi passa (10/12, decisione B di Mattia):** in selezione chi passa la condizione di qualità 2 e ha l'EV netto in
+  ATR sopra zero; in cassaforte chi ha l'EV netto in ATR sopra zero (anche le strategie ML). Il **t** netto (con i
+  trade sovrapposti) resta calcolato e mostrato accanto, solo da leggere; serve ancora a ordinare (le migliori del
+  turno 1 per il turno 2, la scelta di ogni famiglia). Prima decideva il test individuale, t >= 1,96: non c'è più, e
+  la config (versione 10) non ha più il campo `test_individuale`.
 - **Lista di monete (20/11, `docs/82` §14):** le monete su cui si prova ogni strategia, insieme, con le stesse date; i
   trade di tutte vanno in un solo elenco. Una moneta più giovane ha solo meno barre.
 - **ATR (20/11):** quanto si muove di solito la moneta in un giorno (l'ATR giornaliero a 5 giornate chiuse noto al
@@ -116,17 +120,20 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
    barre; target spento. Nella config standard c'è solo X0; X1 e X3 scritte a mano funzionano ancora.
 7. **Passo 2, altopiano:** la strategia deve reggere anche con i valori vicini, mossi uno alla volta (±15% dei quattro
    blocchi con parametri e della durata, stop 80 e 95).
-8. **Selezione:** sui dati di selezione, parametri congelati, condizione di qualità 2 e test individuale; famiglie fra le
-   sopravvissute.
+8. **Selezione:** sui dati di selezione, parametri congelati, passa chi supera la condizione di qualità 2 e ha l'EV
+   netto in ATR sopra zero (il t è solo da leggere); famiglie fra le sopravvissute.
 9. **Conto delle prove, da leggere:** ogni strategia valutata e ogni trigger misurato nella classifica è contato; la
-   scheda mostra il totale e la soglia che corrisponderebbe a quel totale. Il conto **non decide**.
+   scheda mostra il totale e la soglia del t che corrisponderebbe a quel totale (alfa 5% fisso). Il conto **non
+   decide**.
 10. **Cassaforte:** le strategie scelte si congelano e si scrivono nel registro **prima** di leggere una barra; poi si
-    valutano sulla cassaforte con il test individuale. Il registro è un file di annotazioni, solo in aggiunta, che non
-    ferma niente; una strategia può rientrare quante volte si vuole; un parametro cambiato è una strategia nuova.
+    valutano sulla cassaforte: passa chi ha l'EV netto in ATR sopra zero, il t accanto è solo da leggere. Il registro
+    è un file di annotazioni, solo in aggiunta, che non ferma niente; una strategia può rientrare quante volte si vuole; un parametro cambiato è una strategia nuova.
 11. **MM, stress test, verifica dei trade:** come il Lab alle schermate 7, 9 e 8, su tutte le monete insieme. Nel MM
     (D17 e D18, `docs/88` §4) la percentuale si sceglie con il Monte Carlo sui soli trade della selezione e si applica
     alla curva fuori campione, dall'inizio della selezione alla fine della cassaforte; «senza MM» = la stessa cifra in
-    dollari a ogni trade, su tutte le monete.
+    dollari a ogni trade, su tutte le monete. Sul grafico del conto, solo da leggere, la linea «buy & hold, parti
+    uguali» (10/12): il capitale diviso a parti uguali fra le monete, comprate alla chiusura della barra del primo
+    trade fuori campione e tenute, letto alla data di uscita di ogni trade (senza costi né funding).
 12. **Scheda:** un `.md` e un `.json` per strategia: blocchi, regole in parole, valori, dati usati, prove contate, esito
     di ogni passo, la classifica e il portafoglio da cui viene. Dalla sola scheda si rifanno gli stessi trade.
 

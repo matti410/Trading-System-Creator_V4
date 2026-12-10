@@ -41,8 +41,8 @@ verifica_degenerazione: se è degenere si scarta, si annota e non conta. Né l'u
 budget, che non si supera mai.
 
 La selezione (P6, L4a). Finito l'altopiano, le sopravvissute vanno sul pezzo di selezione (selezione.seleziona) e
-l'esito si scrive in selezione.json; alla ripresa si rilegge. Il conto delle prove dell'asset e la soglia che gli
-corrisponde stanno accanto al test individuale, solo da leggere (P7).
+l'esito si scrive in selezione.json; alla ripresa si rilegge. Il conto delle prove dell'asset e la soglia del t che gli
+corrisponde (alfa 5% fisso) stanno nella tabella, solo da leggere (P7).
 
 Ripresa e processi. Ogni teoria finita si scrive su disco, nell'ordine delle teorie; alla ripresa si saltano quelle già
 scritte, e il risultato è identico bit per bit, con 1 o più processi. Le teorie del turno 2 nascono solo dai risultati
@@ -825,7 +825,7 @@ def lancia(config: dict, cartella_dati, *, ferma_dopo: int | None = None, verbos
     tempi["selezione_s"] = time.perf_counter() - t0
     k = registro.conto_prove(cartella_dati, monete, timeframe)
     conto = {"questa_ricerca": sum(1 for c in prove.chiavi if c[0] == id_ricerca), "asset": k,
-             "soglia_da_leggere": soglia_rumore(k, config["test_individuale"]["alfa"]) if k else None}
+             "soglia_da_leggere": soglia_rumore(k) if k else None}
     selezione = sel_mod.con_conto(selezione, conto)
     esito = _esito(id_ricerca, cartella, True, prep, ris_1, ris_2, al_passo_2, prove, t_inizio, tempi, selezione,
                    conto, ris_t2=ris_t2, n_turno_2=len(teorie_2))

@@ -815,7 +815,7 @@ def esegui() -> int:
     sbagliati = []
     for tf in MINUTI_TIMEFRAME:
         cfg = config_standard(["BINANCE_PERP_BTCUSDT"], tf)
-        if cfg["versione"] != 9 or VERSIONE != 9:
+        if cfg["versione"] != 10 or VERSIONE != 10:
             sbagliati.append((tf, "versione", cfg["versione"]))
         scritti = {n: cfg["blocchi"][n] for n in attesi}
         if scritti != {n: {k: list(v) for k, v in g.items()} for n, g in attesi.items()}:
@@ -826,7 +826,7 @@ def esegui() -> int:
             if b.griglia != attesi[b.nome] or any(not isinstance(p, (Intero, Reale)) or p.minimo != p.massimo
                                                    for p in b.parametri):
                 sbagliati.append((tf, b.nome, b.griglia))
-    check("125. config standard (versione 9) da M1 a D1: un valore per parametro, gli stessi in barre su ogni timeframe "
+    check("125. config standard (versione 10) da M1 a D1: un valore per parametro, gli stessi in barre su ogni timeframe "
           "(D5 = A), e lo spazio del parametro ha un punto solo", not sbagliati, str(sbagliati[:3]))
     sbagliati = []
     for tf in MINUTI_TIMEFRAME:
