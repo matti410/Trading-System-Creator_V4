@@ -68,7 +68,7 @@ DURATE = {
     "test_incertezza_lab": 900, "test_fabbrica_blocchi": 30,
     "test_fabbrica_dati": 5, "test_fabbrica_generatore": 8, "test_fabbrica_valutatore": 25,
     "test_fabbrica_registro": 3, "test_fabbrica_ricerca": 300,
-    "test_fabbrica_selezione": 30, "test_fabbrica_cassaforte": 80, "test_fabbrica_schede": 35,
+    "test_fabbrica_selezione": 30, "test_fabbrica_cassaforte": 80, "test_fabbrica_schede": 35, "test_fabbrica_ml": 90,
     "test_vetrina_fabbrica": 60, "test_notebook_fabbrica": 80, "test_generatore": 180,
     "test_lab_trigger_generati": 185, "test_fabbrica_monete": 220,
     "test_flusso": 10

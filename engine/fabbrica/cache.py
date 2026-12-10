@@ -99,6 +99,9 @@ class Cache:
         self.minuti_barra = passo_barre(pd.DatetimeIndex(df.index)) / pd.Timedelta(minutes=1)
         self.calcoli = 0
         self.presi = 0
+        # (docs/89 §3 passi 15-16) i sì/no del blocco ML, calcolati da ml.metti_segnali su tutte le monete insieme:
+        # {(lato, impronta del modello, soglia): array}. Fuori dal tetto di memoria: non si possono ricalcolare qui.
+        self.segnali_ml: dict = {}
 
     @property
     def limite_byte(self) -> int:

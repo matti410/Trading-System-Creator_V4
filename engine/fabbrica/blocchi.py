@@ -38,6 +38,10 @@ I blocchi della fabbrica (docs/82 P-L2, lavoro L2): i mattoncini con cui il gene
     logico, approssimazione esclusa per scelta, escluso solo dall'elenco) e la ricerca prosegue;
   - config scritta a mano: un blocco scelto esplicitamente che non scatta ferma la config con un errore che dice quale
     blocco e perché (_non_scatta).
+- Il blocco ML (docs/89 §2 idea 3, lavoro B): un trigger che dice «sì» dove un trigger del portafoglio scatta e il
+  percentile del modello arriva alla soglia. I valori (impronta del modello, soglia) sono fissi; i sì/no li calcola
+  ml.metti_segnali su tutte le monete insieme e li mette nella cache (Cache.segnali_ml): da lì il blocco li legge.
+  Non sta nella config della ricerca: lo aggiunge ml.config_con_ml.
 - `famiglia` è quella di P-L2 e P3 (per i trigger generati, quella della ricetta).
 - Dal 20/11 (docs/82 §13): anche i trigger del catalogo generato (docs/83) sono blocchi trigger, uno per coppia
   long/short, con il nome del trigger long (trigger_generati); la condizione viene dal registro, come per il catalogo.
@@ -445,6 +449,28 @@ def _blocco_flusso(nome: str, config_blocco: dict, minuti: int) -> "Blocco":
                   _calcola=_calcolo_flusso(nome))
 
 
+# ------------------------------------------------------------------ il blocco ML (docs/89 §2 idea 3, §3 passi 15-16)
+FAMIGLIA_ML = "modello ML"
+
+
+def _maschera_ml(cache, lato: int, v: dict) -> np.ndarray:
+    """I sì/no del blocco ML: quelli che ml.metti_segnali ha calcolato su tutte le monete insieme e messo nella cache."""
+    chiave = (int(lato), str(v["modello"]), float(v["soglia"]))
+    if chiave not in cache.segnali_ml:
+        raise ValueError("i segnali del ML non sono stati calcolati su questo pezzo: prima ml.metti_segnali "
+                         "(docs/89 §3 passo 16).")
+    return cache.segnali_ml[chiave]
+
+
+def _blocco_ml(config_blocco: dict, minuti: int) -> "Blocco":
+    """Il blocco ML: un trigger con due valori fissi, l'impronta del modello e la soglia di percentile (ml.py)."""
+    if set(config_blocco) != {"modello", "soglia"}:
+        raise ValueError(f"ML: servono «modello» e «soglia» (ml.config_con_ml), non {sorted(config_blocco)}")
+    parametri = tuple(Categoria(k, tuple(config_blocco[k])) for k in ("modello", "soglia"))
+    return Blocco("ML", "trigger", FAMIGLIA_ML, minuti, parametri, {p.nome: p.valori for p in parametri},
+                  _calcola=_maschera_ml)
+
+
 # ------------------------------------------------------------------ il blocco
 @dataclass(frozen=True)
 class Blocco:
@@ -636,6 +662,8 @@ def _blocco(nome: str, config_blocco: dict, timeframe: str, durate=(ORIZZONTE_ST
         return Blocco(nome, "uscita", famiglia, minuti, parametri, griglia, finestre_barre=finestre, _catalogo=(lungo, corto))
     if nome in FILTRI_FLUSSO:
         return _blocco_flusso(nome, config_blocco, minuti)
+    if nome == "ML":
+        return _blocco_ml(config_blocco, minuti)
     if nome in CALCOLI_NUOVI:
         tipo, famiglia, calcola = CALCOLI_NUOVI[nome]
         parametri, griglia = _parametri(nome, VALORI_STANDARD[nome], config_blocco, minuti)

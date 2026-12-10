@@ -30,6 +30,10 @@ L'ordine di `entra`, che è la regola (docs/82 P8):
   nuova (valutatore.id_strategia).
 - Le strategie entrate in un tratto (ognuna una volta) sono un numero da leggere, contato su tutte le macchine; non
   decide nulla.
+- Le strategie ML (docs/89 §3 passo 16, lavoro B) stanno in <ricerca>/ml.json, in fondo alla tabella della selezione:
+  entrano come le altre (sigillo nel registro, test individuale, nessun blocco a un secondo ingresso). L'unica cosa in
+  più: prima di valutare, i sì/no del blocco ML su tutte le monete insieme (ml.metti_segnali), con la finestra dei
+  percentili che continua dalla selezione. Il buy & hold accanto lo mostra la cella 7.
 - Il registro è un file di annotazioni, solo in aggiunta (10/11, scelta B): niente catena di impronte, non ferma
   niente (registro.py). PC e Colab che scrivono nello stesso momento, prima che Drive sincronizzi, non si vedono.
 """
@@ -46,6 +50,7 @@ import numpy as np
 from engine.giudizio import soglia_rumore
 from engine.metriche import pips_per_trade
 
+from . import ml as ml_mod
 from . import registro
 from .config import cartella_asset, controlla_config, impronta_config, nome_lista
 from .dati import Confini, PermessoCassaforte, _utc, carica_pezzi, imposta_mercato_crypto, indicatori_fabbrica
@@ -130,6 +135,7 @@ def _ricerca(cartella_dati, id_ricerca: str) -> tuple[dict, str, str, pd.DataFra
         raise ValueError(f"la ricerca {id_ricerca} non ha ancora la selezione: lanciala fino in fondo.")
     with open(percorso, encoding="utf-8") as f:
         tabella = pd.DataFrame(json.loads(f.read())["tabella"])
+    tabella = ml_mod.con_righe_ml(tabella, cartella)          # docs/89 §3 passo 16: in fondo le strategie ML
     return config, cartella_asset(cartella_dati, config["monete"], config["timeframe"]), cartella, tabella
 
 
@@ -178,6 +184,8 @@ class EsitoCassaforte:
     pezzi: object = None              # dati.PezziLista: ricerca e selezione di ogni moneta
     pezzo: dict = field(default_factory=dict)          # {symbol: PezzoCassaforte}: i tre pezzi attaccati (passo 9)
     per_moneta: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=COLONNE_MONETA))
+    ml: dict | None = None                              # docs/89 §3 passo 16: ml.json della ricerca (None = nessun ML)
+    segnali_ml: dict = field(default_factory=dict)      # {id_strategia: {symbol: sì/no del blocco ML per data}}
 
 
 def misure_trade(trade_per_moneta: dict, valutatore, H: int):
@@ -198,14 +206,21 @@ def misure_trade(trade_per_moneta: dict, valutatore, H: int):
     return tutti, {m: misure_lista(x["atr"], x["bp"], x["pos"], H, valutatore.settimana) for m, x in per.items()}
 
 
-def _valuta(config, pezzi, aperte: dict, righe_sel: pd.DataFrame):
+def _valuta(config, pezzi, aperte: dict, righe_sel: pd.DataFrame, dati_ml: dict | None = None):
     monete = config["monete"]
     p = {m: pezzo_cassaforte(pezzi[m], aperte[m]) for m in monete}
-    v = valutatore_lista(config, p)
+    strategie = {r["id_strategia"]: strategia_da_riga(r, monete, config["timeframe"])
+                 for r in righe_sel.to_dict("records")}
+    # docs/89 §3 passo 16: le strategie ML hanno i sì/no del blocco ML, calcolati su tutte le monete insieme con la
+    # finestra dei percentili che parte dalla selezione; da qui in poi sono strategie come le altre
+    soglie = [s.valori_di("ML")["soglia"] for s in strategie.values() if s.trigger == "ML"]
+    cfg = ml_mod.config_con_ml(config, dati_ml, soglie) if soglie else config
+    v = valutatore_lista(cfg, p)
+    segnali = ml_mod.metti_segnali(v, cfg, list(strategie.values())) if soglie else {}
     soglia = soglia_test(config["test_individuale"]["alfa"])
     righe, trade, per_moneta = [], {}, []
     for r in righe_sel.to_dict("records"):
-        s = strategia_da_riga(r, monete, config["timeframe"])
+        s = strategie[r["id_strategia"]]
         t = {m: trade_completi(s, v.per_moneta[m], p[m].costi) for m in monete}
         mis, per = misure_trade(t, v, durata_uscita(s))
         passa = bool(mis.t == mis.t and mis.t >= soglia)
@@ -216,7 +231,8 @@ def _valuta(config, pezzi, aperte: dict, righe_sel: pd.DataFrame):
                                                   else "t non calcolabile")})
         per_moneta += righe_per_moneta(r["id_strategia"], per)
         trade[r["id_strategia"]] = t
-    return pd.DataFrame(righe), trade, p, pd.DataFrame(per_moneta, columns=COLONNE_MONETA)
+    segnali_id = {i: segnali[ml_mod.chiave(s)] for i, s in strategie.items() if s.trigger == "ML"}
+    return pd.DataFrame(righe), trade, p, pd.DataFrame(per_moneta, columns=COLONNE_MONETA), segnali_id
 
 
 def _apri_e_valuta(cartella_dati, config, base, cartella, id_ricerca, ingressi: list[dict], tabella_sel,
@@ -232,7 +248,8 @@ def _apri_e_valuta(cartella_dati, config, base, cartella, id_ricerca, ingressi: 
     aperte = {m: pezzi[m].apri_cassaforte(PermessoCassaforte(m, timeframe, confini.tratto_cassaforte)) for m in monete}
     ids = list(dict.fromkeys(s["id_strategia"] for e in ingressi for s in e["strategie"]))
     righe_sel = tabella_sel.set_index("id_strategia").loc[ids].reset_index()
-    tab, trade, pezzo, per_moneta = _valuta(config, pezzi, aperte, righe_sel)
+    dati_ml = ml_mod.leggi(cartella)
+    tab, trade, pezzo, per_moneta, segnali_ml = _valuta(config, pezzi, aperte, righe_sel, dati_ml)
     prove = registro.FileProve(cartella)
     prove.aggiungi([{"id_ricerca": id_ricerca, "pezzo": PEZZO, "fase": FASE, "teoria": r.teoria,
                      "id_strategia": r.id_strategia, "trade": r.trade, "ev_atr": r.ev_atr, "t": r.t}
@@ -258,7 +275,8 @@ def _apri_e_valuta(cartella_dati, config, base, cartella, id_ricerca, ingressi: 
                                     "esito"]].to_dict("records"),
                 "prove": {"asset": conto["asset"], "soglia_da_leggere": conto["soglia_da_leggere"]},
                 "entrate_nel_tratto": conto["entrate_nel_tratto"]})
-    return EsitoCassaforte(ingressi[0]["tratto"], tab, trade, ingressi, conto, config, pezzi, pezzo, per_moneta)
+    return EsitoCassaforte(ingressi[0]["tratto"], tab, trade, ingressi, conto, config, pezzi, pezzo, per_moneta,
+                           dati_ml, segnali_ml)
 
 
 # ------------------------------------------------------------------ le funzioni pubbliche
@@ -298,8 +316,10 @@ def trade_entrata(cartella_dati, config: dict, riga: dict, impronte: dict | None
     rifatti da capo: stesso pezzo, stessi costi, stesso motore di `entra`, quindi gli stessi trade al bit. Nessun
     ingresso nuovo, nessuna prova, niente nel registro. Si ferma se la strategia non è entrata in quel tratto e, con
     `impronte` ({symbol: {ricerca, selezione, cassaforte}}), se i dati non sono più quelli. `config` basta che abbia
-    monete, timeframe, confini e i blocchi della strategia; `riga` = teoria, valori, id_strategia.
-    Ritorna ({symbol: trade}, impronte dei tre pezzi di ogni moneta).
+    monete, timeframe, confini e i blocchi della strategia (per una strategia ML anche i blocchi del suo modello e il
+    campo «ml», ml.config_con_ml); `riga` = teoria, valori, id_strategia.
+    Ritorna ({symbol: trade}, impronte dei tre pezzi di ogni moneta, {symbol: sì/no del blocco ML per data}; vuoto
+    se la strategia non è ML).
     """
     from .dati import impronta_pezzo
     monete, timeframe = config["monete"], config["timeframe"]
@@ -316,7 +336,8 @@ def trade_entrata(cartella_dati, config: dict, riga: dict, impronte: dict | None
     p = {m: pezzo_cassaforte(pezzi[m], aperte[m]) for m in monete}
     v = valutatore_lista(config, p)
     s = strategia_da_riga(riga, monete, timeframe)
-    return {m: trade_completi(s, v.per_moneta[m], p[m].costi) for m in monete}, trovate
+    segnali = ml_mod.metti_segnali(v, config, [s]).get(ml_mod.chiave(s), {}) if s.trigger == "ML" else {}
+    return {m: trade_completi(s, v.per_moneta[m], p[m].costi) for m in monete}, trovate, segnali
 
 
 def tratti_usati(cartella_asset_) -> list[tuple]:

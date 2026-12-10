@@ -43,9 +43,10 @@ CONFINI = {"inizio": "2024-01-01 00:00", "ricerca_ore": 3000, "selezione_ore": 2
 # docs/82 §12: con i valori standard ADX 14 sopra 25 è vero quasi sempre sul mercato sintetico ed esce come degenere;
 # TREND_CONTEXT dà il secondo filtro al turno 2; X3 scritta a mano (come test_vetrina_fabbrica.py)
 BLOCCHI = ("DONCHIAN", "RSI_RIENTRO", "E5", "F3_VOLUME_ABOVE_AVG", "ADX", "TREND_CONTEXT", "X0", "X3")
-FUNZIONI = {"classifica", "curva", "ricerca", "imbuto", "strategie_rimaste", "cassaforte", "mm_e_stress", "schede"}
+FUNZIONI = {"classifica", "curva", "ricerca", "imbuto", "strategie_rimaste", "ml", "cassaforte", "mm_e_stress",
+            "schede"}
 TITOLI = ["Avvio", "1 · Dati e classifica", "2 · Portafoglio e curva", "3 · La ricerca", "4 · L'imbuto",
-          "5 · Le strategie rimaste", "7 · La cassaforte", "8 · MM, stress test e verifica dei trade", "9 · Le schede"]
+          "5 · Le strategie rimaste", "6 · Il ML", "7 · La cassaforte", "8 · MM, stress test e verifica dei trade", "9 · Le schede"]
 ESITI: list[bool] = []
 # (09/11) La cella 1 aggiorna i dati a ogni avvio: nella copia di collaudo l'exchange non risponde (nessuna rete) e la
 # cella usa il CSV sintetico, con l'avviso. Stesso aggiorna_per_lab, con un exchange finto.
@@ -107,7 +108,7 @@ def _file(nb):
     check("1. formato valido, nessun output salvato, link di Colab a questo notebook",
           not errore_validazione(nb) and all(not c.outputs and c.execution_count is None for c in codice)
           and "blob/main/Fabbrica_Strategie_Crypto.ipynb" in nb.cells[0].source)
-    check("2. le celle di codice sono Avvio e le celle da 1 a 9 (la 6, il ML, è solo una nota), in ordine", [_titolo(c) for c in codice] == TITOLI,
+    check("2. le celle di codice sono Avvio e le celle da 1 a 9, in ordine", [_titolo(c) for c in codice] == TITOLI,
           f"{[_titolo(c) for c in codice]}")
     corti, lunghi = [], []
     for i, c in enumerate(nb.cells):
@@ -126,7 +127,8 @@ def _file(nb):
     sigle = ("**bp", "**EV:**", "**MM", "**t:**", "**Drawdown:**", "**Funding:**", "**In-sample",
              "**Asset:**", "**Cassaforte:**", "**Famiglia:**", "**Altopiano:**", "**Imbuto:**", "**Turno:**",
              "**Valore standard:**", "**Lista di monete:**", "**ATR:**", "**Trade sovrapposti:**", "**H teorico:**",
-             "**Classifica:**", "**Portafoglio:**", "**Curva dell'orizzonte:**", "**Flusso:**")
+             "**Classifica:**", "**Portafoglio:**", "**Curva dell'orizzonte:**", "**Flusso:**", "**Modello ML:**",
+             "**Percentile:**", "**Buy & hold:**")
     check("4. il glossario in testa spiega le sigle e le parole usate nelle celle; lo zoom non c'è più (docs/82 §16)",
           all(s in glossario for s in sigle) and "**Zoom:**" not in glossario and "zoom" not in glossario.lower(),
           f"mancano: {[s for s in sigle if s not in glossario]}")
@@ -139,13 +141,14 @@ def _file(nb):
               and isinstance(albero.body[0].value, ast.Call) and albero.body[0].value.func.id in FUNZIONI)
         chiamate.append(ok)
     check("5. nelle celle da 1 a 9 solo i campi e una chiamata a una funzione di engine/vetrina_fabbrica.py",
-          all(chiamate) and len(chiamate) == 8)
+          all(chiamate) and len(chiamate) == 9)
     testi = "\n".join(c.source for c in nb.cells)
     cella5 = next(nb.cells[i - 1].source + nb.cells[i].source for i, c in enumerate(nb.cells)
                   if c.cell_type == "code" and _titolo(c) == "7 · La cassaforte")
     ml = next((c.source for c in nb.cells if c.cell_type == "markdown" and c.source.startswith("## 6 · Il ML")), "")
-    check("6b. (docs/89) la 6 · Il ML è solo una nota (lavoro B): nessuna cella di codice; da nessuna parte la rosa o il "
-          "gemello", ml and "lavoro B" in ml and "rosa" not in testi_tutti(nb) and "gemello" not in testi_tutti(nb))
+    check("6b. (docs/89 §4) la 6 · Il ML dice i primi 500 casi e che il giudizio è la cassaforte; la 7 le strategie ML "
+          "e il buy & hold; da nessuna parte la rosa o il gemello", "500" in ml and "il giudizio è la cassaforte" in ml
+          and "buy & hold" in cella5 and "rosa" not in testi_tutti(nb) and "gemello" not in testi_tutti(nb))
     check("6. (10/11) la 7 non ha frase di conferma né avviso «una volta sola»; nessun rimando alle schermate del Lab; "
           "timeframe da M1 a D1 nella 1", "UNA VOLTA SOLA" not in cella5 and "frase" not in cella5.lower()
           and "schermata" not in testi.lower()
@@ -268,6 +271,9 @@ def _esecuzione(nb):
               and "altopiano: teorie" in t["4 · L'imbuto"] and "zoom" not in t["4 · L'imbuto"])
         check("12. 5 · Le strategie rimaste: la tabella con le regole in parole",
               "Le strategie rimaste" in t["5 · Le strategie rimaste"] and "Entra long" in t["5 · Le strategie rimaste"])
+        check("12b. 6 · Il ML senza soglie: i modelli addestrati, la tabella dei decili, nessuna strategia, l'avvertenza",
+              "Modelli addestrati" in t["6 · Il ML"] and "I 10 decili sulla selezione" in t["6 · Il ML"]
+              and "Nessuna soglia scritta" in t["6 · Il ML"] and "Il giudizio è la cassaforte" in t["6 · Il ML"])
         check("13. 7 · La cassaforte: le scelte entrano e si vede l'esito", "La cassaforte · tratto" in t["7 · La cassaforte"]
               and ("passa" in t["7 · La cassaforte"]))
         sei = t["8 · MM, stress test e verifica dei trade"]

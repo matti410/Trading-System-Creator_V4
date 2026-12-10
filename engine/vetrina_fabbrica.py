@@ -8,7 +8,7 @@ una per cella:
     r = ricerca(pf, orizzonte_long=21, orizzonte_short=21)   # 3 · La ricerca (riprende se interrotta)
     imbuto(r)                                                # 4 · L'imbuto
     strategie_rimaste(r)                                     # 5 · Le strategie rimaste (numerate)
-    #                                                          6 · Il ML: arriva con il lavoro B (docs/89 §11)
+    esito_ml = ml(r, soglia_long=70, soglia_short=None)        # 6 · Il ML (docs/89 §3 passi 12–16)
     cassaforte(r, strategie="1, 3")                          # 7 · La cassaforte
     mm_e_stress(r, numero=1, capitale=10_000, ...)           # 8 · MM, stress test e verifica dei trade
     schede(r)                                                # 9 · Le schede
@@ -24,6 +24,9 @@ una per cella:
   con il costo accanto.
 - Cella 3: la config con portafoglio e durata dei due lati, il tetto del budget, poi la ricerca (turno 1, turno 2,
   altopiano, selezione); interrotta, si rilancia e riprende.
+- Cella 6 (docs/89 §3 passi 12–16, lavoro B): la prima volta addestra i due modelli sul pezzo di ricerca e li salva in
+  <ricerca>/ml.json; poi, sulla selezione, la tabella dei 10 decili per lato (solo da leggere) e, per ogni lato con la
+  soglia scritta, la strategia ML con i trade veri del motore. Le strategie ML prendono i numeri dopo quelli della 5.
 - Cella 7: i numeri scritti entrano in cassaforte, ogni volta che la cella si lancia, anche se sono già entrati; vuoto
   = nessun ingresso: la cella mostra l'esito di quelle già entrate, se ce ne sono.
 - Cella 8: money management (D17: percentuale scelta sui trade della selezione, curva fuori campione = selezione +
@@ -39,6 +42,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
+import numpy as np
 import pandas as pd
 
 from engine.fabbrica import cassaforte as cas_mod
@@ -734,11 +738,18 @@ def numerate(r) -> pd.DataFrame:
     _controlla_versione(r)
     if r.selezione is None:
         raise ValueError("la ricerca non è finita: rilancia la 3 fino in fondo.")
+    from engine.fabbrica import ml as ml_mod
     t = r.selezione.tabella.copy()
     t["_o"] = t["esito"].map(ORDINE_ESITI)
     t = t.sort_values(["_o", "t", "id_strategia"], ascending=[True, False, True]).drop(columns="_o")
     t.insert(0, "numero", range(1, len(t) + 1))
-    return t.reset_index(drop=True)
+    t = t.reset_index(drop=True)
+    dati = ml_mod.leggi(r.cartella)            # docs/89 §3 passo 16: le strategie ML dopo, nell'ordine della cella 6
+    if dati and dati["strategie"]:
+        extra = pd.DataFrame(dati["strategie"])
+        extra.insert(0, "numero", range(len(t) + 1, len(t) + 1 + len(extra)))
+        t = pd.concat([t, extra], ignore_index=True)
+    return t
 
 
 def _regola_breve(riga, config) -> str:
@@ -798,6 +809,105 @@ def _per_moneta(tab, numeri: pd.DataFrame, pezzo: str) -> None:
                       f"trade {pezzo}": v["trade"], f"EV {pezzo} (ATR)": v["ev_atr"], f"EV {pezzo} (bp)": v["ev_bp"],
                       f"t {pezzo}": v["t"]})
     _dettaglio("Moneta per moneta (solo da leggere: la strategia vale per tutta la lista)", ("", v))
+
+
+# ------------------------------------------------------------------ 6 · Il ML
+def _soglia(x, lato: str):
+    """La soglia di percentile scritta nella cella 6: vuoto o None = nessuna strategia su quel lato."""
+    if x is None or (isinstance(x, str) and not x.strip()):
+        return None
+    try:
+        v = float(str(x).replace(",", "."))
+    except ValueError:
+        raise ValueError(f"soglia {lato} {x!r}: un percentile da 0 a 100 (per esempio 70), o vuoto.") from None
+    if not 0.0 <= v <= 100.0:
+        raise ValueError(f"soglia {lato} {x!r}: un percentile da 0 a 100 (per esempio 70), o vuoto.")
+    return v
+
+
+def ml(r, soglia_long=None, soglia_short=None) -> dict:
+    """
+    Cella 6 · Il ML (docs/89 §3 passi 12–16, docs/88 §4). La prima volta addestra un LightGBM per lato sui casi del
+    pezzo di ricerca e lo salva in <ricerca>/ml.json (poi si rilegge). Sulla selezione: ogni caso (un evento di un trigger
+    del portafoglio) ha la probabilità del modello e il percentile fra gli ultimi 500 casi del lato (le monete insieme,
+    solo casi precedenti; nei primi 500 non si entra); la tabella dei 10 decili, solo da leggere. Per ogni lato con la
+    soglia scritta (un percentile; vuoto = nessuna strategia): la strategia ML, con i trade veri del motore, uno alla volta
+    per moneta, e i costi veri; nessun controllo di qualità, nessun altopiano. Le strategie ML si aggiungono a ml.json
+    con il numero dopo quelli della 5 (i numeri già dati non cambiano) e contano una prova ciascuna (pezzo «selezione»).
+    Ritorna {"decili": {lato: tabella}, "strategie": tabella delle strategie ML numerate, "dati": ml.json}.
+    """
+    import time
+    from engine.fabbrica import ml as ml_mod
+    from engine.fabbrica.dati import Confini, carica_pezzi
+    from engine.fabbrica.generatore import NOME_LATO
+    from engine.fabbrica.selezione import pezzo_selezione, soglia_test, valutatore_lista
+    _controlla_versione(r)
+    if r.selezione is None:
+        raise ValueError("la ricerca non è finita: rilancia la 3 fino in fondo.")
+    config = _config_ricerca(r)
+    soglie = {1: _soglia(soglia_long, "long"), -1: _soglia(soglia_short, "short")}
+    pezzi = carica_pezzi(config["monete"], config["timeframe"], Confini.da_config(config["confini"]),
+                         _cartella_dati(r))
+    t0 = time.perf_counter()
+    dati = ml_mod.leggi(r.cartella)
+    if dati is None:
+        print("Addestramento dei modelli sul pezzo di ricerca…", flush=True)
+        dati = ml_mod.costruisci(config, pezzi, r.id_ricerca)
+        ml_mod.scrivi(r.cartella, dati)
+        _nota(f"Modelli addestrati in {_f(time.perf_counter() - t0, 0)} secondi e salvati in ml.json: da ora si "
+              "rileggono, sempre gli stessi.")
+    lati = [lato for lato in (1, -1) if NOME_LATO[lato] in dati["modelli"]]
+    for lato in (1, -1):
+        if soglie[lato] is not None and lato not in lati:
+            raise ValueError(f"soglia {NOME_LATO[lato]}: il portafoglio {NOME_LATO[lato]} è vuoto, non c'è il modello.")
+    nuove = [ml_mod.strategia(dati, config, lato, soglie[lato]) for lato in lati if soglie[lato] is not None]
+    cfg = ml_mod.config_con_ml(config, dati, [s.valori_di("ML")["soglia"] for s in nuove])
+    print("Probabilità e percentili sulla selezione…", flush=True)
+    vl = valutatore_lista(cfg, {m: pezzo_selezione(pezzi[m]) for m in config["monete"]})
+    inizio = ml_mod.inizio_selezione(config)
+    decili = {}
+    for lato in lati:
+        mod = dati["modelli"][NOME_LATO[lato]]
+        c = ml_mod.valuta_casi(vl, mod, inizio)
+        decili[NOME_LATO[lato]] = tab = ml_mod.tabella_decili(c["percentile"], c["netto_atr"], c["netto_bp"])
+        con_p = int(np.isfinite(c["percentile"].to_numpy(dtype=float)).sum())
+        _titolo(f"Il ML {NOME_LATO[lato]} · modello {mod['impronta'][:12]}")
+        _nota(f"Addestrato su {_f(mod['casi_addestramento'])} casi del pezzo di ricerca ({len(mod['trigger'])} trigger "
+              f"del portafoglio, {len(mod['filtri'])} filtri, 16 colonne di flusso). In selezione {_f(len(c))} casi: "
+              f"i primi {_f(min(len(c), ml_mod.FINESTRA))} riempiono la finestra, {_f(con_p)} hanno un percentile.")
+        _mostra((f"I 10 decili sulla selezione, {NOME_LATO[lato]} (solo da leggere)", tab))
+    prove = registro.FileProve(r.cartella)
+    if nuove:
+        print("Trade delle strategie ML con il motore…", flush=True)
+        ml_mod.metti_segnali(vl, cfg, nuove, inizio)
+        soglia_t = soglia_test(config["test_individuale"]["alfa"])
+        gia = {x["id_strategia"] for x in dati["strategie"]}
+        for s in nuove:
+            riga = ml_mod.riga_strategia(s, vl.valuta(s), config, soglia_t)
+            if riga["id_strategia"] not in gia:
+                dati["strategie"].append(riga)
+                gia.add(riga["id_strategia"])
+            prove.aggiungi([{"id_ricerca": r.id_ricerca, "pezzo": "selezione", "fase": ml_mod.FASE,
+                             "teoria": riga["teoria"], "id_strategia": riga["id_strategia"], "trade": riga["trade"],
+                             "ev_atr": riga["ev_atr"], "t": riga["t"]}])
+        ml_mod.scrivi(r.cartella, dati)
+    num = numerate(r)
+    strategie = num[num["teoria"].astype(str).str.contains(r"\|ML\|")]
+    if len(strategie):
+        vista = pd.DataFrame({"numero": strategie["numero"], "lato": strategie["lato"],
+                              "soglia (percentile)": [json.loads(v)["ML"]["soglia"] for v in strategie["valori"]],
+                              "trade selezione": strategie["trade"], "EV selezione (ATR)": strategie["ev_atr"],
+                              "EV selezione (bp)": strategie["ev_bp"], "t selezione": strategie["t"],
+                              "drawdown (ATR)": strategie["dd_atr"]})
+        _titolo("Le strategie ML")
+        _mostra(("", vista))
+        _nota("Il numero serve alla 7 e alla 8, come quelli della 5. Cambiare la soglia = una strategia nuova, con lo "
+              "stesso modello.")
+    elif not nuove:
+        _nota("Nessuna soglia scritta: nessuna strategia ML. Scrivi la soglia di un lato (per esempio 70) e rilancia.")
+    _avviso("La soglia l'hai scelta guardando la selezione, quindi quei numeri non sono più «mai visti». Il giudizio è la "
+            "cassaforte.")
+    return {"decili": decili, "strategie": strategie, "dati": dati}
 
 
 # ------------------------------------------------------------------ 7 · La cassaforte
@@ -864,9 +974,16 @@ def cassaforte(r, strategie: str = ""):
     _titolo(f"La cassaforte · tratto {c.tratto['id']}")
     _mostra(("", vista.sort_values("numero")))
     _per_moneta(c.per_moneta, numerate(r)[["id_strategia", "numero"]], "cassaforte")
+    if tab["teoria"].astype(str).str.contains(r"\|ML\|").any():       # D10: accanto al ML solo il buy & hold
+        from engine.fabbrica.ml import buy_and_hold
+        bh = buy_and_hold({m: c.pezzo[m].df.iloc[c.pezzo[m].inizio:] for m in c.config["monete"]})
+        bh["moneta"] = [x if x == "media" else x.rsplit("_", 1)[1].removesuffix("USDT") for x in bh["moneta"]]
+        _mostra(("Accanto alle strategie ML: il buy & hold in cassaforte (bp), solo da leggere",
+                 bh.rename(columns={"rendimento_bp": "buy & hold (bp)"})))
     _nota(f"Decide il t in cassaforte contro {_f(float(tab['soglia_test'].iloc[0]))}. Da leggere: strategie entrate "
           f"finora in questo tratto {_f(c.conto.get('entrate_nel_tratto'))}; prove su questo asset "
-          f"{_f(c.conto.get('asset'))}, soglia corrispondente {_f(c.conto.get('soglia_da_leggere'))}.")
+          f"{_f(c.conto.get('asset'))}, soglia corrispondente {_f(c.conto.get('soglia_da_leggere'))}. Le strategie ML "
+          "hanno il numero scritto dalla cella 6; accanto trovi il buy & hold.")
     return c
 
 
