@@ -92,6 +92,10 @@ def esegui() -> int:
     check("5. EURUSD: valori di listino del conto Standard (0.8 e 1.5 pips)",
           (sp["normale"], sp["rollover"]) == (0.8, 1.5))
 
+    tab = v._tabella_html(pd.DataFrame({"decile": [3, 4], "media": [1.5, 2.25]}))
+    check("5b. tabella: colonna intera mostra «3», non «3,00»; la decimale resta «1,50»",
+          "<td>3</td>" in tab and "<td>3,00</td>" not in tab and "<td>1,50</td>" in tab)
+
     print("\nB · Le sette schermate su EURUSD, contro l'engine chiamato direttamente")
     s = muto(v.prepara, "EURUSD", H)
     check("6. prepara: dati divisi 80/20, indice UTC, costi pronti",

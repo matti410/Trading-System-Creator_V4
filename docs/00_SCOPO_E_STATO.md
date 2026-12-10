@@ -22,14 +22,14 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
   con f scelto sulla selezione e curva fuori campione selezione + cassaforte (D17, D18). Tolti rosa, genetico, gemello e
   i processi in parallelo della classifica. Config versione 8: le ricerche vecchie restano su disco, le celle dicono
   «ricerca non trovata». `81_FABBRICA` §2–§5 descrivono il flusso nuovo.
-- **Lavoro B, il ML** (cella 6, `89` §3 passi 12–16; PR in bozza del ramo `flusso-nuovo-ml`): un LightGBM per lato
+- **Lavoro B, il ML** (cella 6, `89` §3 passi 12–16; in main, PR #134): un LightGBM per lato
   addestrato una volta sulla ricerca (`<ricerca>/ml.json`), percentile sugli ultimi 500 casi del lato, tabella dei
   decili da leggere, soglia scritta da Mattia; le strategie ML vanno in cassaforte, MM e scheda come le altre, con il
   buy & hold accanto.
-- **Lavoro C, la chiave dei livelli** (10/12, PR in bozza del ramo `chiave-livelli`): le cache di `engine/livelli.py`
+- **Lavoro C, la chiave dei livelli** (10/12, in main, PR #135): le cache di `engine/livelli.py`
   riconoscono i dati anche dai prezzi (impronta di High, Low, Close); prima, con più monete con le stesse date, la
   seconda moneta riceveva OVERNIGHT_RETURN, E22 ed E23 della prima. Config versione 9: classifiche e ricerche si rifanno.
-- **Lavoro D, senza test t** (10/12, decisione B di Mattia; PR in bozza del ramo `senza-test-t`): il t non decide più.
+- **Lavoro D, senza test t** (10/12, decisione B di Mattia; in main, PR #136): il t non decide più.
   In selezione passa chi supera la condizione di qualità 2 con EV netto in ATR sopra zero, in cassaforte chi ha EV
   netto sopra zero (anche le ML); il t resta accanto, solo da leggere. Esce il campo `test_individuale` (la soglia da
   leggere del conto usa alfa 5% fisso): config versione 10, scheda versione 4. Nel grafico del conto della cella 8 la

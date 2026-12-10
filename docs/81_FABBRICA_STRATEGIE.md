@@ -24,7 +24,7 @@ Mattia fissa **prima** lo spazio di ricerca e le regole; lo strumento genera, pr
 combinazioni; alla fine restano poche **schede**.
 
 Idea presa dal libro di V. Dolzhenko (2024): molte strategie modeste e diverse fra loro invece di poche eccezionali;
-teorie generate combinando blocchi, parametri cercati con l'algoritmo genetico, scrematura veloce, poi zoom sui
+teorie generate combinando blocchi, parametri cercati con l'algoritmo genetico (nella fabbrica tolto l'08/12: oggi si provano le combinazioni di trigger e filtri sulla griglia completa, §2), scrematura veloce, poi zoom sui
 parametri, poi prova su dati mai usati per scegliere. Quello che il libro non ha e V4 sì: conto delle prove, famiglie,
 costi reali.
 
@@ -192,7 +192,7 @@ con i tempi stimati.
 
 ## §7 · Lavori (un ramo e una PR ciascuno, in quest'ordine)
 
-- **L1** ottimizzatore (griglia a passo largo e algoritmo genetico), collaudo sulle funzioni di prova.
+- **L1** ottimizzatore (griglia a passo largo e algoritmo genetico), collaudo sulle funzioni di prova. Il genetico è tolto dall'08/12 (PR #133).
 - **L2** blocchi parametrici e cache degli indicatori: RSI, ATR, ADX, Donchian, più i blocchi del catalogo (dal C1 e C2,
   `docs/82` §11, tutto il catalogo dei trigger e dei filtri, e le 3 uscite).
 - **L3** generatore, passi 1–2, config e registro delle ricerche.
