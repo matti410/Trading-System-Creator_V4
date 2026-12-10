@@ -13,7 +13,7 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 > collaudo, non come verdetto. Non si commenta se un sistema «tiene», non si propone di cambiare asset o approccio. La
 > decisione di ricerca è di Mattia.
 
-## Stato al 09/12/2026
+## Stato al 10/12/2026
 
 - **La fabbrica di strategie** (`81_FABBRICA_STRATEGIE.md`, notebook `Fabbrica_Strategie_Crypto.ipynb`) è il lavoro
   vivo: lavora su 5 monete insieme (Binance perp BTC, ETH, XRP, SOL, ADA) e decide l'ATR.
@@ -29,6 +29,11 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 - **Lavoro C, la chiave dei livelli** (10/12, PR in bozza del ramo `chiave-livelli`): le cache di `engine/livelli.py`
   riconoscono i dati anche dai prezzi (impronta di High, Low, Close); prima, con più monete con le stesse date, la
   seconda moneta riceveva OVERNIGHT_RETURN, E22 ed E23 della prima. Config versione 9: classifiche e ricerche si rifanno.
+- **Lavoro D, senza test t** (10/12, decisione B di Mattia; PR in bozza del ramo `senza-test-t`): il t non decide più.
+  In selezione passa chi supera la condizione di qualità 2 con EV netto in ATR sopra zero, in cassaforte chi ha EV
+  netto sopra zero (anche le ML); il t resta accanto, solo da leggere. Esce il campo `test_individuale` (la soglia da
+  leggere del conto usa alfa 5% fisso): config versione 10, scheda versione 4. Nel grafico del conto della cella 8 la
+  linea «buy & hold, parti uguali», solo da leggere.
 - **Notebook sospesi**, in `archivio/`: Lab Crypto, Grid Search, Mappa delle anomalie, Collaudo del catalogo, Lab
   broker. Non si mantengono e non si fanno prove di identità. I moduli di `engine/` restano tutti.
 - Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`, `lightgbm==4.7.0` (la cella Avvio li installa se mancano).
@@ -44,4 +49,4 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 
 ## Prossimo passo
 
-Il merge del lavoro C (lo fa Mattia).
+Il merge del lavoro D (lo fa Mattia).
