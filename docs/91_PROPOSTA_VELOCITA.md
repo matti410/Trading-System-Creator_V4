@@ -1,7 +1,7 @@
 # 91 · Proposta: quattro lavori di velocità (F1–F4)
 
 **Proposta del 10/12/2026; decisioni di Mattia l'11/12 (§6: tutte come i consigli); PR 1 (F1 + F2 + D5) scritta
-l'11/12, nella PR #138 (in main); PR 2 (F3 + F4) scritta l'11/12, in bozza.** Mattia ha deciso di fare quattro lavori di velocità. Le tre regole valgono
+l'11/12, nella PR #138 (in main); PR 2 (F3 + F4) scritta l'11/12, nella PR #139 (in bozza).** Mattia ha deciso di fare quattro lavori di velocità. Le tre regole valgono
 per tutti e quattro:
 
 1. **risultati identici al bit**: stessi trade, tabelle, prove nel conto, schede;
