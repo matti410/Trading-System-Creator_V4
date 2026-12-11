@@ -189,6 +189,7 @@ def esegui() -> int:
             _c2(radice, r, st)
             _s3(radice)
             _velocita(radice)
+            _foto_celle(radice)
     finally:
         registro.adesso = registro_adesso
         vf._scarica = scarica_vero
@@ -787,7 +788,7 @@ def _giro(radice, nome, processi):
     return {"tabelle": (st.classifica, pf.curva, r.passo_1, r.passo_2, r.sopravvissute, r.selezione.tabella, tab,
                         c.tabella, c.per_moneta), "trade": c.trade, "conto": r.conto, "imbuto": r.imbuto,
             "mm_json": mm_json, "mm": _dati_confrontabili({k: out[k] for k in ("mm", "stress")}), "schede": schede,
-            "foto": foto, "r": r, "numero": numero}
+            "foto": foto, "r": r, "numero": numero, "verifica": _dati_confrontabili(out["verifica"])}
 
 
 def _velocita(radice):
@@ -850,6 +851,40 @@ def _velocita(radice):
           "riassunto mm/<strategia>.json byte per byte e le stesse tabelle (percentuale, calibrazione, storia vera, "
           "banda, controllo, stress test), al bit", mm_prima == a["mm_json"] and uguali_profondo(mm_tab_prima, a["mm"]),
           f"{len(a['mm_json'])} byte")
+
+# ------------------------------------------------------------------ docs/92 §6: la foto delle celle 5, 8 e 9
+FOTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "foto_test", "celle_5_8_9.pkl")
+
+
+def _foto_celle(radice):
+    """
+    (docs/92 §6) La foto delle celle 5, 8 e 9 fatta con il codice di prima del portafoglio (commit 1 della PR), sul
+    flusso sintetico, con l'ora fissata: la tabella della 5, i byte di mm/<strategia>.json, le tabelle della 8 (mm,
+    stress, verifica), i byte delle schede. Con un numero solo la cella 8 deve ridarla al bit. `python
+    test_vetrina_fabbrica.py --scrivi-foto` la riscrive: si usa una volta sola, con il codice di prima.
+    """
+    import pickle
+    from test_money_management import uguali_profondo
+    print("\nLa foto delle celle 5, 8 e 9 (docs/92 §6): con un numero solo la cella 8 è quella di prima, al bit")
+    g = _giro(radice, "foto", 1)
+    oggi = {"cella_5": g["tabelle"][6], "mm_json": g["mm_json"], "mm": g["mm"], "verifica": g["verifica"],
+            "schede": g["schede"]}
+    if "--scrivi-foto" in sys.argv:
+        os.makedirs(os.path.dirname(FOTO), exist_ok=True)
+        with open(FOTO, "wb") as f:
+            pickle.dump(oggi, f, protocol=4)
+    with open(FOTO, "rb") as f:
+        foto = pickle.load(f)
+    check("V4. (docs/92 §6) la cella 8 con un numero solo: mm/<strategia>.json identico byte per byte alla foto di "
+          "prima, e le stesse tabelle (percentuale, calibrazione, storia vera, banda, controllo, stress test, verifica) "
+          "al bit", oggi["mm_json"] == foto["mm_json"] and uguali_profondo(oggi["mm"], foto["mm"])
+          and uguali_profondo(oggi["verifica"], foto["verifica"]), f"{len(oggi['mm_json'])} byte")
+    check("V5. la cella 9 dopo la 8 con un numero solo: le stesse schede (.md e .json) della foto, byte per byte",
+          oggi["schede"] == foto["schede"], f"{len(oggi['schede'])} file")
+    cella_5 = oggi["cella_5"].drop(columns=["simili"], errors="ignore")
+    check("V6. la tabella della cella 5: le stesse righe, gli stessi numeri e gli stessi valori della foto",
+          uguali_profondo(cella_5, foto["cella_5"]), f"{len(cella_5)} righe")
+
 
 if __name__ == "__main__":
     sys.exit(esegui())
