@@ -1,6 +1,7 @@
 # 92 · Proposta: la cella 5 più corta e il portafoglio nella cella 8
 
-**Proposta dell'11/12/2026, solo testo.** Le decisioni sono già di Mattia (11/12): questo documento dice come farle e
+**Proposta dell'11/12/2026; Mattia ha risposto alle domande l'11/12 (§8: tutte come i consigli); codice nella stessa
+PR #140.** Le decisioni sono già di Mattia (11/12): questo documento dice come farle e
 chiede solo i dettagli (§8). Le tre regole valgono per tutto:
 
 1. **una strada sola**: un portafoglio di una strategia è la cella 8 di oggi, non un caso a parte;
@@ -243,15 +244,15 @@ Con un numero solo il tempo è quello di oggi.
 **Picco stimato: circa 5 GB** (sta su Colab, 12 GB). Cresce con il numero di trade del portafoglio, non con il numero
 di strategie in sé.
 
-## §8 · Le domande per Mattia
+## §8 · Le domande per Mattia e le decisioni (11/12)
 
-| # | Domanda | Consiglio |
-|---|---|---|
-| D1 | «Simili» conta le *altre* strategie della famiglia («0» = nessuna parente), oppure anche lei stessa («1» = sola)? | **Le altre**: «simili 0» si legge da solo. |
-| D2 | Il file di un portafoglio ha «membri», «contributi» e la colonna «numero» nella verifica, che il file di una strategia sola non ha. Va bene? L'alternativa è aggiungerli anche al file di una strategia (scheda versione 5): una forma sola, ma `mm/<strategia>.json` non sarebbe più identico al bit a oggi. | **Va bene così**: tiene la prova al bit che hai chiesto. La differenza è solo nel file, non nei conti. |
-| D3 | Nome del file di un portafoglio: con i numeri della 5 (`portafoglio_1-3-5-153.json`) o con un'impronta degli id (`portafoglio_9f2c….json`)? | **Con i numeri**: si legge. Gli id stanno comunque dentro il file. |
-| D4 | Nel campo `numeri`, anche la parola «tutte» = tutte le strategie entrate in cassaforte in questo tratto? Non scarta niente ed è la scelta che il 3.6 consiglia. | **Sì**: è il modo più semplice di scegliere senza guardare la cassaforte. |
-| D5 | La riga del MM sul rischio («rischio = distanza dallo stop + costi», o la frase per lo stop spento) oggi parla della strategia. Con più strategie, una frase sola che valga per tutte: «lo stop di ogni strategia (con lo stop spento, la soglia al 90° percentile) + costi»? | **Sì**, sempre, anche con una strategia: è solo testo, i conti non cambiano. |
+| # | Domanda | Consiglio | Decisione di Mattia |
+|---|---|---|---|
+| D1 | «Simili» conta le *altre* strategie della famiglia («0» = nessuna parente), oppure anche lei stessa («1» = sola)? | **Le altre**: «simili 0» si legge da solo. | **Le altre.** |
+| D2 | Il file di un portafoglio ha «membri», «contributi» e la colonna «numero» nella verifica, che il file di una strategia sola non ha. Va bene? L'alternativa è aggiungerli anche al file di una strategia (scheda versione 5): una forma sola, ma `mm/<strategia>.json` non sarebbe più identico al bit a oggi. | **Va bene così**: tiene la prova al bit che hai chiesto. La differenza è solo nel file, non nei conti. | **Va bene così.** |
+| D3 | Nome del file di un portafoglio: con i numeri della 5 (`portafoglio_1-3-5-153.json`) o con un'impronta degli id (`portafoglio_9f2c….json`)? | **Con i numeri**: si legge. Gli id stanno comunque dentro il file. | **I numeri.** |
+| D4 | Nel campo `numeri`, anche la parola «tutte» = tutte le strategie entrate in cassaforte in questo tratto? Non scarta niente ed è la scelta che il 3.6 consiglia. | **Sì**: è il modo più semplice di scegliere senza guardare la cassaforte. | **Sì, «tutte»**: le strategie entrate in cassaforte, ordinate per numero. |
+| D5 | La riga del MM sul rischio («rischio = distanza dallo stop + costi», o la frase per lo stop spento) oggi parla della strategia. Con più strategie, una frase sola che valga per tutte: «lo stop di ogni strategia (con lo stop spento, la soglia al 90° percentile) + costi»? | **Sì**, sempre, anche con una strategia: è solo testo, i conti non cambiano. | **Sì.** Aggiunta del revisore: la frase unica sta solo nel testo mostrato, non dentro `mm/<strategia>.json` né nelle tabelle della foto; se ci finisse, con una strategia sola resterebbe quella di oggi. |
 
 ## §9 · Il lavoro
 
