@@ -48,8 +48,9 @@ Ripresa e processi. Ogni teoria finita si scrive su disco, nell'ordine delle teo
 scritte, e il risultato è identico bit per bit, con 1 o più processi. Le teorie del turno 2 nascono solo dai risultati
 del turno 1, che sono su disco: alla ripresa si ricalcolano uguali. Ogni processo imposta da sé il mercato crypto
 (dati.imposta_mercato_crypto) e legge da sé gli indicatori dal file del pezzo di ricerca (docs/91 §2: riceve il percorso
-e l'impronta, non i DataFrame). Nessuna lettura o scrittura fuori da dati/fabbrica/<LISTA>_<TIMEFRAME>/, a parte i
-file degli indicatori (dati.cartella_indicatori).
+e l'impronta, non i DataFrame). I processi sono un gruppo solo per turno 1, turno 2 e altopiano (docs/91 §5): partono
+alla prima teoria da fare e si chiudono alla fine dell'altopiano, o prima se la ricerca si ferma. Nessuna lettura o
+scrittura fuori da dati/fabbrica/<LISTA>_<TIMEFRAME>/, a parte i file degli indicatori (dati.cartella_indicatori).
 
 Più monete (docs/82 §14): ogni processo tiene le monete della lista e una cache sola per la lista (cache.MemoriaComune)
 col tetto di oggi; una strategia è valutata su tutte le monete insieme (valutatore.ValutatoreLista): è una prova sola.
@@ -360,17 +361,41 @@ def _fai_passo_2(compito):
     return _LAVORO.passo_2(compito)
 
 
-def _in_ordine(funzione, compiti: list, prep: "Preparazione", processi: int):
-    """I risultati nell'ordine dei compiti, con 1 processo (qui) o con `processi` processi."""
+class _Gruppo:
+    """
+    Il gruppo di processi della ricerca (docs/91 §5, F4): uno solo per turno 1, turno 2 e altopiano. Si usa con un
+    blocco `with` in lancia: i processi partono alla prima teoria da fare (una ricerca già finita non ne avvia) e
+    all'uscita dal blocco si chiudono tutti, anche dopo un errore o un'interruzione. Con 1 processo non ne parte nessuno.
+    """
+
+    def __init__(self, prep: "Preparazione", processi: int):
+        self.prep, self.processi, self.pool = prep, int(processi), None
+
+    def imap(self, funzione, compiti: list):
+        if self.pool is None:
+            ctx = mp.get_context("spawn")
+            self.pool = ctx.Pool(self.processi, initializer=_inizia, initargs=self.prep.per_processi())
+        return self.pool.imap(funzione, compiti, chunksize=1)
+
+    def __enter__(self) -> "_Gruppo":
+        return self
+
+    def __exit__(self, *errore) -> None:
+        if self.pool is not None:
+            self.pool.terminate()
+            self.pool.join()
+            self.pool = None
+
+
+def _in_ordine(funzione, compiti: list, gruppo: _Gruppo):
+    """I risultati nell'ordine dei compiti, con 1 processo (qui) o con i processi del gruppo della ricerca."""
     global _LAVORO
-    if processi <= 1 or len(compiti) <= 1:
-        _LAVORO = prep.lavoro
+    if gruppo.processi <= 1 or len(compiti) <= 1:
+        _LAVORO = gruppo.prep.lavoro
         for c in compiti:
             yield funzione(c)
         return
-    ctx = mp.get_context("spawn")
-    with ctx.Pool(min(processi, len(compiti)), initializer=_inizia, initargs=prep.per_processi()) as pool:
-        yield from pool.imap(funzione, compiti, chunksize=1)
+    yield from gruppo.imap(funzione, compiti)
 
 
 # ------------------------------------------------------------------ la classifica (docs/89 §3 passi 3–5)
@@ -770,13 +795,13 @@ def lancia(config: dict, cartella_dati, *, ferma_dopo: int | None = None, verbos
     def stato(fase, **altro):
         _scrivi_stato(cartella, {"id_ricerca": id_ricerca, "fase": fase, "teorie": len(prep.teorie), **altro})
 
-    def turno(percorso, teorie, funzione, nome_fase, nome_file):
-        """Le teorie di un turno (o del passo 2) non ancora scritte, poi tutte quelle su disco."""
+    def turno(gruppo, percorso, teorie, funzione, nome_fase, nome_file):
+        """Le teorie di un turno non ancora scritte (con i processi del gruppo), poi tutte quelle su disco."""
         gia = _leggi_jsonl(percorso)
         _controlla_gia_fatte(gia, [t if isinstance(t, str) else t.id for t in teorie], nome_file)
         da_fare = teorie[len(gia):]
         if da_fare and not basta():
-            for numero, ris in enumerate(_in_ordine(funzione, da_fare, prep, processi), start=len(gia) + 1):
+            for numero, ris in enumerate(_in_ordine(funzione, da_fare, gruppo), start=len(gia) + 1):
                 scrivi(percorso, ris, nome_fase, numero, len(teorie))
                 if basta():
                     break
@@ -786,51 +811,53 @@ def lancia(config: dict, cartella_dati, *, ferma_dopo: int | None = None, verbos
         print(f"Ricerca {id_ricerca}: turno 1 {len(prep.teorie)} teorie, turno 2 al massimo {prep.turno_2_massimo}, "
               f"budget massimo {prep.budget_massimo} prove, {processi} processi", flush=True)
 
-    # ---------------------------------------------------------- passo 1, turno 1
-    t0 = time.perf_counter()
-    ris_1 = turno(os.path.join(cartella, FILE_PASSO_1), prep.teorie, _fai_passo_1, "turno 1", "turno 1")
-    tempi["turno_1_s"] = time.perf_counter() - t0
-    if len(ris_1) < len(prep.teorie):
-        stato("turno_1", fatte_turno_1=len(ris_1))
-        return _esito(id_ricerca, cartella, False, prep, ris_1, [], [], prove, t_inizio, tempi)
+    # un solo gruppo di processi per turno 1, turno 2 e altopiano (docs/91 §5): chiuso all'uscita dal blocco
+    with _Gruppo(prep, processi) as gruppo:
+        # ---------------------------------------------------------- passo 1, turno 1
+        t0 = time.perf_counter()
+        ris_1 = turno(gruppo, os.path.join(cartella, FILE_PASSO_1), prep.teorie, _fai_passo_1, "turno 1", "turno 1")
+        tempi["turno_1_s"] = time.perf_counter() - t0
+        if len(ris_1) < len(prep.teorie):
+            stato("turno_1", fatte_turno_1=len(ris_1))
+            return _esito(id_ricerca, cartella, False, prep, ris_1, [], [], prove, t_inizio, tempi)
 
-    # ---------------------------------------------------------- passo 1, turno 2 (docs/82 §11.4)
-    t0 = time.perf_counter()
-    tf = sorted((r for r in ris_1 if r["migliore"] is not None and len(per_id[r["teoria"]].filtri) == 1),
-                key=lambda r: (-r["t"], r["teoria"]))
-    scelte = [per_id[r["teoria"]] for r in tf[: config["budget"]["teorie_turno_2"]]]
-    teorie_2 = teorie_turno_2(scelte, config, prep.blocchi, prep.tenuti)
-    per_id.update({t.id: t for t in teorie_2})
-    stato("turno_2", fatte_turno_1=len(ris_1), teorie_turno_2=len(teorie_2))
-    ris_t2 = turno(os.path.join(cartella, FILE_TURNO_2), teorie_2, _fai_turno_2, "turno 2", "turno 2")
-    tempi["turno_2_s"] = time.perf_counter() - t0
-    if len(ris_t2) < len(teorie_2):
-        stato("turno_2", fatte_turno_1=len(ris_1), teorie_turno_2=len(teorie_2), fatte_turno_2=len(ris_t2))
-        return _esito(id_ricerca, cartella, False, prep, ris_1, [], [], prove, t_inizio, tempi, ris_t2=ris_t2,
-                      n_turno_2=len(teorie_2))
+        # ---------------------------------------------------------- passo 1, turno 2 (docs/82 §11.4)
+        t0 = time.perf_counter()
+        tf = sorted((r for r in ris_1 if r["migliore"] is not None and len(per_id[r["teoria"]].filtri) == 1),
+                    key=lambda r: (-r["t"], r["teoria"]))
+        scelte = [per_id[r["teoria"]] for r in tf[: config["budget"]["teorie_turno_2"]]]
+        teorie_2 = teorie_turno_2(scelte, config, prep.blocchi, prep.tenuti)
+        per_id.update({t.id: t for t in teorie_2})
+        stato("turno_2", fatte_turno_1=len(ris_1), teorie_turno_2=len(teorie_2))
+        ris_t2 = turno(gruppo, os.path.join(cartella, FILE_TURNO_2), teorie_2, _fai_turno_2, "turno 2", "turno 2")
+        tempi["turno_2_s"] = time.perf_counter() - t0
+        if len(ris_t2) < len(teorie_2):
+            stato("turno_2", fatte_turno_1=len(ris_1), teorie_turno_2=len(teorie_2), fatte_turno_2=len(ris_t2))
+            return _esito(id_ricerca, cartella, False, prep, ris_1, [], [], prove, t_inizio, tempi, ris_t2=ris_t2,
+                          n_turno_2=len(teorie_2))
 
-    # ---------------------------------------------------------- passo 2: l'altopiano, dalle teorie dei due turni
-    tenute = sorted((r for r in ris_1 + ris_t2 if r["migliore"] is not None), key=lambda r: (-r["t"], r["teoria"]))
-    al_passo_2 = [r["teoria"] for r in tenute[: config["budget"]["teorie_passo_2"]]]
-    stato("passo_2", fatte_turno_1=len(ris_1), fatte_turno_2=len(ris_t2), al_passo_2=len(al_passo_2))
-    t0 = time.perf_counter()
-    righe_1 = {r["teoria"]: r["prove"] for r in ris_1 + ris_t2}
-    compiti = [(per_id[t], righe_1[t]) for t in al_passo_2]
-    gia = _leggi_jsonl(os.path.join(cartella, FILE_PASSO_2))
-    _controlla_gia_fatte(gia, al_passo_2, "passo 2")
-    p2 = os.path.join(cartella, FILE_PASSO_2)
-    if compiti[len(gia):] and not basta():
-        for numero, ris in enumerate(_in_ordine(_fai_passo_2, compiti[len(gia):], prep, processi), start=len(gia) + 1):
-            scrivi(p2, ris, "altopiano", numero, len(al_passo_2))
-            if basta():
-                break
-    tempi["passo_2_s"] = time.perf_counter() - t0
-    ris_2 = _leggi_jsonl(p2)
-    if len(ris_2) < len(al_passo_2):
-        stato("passo_2", fatte_turno_1=len(ris_1), fatte_turno_2=len(ris_t2), al_passo_2=len(al_passo_2),
-              fatte_passo_2=len(ris_2))
-        return _esito(id_ricerca, cartella, False, prep, ris_1, ris_2, al_passo_2, prove, t_inizio, tempi,
-                      ris_t2=ris_t2, n_turno_2=len(teorie_2))
+        # ---------------------------------------------------------- passo 2: l'altopiano, dalle teorie dei due turni
+        tenute = sorted((r for r in ris_1 + ris_t2 if r["migliore"] is not None), key=lambda r: (-r["t"], r["teoria"]))
+        al_passo_2 = [r["teoria"] for r in tenute[: config["budget"]["teorie_passo_2"]]]
+        stato("passo_2", fatte_turno_1=len(ris_1), fatte_turno_2=len(ris_t2), al_passo_2=len(al_passo_2))
+        t0 = time.perf_counter()
+        righe_1 = {r["teoria"]: r["prove"] for r in ris_1 + ris_t2}
+        compiti = [(per_id[t], righe_1[t]) for t in al_passo_2]
+        gia = _leggi_jsonl(os.path.join(cartella, FILE_PASSO_2))
+        _controlla_gia_fatte(gia, al_passo_2, "passo 2")
+        p2 = os.path.join(cartella, FILE_PASSO_2)
+        if compiti[len(gia):] and not basta():
+            for numero, ris in enumerate(_in_ordine(_fai_passo_2, compiti[len(gia):], gruppo), start=len(gia) + 1):
+                scrivi(p2, ris, "altopiano", numero, len(al_passo_2))
+                if basta():
+                    break
+        tempi["passo_2_s"] = time.perf_counter() - t0
+        ris_2 = _leggi_jsonl(p2)
+        if len(ris_2) < len(al_passo_2):
+            stato("passo_2", fatte_turno_1=len(ris_1), fatte_turno_2=len(ris_t2), al_passo_2=len(al_passo_2),
+                  fatte_passo_2=len(ris_2))
+            return _esito(id_ricerca, cartella, False, prep, ris_1, ris_2, al_passo_2, prove, t_inizio, tempi,
+                          ris_t2=ris_t2, n_turno_2=len(teorie_2))
 
     pezzi.verifica_impronte()
     # ---------------------------------------------------------- selezione (P6)

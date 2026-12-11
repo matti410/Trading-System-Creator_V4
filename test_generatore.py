@@ -17,7 +17,11 @@ D  il catalogo: stesso file a ogni lancio, il tetto piu' piccolo e' l'inizio di 
 E  verifica_lookahead (troncamento) su ricette da 1, 2 e 3 operazioni che usano tutte le operazioni e tutti gli
    ingredienti, con una trappola che guarda avanti: la trappola e' LOOKAHEAD, i trigger generati OK;
 F  verifica_degenerazione: i degeneri sono segnalati (non tolti), l'esito sul sintetico sta nel catalogo, il
-   registro del motore torna com'era.
+   registro del motore torna com'era;
+G  i cinque percentili in un passaggio (trigger.percentili_mobili, docs/91 §4, F3): uguali al bit (anche il segno
+   dello zero) a pandas rolling(500, min_periods=500).quantile(q).shift(1) su serie casuali, con tanti valori uguali,
+   con NaN sparsi e a blocchi, con ±infinito, corte, e su ogni ricetta del catalogo; le maschere di tutti i trigger
+   generati uguali a quelle con i livelli di pandas.
 
 Come si lancia (da terminale, dalla cartella del progetto):
 
@@ -349,6 +353,94 @@ def sezione_f():
           len(tab) == 56 and set(reg.list_entries()) == prima)
 
 
+# ------------------------------------------------------------ sezione G --
+def _percentili_pandas(x: pd.Series) -> dict:
+    """Il metro: i cinque livelli come li calcolava trigger.livello prima del 11/12/2026 (pandas, uno alla volta)."""
+    return {f"P{p}": x.rolling(T.PERCENTILI_BARRE, min_periods=T.PERCENTILI_BARRE).quantile(p / 100.0).shift(1)
+            for p in T.PERCENTILI}
+
+
+def _al_bit(a: pd.Series, b: pd.Series) -> bool:
+    """Stessi numeri al bit (anche il segno dello zero; i NaN negli stessi posti), stesso indice, nome e tipo."""
+    va, vb = a.to_numpy(), b.to_numpy()
+    if va.dtype != vb.dtype or va.shape != vb.shape or not a.index.equals(b.index) or a.name != b.name:
+        return False
+    na, nb = np.isnan(va), np.isnan(vb)
+    return bool(np.array_equal(na, nb) and np.array_equal(va[~na].view(np.int64), vb[~nb].view(np.int64)))
+
+
+def _uguali_a_pandas(x: pd.Series) -> bool:
+    nuovi, metro = T.percentili_mobili(x), _percentili_pandas(x)
+    return (list(nuovi) == list(metro) and all(_al_bit(nuovi[k], metro[k]) for k in metro)
+            and all(_al_bit(T.livello(x, k), metro[k]) for k in metro))
+
+
+def sezione_g():
+    print("\nG · I cinque percentili in un passaggio (docs/91 §4, F3)")
+    rng = np.random.default_rng(91)
+    casuali = [pd.Series(rng.standard_normal(n) * 10.0 ** rng.integers(-8, 9), name="x")
+               for n in (501, 1200, 3000, 6000)]
+    check("G1. serie casuali (scale da 1e-8 a 1e8): i cinque livelli uguali a pandas, al bit",
+          all(_uguali_a_pandas(x) for x in casuali))
+    uguali = [pd.Series(rng.integers(-3, 4, 4000).astype(float)),
+              pd.Series(rng.choice([0.0, -0.0, 1.0, -1.0], 4000)),
+              pd.Series(rng.choice([0.0, -0.0], 3000)),
+              pd.Series(np.full(2000, 3.3)),
+              pd.Series(np.round(rng.standard_normal(4000), 1))]
+    # con 500 barre la posizione q × 499 cade sempre fra due valori: lo 0 con segno si prova sul nucleo con 5 barre,
+    # dove P25 e P50 cadono su un valore solo e il −0 esce, nello stesso posto della skiplist di pandas
+    zeri = rng.choice([0.0, -0.0, 0.0, -0.0, 1.0], 3000)
+    piccola = T._percentili_nb(zeri, 5, np.array([0.25, 0.5, 0.75]))
+    metro = [pd.Series(zeri).rolling(5, min_periods=5).quantile(q).shift(1) for q in (0.25, 0.5, 0.75)]
+    segno = all(_al_bit(pd.Series(piccola[k]), metro[k]) for k in range(3)) and np.signbit(piccola[1]).any()
+    check("G2. tanti valori uguali, anche +0 e −0 mescolati: uguali a pandas; con 5 barre il −0 esce negli stessi "
+          "posti di pandas", all(_uguali_a_pandas(x) for x in uguali) and segno)
+    v = rng.standard_normal(5000)
+    sparsi = v.copy()
+    sparsi[rng.random(5000) < 0.03] = np.nan
+    blocchi = v.copy()
+    blocchi[[0, 1, 2]] = np.nan
+    blocchi[1000:1300] = np.nan
+    blocchi[2000:2499] = np.nan
+    blocchi[3500:3501] = np.nan
+    check("G3. NaN sparsi e a blocchi (la finestra con un NaN dà NaN): uguali a pandas, al bit",
+          _uguali_a_pandas(pd.Series(sparsi)) and _uguali_a_pandas(pd.Series(blocchi)))
+    infiniti = v.copy()
+    infiniti[rng.random(5000) < 0.01] = np.inf
+    infiniti[rng.random(5000) < 0.01] = -np.inf
+    uno = v.copy()
+    uno[700] = np.inf
+    check("G4. ±infinito (pandas lo conta come NaN): uguali a pandas, al bit",
+          _uguali_a_pandas(pd.Series(infiniti)) and _uguali_a_pandas(pd.Series(uno))
+          and np.isnan(T.percentili_mobili(pd.Series(uno))["P50"].iloc[701:1201]).all())
+    corte = [pd.Series(rng.standard_normal(n), index=pd.date_range("2024-01-01", periods=n, freq="15min"), name="c")
+             for n in (0, 1, 2, 499, 500, 501)]
+    check("G5. serie più corte di 500 barre, di 500 e di 501 (e vuote): uguali a pandas, al bit",
+          all(_uguali_a_pandas(x) for x in corte)
+          and T.percentili_mobili(corte[4])["P10"].isna().all() and T.percentili_mobili(corte[5])["P10"].notna().sum() == 1)
+    cat = C.carica_catalogo()
+    d = C.dataset_sintetico()
+    diverse = [r["id"] for r in cat["ricette"] if not _uguali_a_pandas(R.calcola(r["albero"], d))]
+    check(f"G6. ogni ricetta del catalogo ({len(cat['ricette'])}) sul dataset sintetico: uguale a pandas, al bit",
+          not diverse, ", ".join(diverse[:5]))
+    lunghi, corti = C.trigger_del_catalogo(cat)
+    T.svuota_cache()
+    diversi, contati, metro = [], 0, {}
+    for nome, f in {**lunghi, **corti}.items():
+        if f.ricetta not in metro:                     # indicatore e livelli di pandas, una volta per ricetta
+            x = R.calcola(f.ricetta, d)
+            metro[f.ricetta] = (x, {**_percentili_pandas(x), "ZERO": T.livello(x, "ZERO"),
+                                    "MEDIA20": T.livello(x, "MEDIA20")})
+        x, livelli = metro[f.ricetta]
+        liv = livelli[f.livello]
+        contati += 1
+        if not f(d).equals(T.attraversa(x, liv, f.verso)):
+            diversi.append(nome)
+    T.svuota_cache()
+    check(f"G7. le maschere di tutti i {contati} trigger generati uguali a quelle con i livelli di pandas",
+          contati > 0 and not diversi, ", ".join(diversi[:5]))
+
+
 def esegui() -> int:
     print("=" * 70)
     print("test_generatore · generatore di indicatori e trigger prezzo + volume (docs/83)")
@@ -360,6 +452,7 @@ def esegui() -> int:
         sezione_d()
         sezione_e()
         sezione_f()
+        sezione_g()
     finally:
         T.svuota_cache()
     print("\n" + "=" * 70)

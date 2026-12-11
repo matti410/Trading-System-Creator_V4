@@ -7,13 +7,18 @@ Si lancia da terminale, dalla cartella del progetto:
 
     python test_fabbrica_generatore.py
 
+In fondo F3 (docs/91 §4): `in_comune` con il nucleo numba contro la copia di prima (in_comune_di_prima, qui sotto) e
+studio.json della cella 1 uguale byte per byte a quello fatto con i percentili di pandas e la copia di prima.
+
 Solo dati sintetici (engine/fabbrica/sintetici.py): non servono i file in dati/, MetaTrader 5 o internet. Stampa una
 riga per collaudo e alla fine «RISULTATO: n/n test superati».
 """
 from __future__ import annotations
 
 import math
+import os
 import sys
+import tempfile
 import time
 import warnings
 
@@ -123,6 +128,123 @@ def _blocco_a_mano(cache, nome, tipo, maschere: dict, famiglia=None, neutro=Fals
         m = maschere[lato]
         cache.prendi(("catalogo", n), lambda _m=m: _m)
     return Blocco(nome, tipo, famiglia or f"famiglia di {nome}", 15, neutro=neutro, _catalogo=nomi)
+
+
+# ------------------------------------------------------------------ F3 (docs/91 §4): il metro di prima
+def in_comune_di_prima(eventi: list) -> list[tuple]:
+    """Copia letterale di classifica.in_comune prima del 11/12/2026 (la tabella «ogni trigger con ogni trigger»)."""
+    from scipy import sparse
+    k = len(eventi)
+    if k == 0:
+        return []
+    lunghezza = max((int(e.max()) + 1 for e in eventi if len(e)), default=1)
+    righe = np.concatenate([np.full(len(e), i) for i, e in enumerate(eventi)])
+    colonne = np.concatenate([np.asarray(e, dtype=np.int64) for e in eventi])
+    M = sparse.csr_matrix((np.ones(len(colonne), dtype=np.int64), (righe, colonne)), shape=(k, lunghezza))
+    M.data[:] = 1
+    comuni = (M @ M.T).toarray()
+    out = [(np.nan, None)]
+    for i in range(1, k):
+        tot = comuni[i, i]
+        j = int(np.argmax(comuni[i, :i]))
+        out.append((float(comuni[i, j] / tot) if tot else np.nan, j))
+    return out
+
+
+def _percentili_di_prima(x: pd.Series) -> dict:
+    """I cinque livelli come li calcolava trigger.livello prima del 11/12/2026: pandas, uno alla volta."""
+    from engine.generatore import trigger as T
+    return {f"P{p}": x.rolling(T.PERCENTILI_BARRE, min_periods=T.PERCENTILI_BARRE).quantile(p / 100.0).shift(1)
+            for p in T.PERCENTILI}
+
+
+def _stesse_quote(a: list, b: list) -> bool:
+    """Stesse quote al bit (NaN con NaN) e stessi posti, dello stesso tipo."""
+    return len(a) == len(b) and all(
+        ja == jb and type(ja) is type(jb) and type(qa) is type(qb)
+        and ((qa != qa and qb != qb) or np.float64(qa).tobytes() == np.float64(qb).tobytes())
+        for (qa, ja), (qb, jb) in zip(a, b))
+
+
+def _liste_casuali(rng, quante: int) -> list:
+    """Liste di trigger a caso: barre ripetute, trigger vuoti, parità (copie di trigger più in alto)."""
+    out = []
+    for _ in range(quante):
+        k, lung = int(rng.integers(0, 25)), int(rng.integers(1, 300))
+        ev = []
+        for _ in range(k):
+            r = rng.random()
+            if r < 0.1:
+                e = np.array([], dtype=np.int64)
+            elif r < 0.25 and ev:
+                e = ev[int(rng.integers(0, len(ev)))].copy()                  # parità con uno più in alto
+            else:
+                e = rng.integers(0, lung, int(rng.integers(1, 60)))
+                e = np.unique(e) if rng.random() < 0.5 else e                 # a volte con barre ripetute
+            ev.append(np.asarray(e, dtype=np.int64))
+        out.append(ev)
+    return out
+
+
+def _sezione_f3(check) -> None:
+    from engine.fabbrica import classifica as CL
+    from engine.fabbrica.config import config_standard as standard
+    from engine.fabbrica.dati import Confini, carica_pezzi
+    from engine.fabbrica.ricerca import FILE_STUDIO, cartella_studio, studia
+    from engine.generatore import trigger as T
+    print("\nF3 (docs/91 §4): in_comune con numba e studio.json")
+    rng = np.random.default_rng(91)
+    liste = _liste_casuali(rng, 400)
+    diverse = [i for i, ev in enumerate(liste) if not _stesse_quote(CL.in_comune(ev), in_comune_di_prima(ev))]
+    check("F3a. in_comune = la copia di prima su 400 liste a caso (parità, trigger vuoti, barre ripetute): stesse quote "
+          "al bit, stessi posti", not diverse, f"diverse: {diverse[:5]}")
+    grandi = [np.flatnonzero(rng.random(60_000) < rng.uniform(0.002, 0.08)) for _ in range(150)]
+    grandi += [grandi[3].copy(), np.array([], dtype=np.int64), grandi[0][::2].copy()]
+    check("F3b. su una lista grande (153 trigger, 60.000 barre, con una copia, un vuoto e un sottoinsieme): uguale",
+          _stesse_quote(CL.in_comune(grandi), in_comune_di_prima(grandi)) and CL.in_comune([]) == []
+          and _stesse_quote(CL.in_comune([np.array([5, 5, 7])]), [(np.nan, None)]))
+
+    # studio.json: prima con i percentili di pandas e in_comune di prima, poi con quelli nuovi
+    confini = {"inizio": "2024-01-01 00:00", "ricerca_ore": 4000, "selezione_ore": 1000, "cassaforte_ore": 500}
+    generati = [n for n in trigger_generati() if int(n[1:5]) <= 12]
+    tenuti = generati + ["E41", "E42", "E47", "DONCHIAN", "RSI_RIENTRO", "F3_VOLUME_ABOVE_AVG", "ADX", "X0"]
+    cfg = standard([PERP], "M15", seme=0, processi=1)
+    cfg["confini"] = dict(confini)
+    cfg["blocchi"] = {k: v for k, v in cfg["blocchi"].items() if k in tenuti}
+    file_studio, usate = {}, []
+
+    def contate(f):
+        def g(*a, **k):
+            usate.append(f.__name__)
+            return f(*a, **k)
+        return g
+
+    with tempfile.TemporaryDirectory() as radice:
+        for nome in ("prima", "dopo"):
+            cartella = os.path.join(radice, nome)
+            df = sintetici.mercato(22_100, seme=3, minuti=15, inizio="2024-01-01", prezzo=30_000.0)
+            sintetici.scrivi_storico(cartella, PERP, "M15", df)
+            sintetici.scrivi_funding(cartella, PERP, df, seme=3)
+            pezzi = carica_pezzi([PERP], "M15", Confini.da_config(confini), cartella)
+            originali = (T.percentili_mobili, CL.in_comune)
+            if nome == "prima":
+                T.percentili_mobili, CL.in_comune = contate(_percentili_di_prima), contate(in_comune_di_prima)
+            T.svuota_cache()
+            try:
+                st = studia(cfg, pezzi, cartella)
+            finally:
+                T.percentili_mobili, CL.in_comune = originali
+                T.svuota_cache()
+            with open(os.path.join(cartella_studio(cfg, cartella), FILE_STUDIO), "rb") as f:
+                file_studio[nome] = f.read()
+            file_studio[nome + "_classifica"] = st.classifica
+    cl = file_studio["dopo_classifica"]
+    check("F3c. studio.json della cella 1 (valori degeneri e classifica, 12 ricette generate e 8 blocchi) uguale byte "
+          "per byte a quello fatto con i percentili di pandas e in_comune di prima",
+          file_studio["prima"] == file_studio["dopo"] and len(cl) > 20 and cl["in_comune"].notna().sum() > 10
+          and {"_percentili_di_prima", "in_comune_di_prima"} <= set(usate),
+          f"{len(cl)} righe, {int(cl['in_comune'].notna().sum())} con in_comune; le copie di prima usate "
+          f"{len(usate)} volte nel primo giro")
 
 
 def esegui() -> int:
@@ -442,6 +564,8 @@ def esegui() -> int:
           f"{len(t1)} teorie; tolte con parametri: {elenco}")
     print("    blocchi del catalogo tolti su D1: " + "; ".join(f"{x['blocco']} {x['lato']} {x['esito']}" for x in tolte1
                                                               if not x["valori"]))
+
+    _sezione_f3(check)
 
     print("\n" + "=" * 70)
     print(f"Durata: {time.perf_counter() - t0:.0f} s")

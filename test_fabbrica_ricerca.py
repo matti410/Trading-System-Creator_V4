@@ -1,7 +1,9 @@
 """
 Suite di collaudo della ricerca della fabbrica (docs/82 P4, P5, P7, lavoro L3b; C2, docs/82 §11.7; §16.4; dal 08/12 il
 flusso nuovo, docs/89 §3 passi 3–10): classifica salvata nello studio, portafoglio e durata per lato, passo 1 in due turni
-(una teoria = un punto), altopiano, ripresa.
+(una teoria = un punto), altopiano, ripresa. F4 (docs/91 §5): con 3 processi un gruppo solo per turno 1, turno 2 e
+altopiano, la ripresa a metà di ogni turno uguale alla corsa unica con 1 processo, nessun processo aperto dopo lancia
+(anche dopo un'interruzione), nessun processo avviato per una ricerca già finita.
 
 Si lancia da terminale, dalla cartella del progetto:
 
@@ -17,6 +19,7 @@ import hashlib
 import itertools
 import json
 import math
+import multiprocessing as mp
 import os
 import sys
 import tempfile
@@ -27,6 +30,7 @@ import numpy as np
 import pandas as pd
 
 from engine.fabbrica import registro, sintetici
+from engine.fabbrica import ricerca as ric
 from engine.fabbrica.blocchi import blocchi_da_config, trigger_generati
 from engine.fabbrica.config import budget_massimo, cartella_asset, config_standard, impronta_config, tetto_budget
 from engine.fabbrica.dati import Confini, carica_pezzi
@@ -205,8 +209,8 @@ def esegui() -> int:
           and not giudica_altopiano(10, [(9, 1), (3.9, 1), (9, 1)], SOGLIE_ALT)["regge"])
 
     with tempfile.TemporaryDirectory() as radice:
-        F, R, P, S = (os.path.join(radice, x) for x in ("F", "R", "P", "S"))
-        for c in (F, R, P, S):
+        F, R, P, S, Q, I = (os.path.join(radice, x) for x in ("F", "R", "P", "S", "Q", "I"))
+        for c in (F, R, P, S, Q, I):
             _dati(c)
         os.makedirs(os.path.join(F, "studio"))
         with open(os.path.join(F, "studio", "diario_pc.jsonl"), "w", encoding="utf-8") as f:
@@ -355,7 +359,22 @@ def esegui() -> int:
         registro.aggiungi_prove(falsa, [{"id_ricerca": "falsa", "pezzo": "ricerca", "fase": "passo_1", "teoria": "x",
                                          "id_strategia": f"s{i}", "trade": 1, "ev_atr": 1.0, "t": 1.0} for i in range(5)])
         cfg3 = _config(processi=3)
-        tre = lancia(cfg3, P, verbose=False, data=DATA)
+        gruppi, imap_vero = [], ric._Gruppo.imap
+
+        def imap_contato(self, funzione, compiti):          # ogni volta che un turno usa i processi: quale gruppo
+            risultati = imap_vero(self, funzione, compiti)
+            gruppi.append(self.pool)
+            return risultati
+
+        ric._Gruppo.imap = imap_contato
+        try:
+            tre = lancia(cfg3, P, verbose=False, data=DATA)
+            usi_tre = list(gruppi)
+            gruppi.clear()
+            di_nuovo = lancia(cfg3, P, verbose=False, data=DATA)
+            usi_di_nuovo = list(gruppi)
+        finally:
+            ric._Gruppo.imap = imap_vero
         f3, f1 = _file(tre), _file(e)
         stesse = all(f3[n] == f1[n] for n in ("passo_1.jsonl", "turno_2.jsonl", "passo_2.jsonl"))
         check("29. 3 processi = 1 processo: turno 1, turno 2, passo 2 e prove identici, stesso id (i processi non stanno "
@@ -363,6 +382,40 @@ def esegui() -> int:
               and tre.passo_2.equals(e.passo_2))
         check("30. con il conto alterato (5 prove di un'altra ricerca) gli esiti non cambiano: cambia solo il numero",
               stesse and registro.conto_prove(P, [PERP], "M15") == tre.prove + len(tre.classifica) + 5)
+        check("30b. F4: con 3 processi un gruppo solo per turno 1, turno 2 e altopiano; finita la ricerca nessun processo "
+              "resta aperto; rilanciarla non avvia processi e non cambia i file",
+              len(usi_tre) == 3 and len({id(g) for g in usi_tre}) == 1 and not mp.active_children()
+              and not usi_di_nuovo and _file(di_nuovo) == f3,
+              f"{len(usi_tre)} turni con i processi, {len({id(g) for g in usi_tre})} gruppi")
+        a3 = lancia(cfg3, Q, ferma_dopo=n1 - 3, verbose=False, data=DATA)            # a metà del turno 1
+        vivi = [len(mp.active_children())]
+        b3 = lancia(cfg3, Q, ferma_dopo=4, verbose=False, data=DATA)                 # il resto, e una del turno 2
+        vivi.append(len(mp.active_children()))
+        b3b = lancia(cfg3, Q, ferma_dopo=len(rt2) + 1, verbose=False, data=DATA)     # il resto del turno 2, 2 dell'altopiano
+        vivi.append(len(mp.active_children()))
+        c3 = lancia(cfg3, Q, verbose=False, data=DATA)
+        sel = lambda x: _leggi(os.path.join(x.cartella, "selezione.json"))           # noqa: E731
+        check("30c. F4: 3 processi fermati a metà del turno 1, del turno 2 e dell'altopiano, poi fino in fondo = 1 "
+              "processo in una corsa sola: turno 1, turno 2, passo 2, selezione e prove identici; dopo ogni fermata "
+              "nessun processo aperto",
+              not a3.finita and len(a3.passo_1) == n1 - 3 and not b3.finita and len(b3.passo_1) == n1 + 1
+              and not b3b.finita and len(b3b.passo_2) == 2 and c3.finita and _file(c3) == _file(e)
+              and sel(c3) == sel(e) and vivi == [0, 0, 0] and not mp.active_children(), f"processi aperti {vivi}")
+
+        def interrompi(info):                                    # il ■ del notebook a metà del turno 1
+            if info["numero"] >= 2:
+                raise KeyboardInterrupt
+
+        try:
+            lancia(cfg3, I, verbose=False, data=DATA, avanzamento=interrompi)
+            interrotta = False
+        except KeyboardInterrupt:
+            interrotta = True
+        vivi_dopo = len(mp.active_children())
+        d3 = lancia(cfg3, I, verbose=False, data=DATA)
+        check("30d. F4: un'interruzione (■) a metà del turno 1 con 3 processi chiude tutti i processi; la ripresa finisce "
+              "la ricerca uguale alla corsa unica", interrotta and vivi_dopo == 0 and d3.finita
+              and _file(d3) == _file(e) and sel(d3) == sel(e), f"processi aperti dopo l'interruzione: {vivi_dopo}")
 
         # ------------------------------------------------------------------ seme e due ricerche
         print("\nIl seme e due ricerche sullo stesso asset")

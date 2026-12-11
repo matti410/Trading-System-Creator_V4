@@ -35,10 +35,11 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
   leggere del conto usa alfa 5% fisso): config versione 10, scheda versione 4. Nel grafico del conto della cella 8 la
   linea «buy & hold, parti uguali», solo da leggere.
 - **Velocità** (`91_PROPOSTA_VELOCITA.md`): quattro lavori, risultati identici al bit; Mattia ha risposto alle domande
-  l'11/12 (tutte come i consigli). **PR 1** (#138, in bozza): F1 indicatori salvati su disco in `dati_indicatori/`
+  l'11/12 (tutte come i consigli). **PR 1** (#138, in main): F1 indicatori salvati su disco in `dati_indicatori/`
   (impronta di barre, codice, versioni, giornata e rollover attivi), F2 Monte Carlo della cella 8 con numba, D5 un tetto
-  solo di 800 MB per le cache della cella 8. **PR 2**: F3 (percentili della cella 1 in un passaggio, `in_comune` più
-  leggero) e F4 (un solo gruppo di processi nella ricerca).
+  solo di 800 MB per le cache della cella 8. **PR 2** (#139, in bozza): F3, i cinque percentili dei trigger generati in un
+  passaggio (`trigger.percentili_mobili`, numba) e `in_comune` con numba; F4, un solo gruppo di processi per turno 1,
+  turno 2 e altopiano. Misure prima/dopo in `91` §4–§5.
 - **Notebook sospesi**, in `archivio/`: Lab Crypto, Grid Search, Mappa delle anomalie, Collaudo del catalogo, Lab
   broker. Non si mantengono e non si fanno prove di identità. I moduli di `engine/` restano tutti.
 - Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`, `lightgbm==4.7.0` (la cella Avvio li installa se mancano).
@@ -54,4 +55,4 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 
 ## Prossimo passo
 
-Il merge della PR 1 (#138) da parte di Mattia, poi la PR 2 (F3 + F4).
+Il merge della PR 2 della velocità (#139, F3 + F4) da parte di Mattia.
