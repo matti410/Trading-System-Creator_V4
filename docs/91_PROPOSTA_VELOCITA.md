@@ -1,7 +1,7 @@
 # 91 · Proposta: quattro lavori di velocità (F1–F4)
 
 **Proposta del 10/12/2026; decisioni di Mattia l'11/12 (§6: tutte come i consigli); PR 1 (F1 + F2 + D5) scritta
-l'11/12, nella PR #138; F3 e F4 nella PR 2.** Mattia ha deciso di fare quattro lavori di velocità. Le tre regole valgono
+l'11/12, nella PR #138 (in main); PR 2 (F3 + F4) scritta l'11/12, in bozza.** Mattia ha deciso di fare quattro lavori di velocità. Le tre regole valgono
 per tutti e quattro:
 
 1. **risultati identici al bit**: stessi trade, tabelle, prove nel conto, schede;
@@ -287,6 +287,29 @@ più per 7 s); propongo la prima, la più semplice.
 **Rischi.** Un caso limite dove pandas fa qualcosa di particolare (finestra con NaN, valori uguali): lo coprono i test
 1 e 2. Lo zero con segno (−0 e +0) non cambia nessun attraversamento, ma il test lo controlla comunque.
 
+**Fatto nella PR 2 (11/12).** `trigger.percentili_mobili` (nucleo `_percentili_nb`) tiene la finestra in ordine come la
+skiplist di pandas: la barra nuova entra dopo i valori uguali, esce il primo valore uguale a quello vecchio, così anche
+lo 0 con segno sta nello stesso posto; ±infinito contano come NaN, come fa pandas. `livello(x, "P25")` ed `evento`
+passano da lì (alla prima richiesta di un P di una ricetta entrano in cache tutti e cinque); ZERO e MEDIA20 come prima.
+`classifica.in_comune` (nucleo `_in_comune_nb`): per ogni barra i trigger che ci scattano, in ordine di classifica; per
+ogni trigger le sue barre, contate con i trigger più in alto; a parità il primo. Test 1: `test_generatore.py` G1–G6
+(G2 prova il −0 anche con una finestra di 5 barre, dove la formula cade su un valore solo: con 500 barre cade sempre
+fra due valori e il −0 non può uscire); test 2: G7 (2.984 trigger); test 3: `test_fabbrica_generatore.py` F3a–F3b,
+contro la copia `in_comune_di_prima`; test 4: F3c (studio.json di 12 ricette generate e 8 blocchi, byte per byte,
+contro i percentili di pandas e la copia di prima). Sui dati veri (5 monete, config della ricerca
+`20261210_f3a4234a9903`) lo studio.json «prima» e «dopo» è identico byte per byte.
+
+| cella 1 la prima volta (dati veri, 5 monete M15) | prima | dopo |
+|---|---|---|
+| indicatori (calcolati e salvati) | 38 s | 39 s |
+| studio (valori degeneri e classifica) | 6 min 0 s | **3 min 19 s** |
+| in tutto (con la lettura dei dati) | 6 min 43 s | **4 min 6 s** |
+| picco di memoria del processo | 6,45 GB | **4,07 GB** |
+
+Il «prima» è il codice di main con la PR 1 (6b589bf). Un primo tentativo del «prima» si è fermato per memoria finita
+dentro il vecchio `in_comune` (non trovava 581 MB per la tabella «ogni trigger con ogni trigger»); il secondo, con il
+PC più libero, è quello della tabella.
+
 ## §5 · F4 · Ricerca: un solo gruppo di processi
 
 **In una frase:** i processi della ricerca partono una volta sola e lavorano su turno 1, turno 2 e altopiano, invece di
@@ -318,6 +341,31 @@ interruzioni; dopo `lancia` non restano processi aperti.
 **Rischi.** Se il ciclo di un turno si ferma a metà (interruzione o `ferma_dopo`), i compiti già mandati ai processi
 vanno chiusi prima di uscire: lo fa il blocco `with` (oggi lo fa ogni gruppo per conto suo). Il guadagno è piccolo
 rispetto agli altri tre lavori: lo dico per onestà, la decisione è già presa.
+
+**Fatto nella PR 2 (11/12).** `ricerca._Gruppo`: `lancia` lo apre con un blocco `with` attorno a turno 1, turno 2 e
+altopiano, e `_in_ordine(funzione, compiti, gruppo)` lo riceve. Un dettaglio: i processi partono alla **prima teoria da
+fare**, non prima del turno 1, così una ricerca già finita (la cella 3 rilanciata) non avvia processi, come prima.
+All'uscita dal blocco (fine dell'altopiano, fermata, errore o ■) il gruppo si chiude (`terminate` e `join`); la
+selezione gira dopo, senza processi aperti. Con 1 processo (o un turno di una teoria sola) il codice di prima. Test:
+`test_fabbrica_ricerca.py` 30b (con 3 processi un gruppo solo per i tre turni, nessun processo aperto dopo `lancia`,
+rilanciare una ricerca finita non avvia processi), 30c (3 processi fermati a metà del turno 1, del turno 2 e
+dell'altopiano, poi fino in fondo = 1 processo in una corsa sola: turno 1, turno 2, passo 2, selezione e prove
+identici), 30d (un ■ a metà del turno 1 chiude tutti i processi; la ripresa finisce uguale).
+
+| ricerca completa (dati veri, config di `20261210_f3a4234a9903`, 3 processi) | prima | dopo |
+|---|---|---|
+| preparazione (indicatori e studio riletti) | 0,8 s | 1,6 s |
+| turno 1 (820 teorie) | 34,9 s | 32,6 s |
+| turno 2 (3.530 teorie) | 44,6 s | **20,1 s** |
+| altopiano (150 teorie) | 25,5 s | **10,0 s** |
+| selezione | 92,1 s | 92,4 s |
+| **in tutto** | **3 min 23 s** | **2 min 42 s** |
+
+Il guadagno (41 s, più dei 20 s stimati) sono i due gruppi di processi in meno; la ricerca intera è già più corta dei
+5 min 17 s della §1 perché con F1 gli indicatori si rileggono. Stessa ricerca, stessi file: `passo_1.jsonl`,
+`turno_2.jsonl`, `passo_2.jsonl`, `selezione.json`, `prove_pc.csv`, `config.json` e `stato.json` identici byte per
+byte fra «prima» e «dopo» (5.258 prove, 62 in selezione, 6 scelte). Misure su copie dei dati di Drive, in una cartella
+di prova: né il conto delle prove né il registro di Mattia sono stati toccati.
 
 ## §6 · Le domande per Mattia
 
