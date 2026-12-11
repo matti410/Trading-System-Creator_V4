@@ -1014,6 +1014,11 @@ RIMANDI = (
      r"questa schermata\.", r"Usa i trade della strategia: \1 (in-sample = selezione, out-of-sample = selezione + "
                             r"cassaforte)."),
     (r"Drawdown che accetti, dalla schermata 7:", "Drawdown che accetti, dal money management qui sopra:"),
+    # docs/92 D5: una frase sola sul rischio, che vale per ogni strategia del portafoglio (solo testo)
+    (r"rischio fisso: rischio = (?:distanza dallo stop \+ costi|stop di calcolo \(stop spento: la soglia al 90° "
+     r"percentile, letta come rischio tipico\) \+ costi)\.",
+     "rischio fisso: rischio = distanza dallo stop di ogni strategia (con lo stop spento, la soglia al 90° percentile, "
+     "letta come rischio tipico) + costi."),
     (r"Apri la lente qui sotto per vedere un trade sul grafico, poi vai alla schermata 9\.",
      "Per vedere un trade sul grafico scrivi il suo numero in «trade da vedere» e rilancia la cella; poi vai alla 9."),
     (r"Cambia numero o data per guardare altri trade, o lascia il numero a 0 per pescarne uno a caso\.",
@@ -1093,71 +1098,186 @@ def _riassunto(x):
     return _pulito(x)
 
 
-def trade_da_vedere_in(testo: str, monete: list) -> tuple | None:
+def trade_da_vedere_in(testo: str, monete: list, numeri: list | None = None) -> tuple | None:
     """
-    (docs/82 §14.5) Il campo «trade da vedere» della 8: «ETH 3» = il trade 3 di ETH in cassaforte, «in-sample ETH 5» = il
-    trade 5 di ETH nell'in-sample; con una moneta sola basta il numero («3», «in-sample 5»). Ritorna (symbol, periodo,
-    numero) o None se vuoto.
+    (docs/82 §14.5; docs/92 §3.5) Il campo «trade da vedere» della 8: «ETH 3» = il trade 3 di ETH in cassaforte,
+    «in-sample ETH 5» = il trade 5 di ETH nell'in-sample; con una moneta sola basta il numero («3», «in-sample 5»). Con
+    più strategie (`numeri` = i numeri della 5 del portafoglio) davanti alla moneta il numero della strategia: «3 ETH 2»,
+    «in-sample 3 ETH 5»; con una strategia sola si può non scriverlo, come la moneta con una moneta sola. Ritorna
+    (numero della strategia, symbol, periodo, numero del trade) o None se vuoto.
     """
+    numeri = [int(n) for n in (numeri or [])]
     testo = (testo or "").strip().upper()
     if not testo:
         return None
-    m = re.fullmatch(r"(IN-SAMPLE\s+)?(?:([A-Z]+)\s+)?(\d+)", testo)
+    m = re.fullmatch(r"(IN-SAMPLE\s+)?(?:(\d+)\s+)?(?:([A-Z]+)\s+)?(\d+)", testo)
     corte = {x.rsplit("_", 1)[1].removesuffix("USDT"): x for x in monete}
-    if not m or (m.group(2) is None and len(monete) > 1) or (m.group(2) is not None and m.group(2) not in corte):
-        raise ValueError(f"trade da vedere {testo!r}: scrivi la moneta e il numero (es. «{next(iter(corte))} 3»), o "
-                         f"«in-sample {next(iter(corte))} 5»; monete della lista: {', '.join(corte)}.")
-    moneta = corte[m.group(2)] if m.group(2) else monete[0]
-    return moneta, ("in-sample" if m.group(1) else "out-of-sample"), int(m.group(3))
+    esempio = f"{numeri[0]} " if len(numeri) > 1 else ""
+    if (not m or (m.group(3) is None and len(monete) > 1) or (m.group(3) is not None and m.group(3) not in corte)
+            or (m.group(2) is None and len(numeri) > 1)
+            or (m.group(2) is not None and numeri and int(m.group(2)) not in numeri)):
+        chi = (f"il numero della strategia ({', '.join(map(str, numeri))}), " if len(numeri) > 1 else "")
+        raise ValueError(f"trade da vedere {testo!r}: scrivi {chi}la moneta e il numero (es. «{esempio}"
+                         f"{next(iter(corte))} 3»), o «in-sample {esempio}{next(iter(corte))} 5»; monete della lista: "
+                         f"{', '.join(corte)}.")
+    moneta = corte[m.group(3)] if m.group(3) else monete[0]
+    numero = int(m.group(2)) if m.group(2) else (numeri[0] if numeri else None)
+    return numero, moneta, ("in-sample" if m.group(1) else "out-of-sample"), int(m.group(4))
 
 
-def mm_e_stress(r, numero: int, capitale: float = 10_000.0, drawdown_max_pct: float = 20.0, anni: float = 1.0,
+def numeri_portafoglio(r, testo) -> list[tuple[int, str]]:
+    """
+    (docs/92 §3.1) Dal campo `numeri` della 8 ai membri del portafoglio, [(numero della 5, id_strategia)], ordinati per
+    numero e senza doppi: «153», «1, 3, 5, 153» («3, 1» = «1, 3»), oppure «tutte» = le strategie entrate in cassaforte
+    in questo tratto (D4). Si ferma su un numero fuori tabella o non entrato in cassaforte.
+    """
+    t = numerate(r).set_index("numero")["id_strategia"]
+    c = esito_cassaforte(r)
+    testo = str(testo if testo is not None else "").strip().lower()
+    if testo == "tutte":
+        membri = [(int(n), i) for n, i in t.items() if i in c.trade]
+        if not membri:
+            raise ValueError("nessuna strategia è entrata in cassaforte: falla entrare alla 7.")
+        return sorted(membri)
+    pezzi = [x for x in re.split(r"[,\s;]+", testo) if x]
+    if not pezzi or not all(x.isdigit() for x in pezzi):
+        raise ValueError(f"numeri {testo!r}: scrivi i numeri della 5 separati da virgole (es. «1, 3»), oppure «tutte».")
+    numeri = sorted({int(x) for x in pezzi})
+    fuori = [n for n in numeri if n not in t.index]
+    if fuori:
+        raise ValueError(f"numero {', '.join(map(str, fuori))}: la tabella della 5 va da 1 a {len(t)}.")
+    for n in numeri:
+        if t.loc[n] not in c.trade:
+            raise ValueError(f"la strategia {n} non è entrata in cassaforte: falla entrare alla 7.")
+    return [(n, t.loc[n]) for n in numeri]
+
+
+def nome_riassunto(membri) -> str:
+    """(docs/92 §3.7, D3) Il nome del riassunto in <ricerca>/mm/: l'id con una strategia (come prima, la cella 9 lo
+    legge), «portafoglio_1-3-5-153» con più strategie (la 9 non lo legge)."""
+    if len(membri) == 1:
+        return membri[0][1]
+    return "portafoglio_" + "-".join(str(n) for n, _ in membri)
+
+
+def _drawdown_pct(guadagni, capitale: float) -> float:
+    """Il calo massimo della curva capitale + guadagni cumulati, in % del capitale iniziale."""
+    g = np.asarray(guadagni, dtype=float)
+    if not len(g):
+        return 0.0
+    curva = capitale + np.cumsum(g)
+    picco = np.maximum.accumulate(np.r_[capitale, curva])[1:]
+    return float(np.max(picco - curva) / capitale * 100.0)
+
+
+def contributi(mm: dict, membri, r, c) -> pd.DataFrame:
+    """
+    (docs/92 §3.5) La tabella dei contributi, solo da leggere: una riga per strategia del portafoglio, più la riga
+    «portafoglio». trade = i suoi trade nella curva fuori campione (selezione + cassaforte); EV in selezione e in
+    cassaforte = i numeri delle celle 5 e 7; dollari con MM / senza MM = la somma dei suoi guadagni nelle due curve;
+    drawdown da sola = il calo massimo della curva senza MM fatta con i soli suoi trade, sul capitale iniziale; toccati
+    dalla leva = i suoi trade ridotti o saltati dal tetto della leva. Senza percentuale (nessuna rispetta il drawdown)
+    le colonne del conto restano vuote.
+    """
+    from engine.money_management import RIDOTTO_LEVA, SALTATO_LEVA
+    chi = np.asarray(mm.get("strategia_oos", []), dtype=object)
+    capitale = float(mm["capitale"])
+    p, fissi = mm.get("percorso_oos"), mm.get("senza_mm")
+    con_mm = p["guadagno"].to_numpy(dtype=float) if p is not None else None
+    leva = p["esito"].isin([RIDOTTO_LEVA, SALTATO_LEVA]).to_numpy() if p is not None else None
+    senza = np.asarray(fissi["guadagni"], dtype=float) if fissi is not None else None
+    num = numerate(r).set_index("id_strategia")
+    ev_cas = c.tabella.drop_duplicates("id_strategia", keep="last").set_index("id_strategia")["ev_atr"]
+    nan = float("nan")
+
+    def riga(numero, lato, q, ev_sel, ev_c):
+        return {"numero": numero, "lato": lato, "trade": int(q.sum()), "EV selezione (ATR)": ev_sel,
+                "EV cassaforte (ATR)": ev_c,
+                "dollari con MM": float(con_mm[q].sum()) if con_mm is not None else nan,
+                "dollari senza MM": float(senza[q].sum()) if senza is not None else nan,
+                "drawdown da sola (%)": _drawdown_pct(senza[q], capitale) if senza is not None else nan,
+                "toccati dalla leva": int(leva[q].sum()) if leva is not None else None}
+
+    righe = [riga(n, num.loc[i, "lato"], chi == i, float(num.loc[i, "ev_atr"]), float(ev_cas.get(i, nan)))
+             for n, i in membri]
+    righe.append(riga("portafoglio", "", np.ones(len(chi), dtype=bool), nan, nan))
+    return pd.DataFrame(righe)
+
+
+def mm_e_stress(r, numeri, capitale: float = 10_000.0, drawdown_max_pct: float = 20.0, anni: float = 1.0,
                 modello: str = "rischio fisso", leva: float = 0, trade_da_vedere: str = "",
                 simulazioni: int | None = None, simulazioni_stress: int | None = None) -> dict:
     """
-    Cella 8. Per la strategia `numero` della 5, entrata in cassaforte: money management (schermata 7 del Lab; D17: la
-    percentuale si sceglie sui trade della selezione e la curva fuori campione va dall'inizio della selezione alla fine
-    della cassaforte, con e senza MM; D18: senza MM = la stessa cifra in dollari a ogni trade) e stress test (schermata 9) su tutte le monete insieme (docs/82 §14.4), e sempre la verifica
-    dei trade (schermata 8), moneta per moneta. `trade_da_vedere` (facoltativo): «ETH 3» = il trade 3 di ETH in
-    cassaforte, «in-sample ETH 5» = il trade 5 di ETH nell'in-sample, sulla lente (trade_da_vedere_in).
-    Il riassunto va in <ricerca>/mm/<id_strategia>.json per la scheda. simulazioni*: meno solo nei collaudi.
+    Cella 8. Per le strategie `numeri` della 5 (docs/92: uno o più numeri, o «tutte»; un intero vale come il suo
+    testo), entrate in cassaforte, un portafoglio: i trade di tutte, su tutte le monete, in un elenco solo. Money
+    management (schermata 7 del Lab; D17: la percentuale si sceglie sui trade della selezione e la curva fuori campione
+    va dall'inizio della selezione alla fine della cassaforte, con e senza MM; D18: senza MM = la stessa cifra in
+    dollari a ogni trade) e stress test (schermata 9) su tutto il portafoglio (docs/82 §14.4), la tabella dei contributi,
+    e sempre la verifica dei trade (schermata 8), strategia per strategia e moneta per moneta. `trade_da_vedere`
+    (facoltativo): «ETH 3», «in-sample ETH 5», con più strategie «3 ETH 2» (trade_da_vedere_in). Con un numero solo è la
+    cella 8 di prima, al bit. Il riassunto va in <ricerca>/mm/<nome_riassunto>.json: per una strategia il file che la
+    scheda legge; per un portafoglio «portafoglio_1-3.json», con «membri» al posto di «id_strategia», la colonna
+    «numero» nella verifica e i «contributi» (D2). simulazioni*: meno solo nei collaudi.
     """
     from engine import vetrina_verifica
     from engine.fabbrica import sessione as ses
     _controlla_versione(r)
-    t = numerate(r).set_index("numero")
-    if int(numero) not in t.index:
-        raise ValueError(f"numero {numero}: la tabella della 5 va da 1 a {len(t)}.")
-    id_s = t.loc[int(numero), "id_strategia"]
+    membri = numeri_portafoglio(r, numeri)
     c = esito_cassaforte(r)
-    if id_s not in c.trade:
-        raise ValueError(f"la strategia {numero} non è entrata in cassaforte: falla entrare alla 7.")
-    vista = trade_da_vedere_in(trade_da_vedere, list(c.config["monete"]))
-    with ses.sessioni(c, id_s) as ss, _testi_fabbrica(ss):
-        _titolo(f"Strategia {numero} · money management, {nome_monete(ss)} insieme")
-        mm = ses.money_management(ss, capitale=capitale, drawdown_max_pct=drawdown_max_pct, anni=anni,
-                                  modello=modello, leva=leva, simulazioni=simulazioni)
-        _nota("In-sample = selezione: la percentuale si sceglie solo sui suoi trade. Out-of-sample = selezione + "
-              "cassaforte: la curva fuori campione va dall'inizio della selezione alla fine della cassaforte, con il "
-              "money management e senza (la stessa cifra in dollari a ogni trade). La ricerca non entra. La linea "
-              "verde «buy & hold, parti uguali», solo da leggere: il capitale diviso a parti uguali fra le monete, comprate "
-              "alla chiusura della barra del primo trade fuori campione e tenute, letto alla data di uscita di ogni "
-              "trade (senza costi né funding).")
-        if len(ss) > 1:
-            _nota("Più monete insieme: ogni trade prende i lotti dal capitale dei trade già chiusi in quel momento, e "
-                  "la leva somma le posizioni aperte su tutte le monete (rischio 0,5% a trade: tre trade aperti insieme "
-                  "su tre monete = 1,5% in quel momento). Le storie simulate pescano giorni interi. Pips e lotti sono "
-                  "quelli della moneta di ogni trade: le righe in pips e in lotti mescolano monete diverse, la "
-                  "percentuale e i drawdown no.")
-        _titolo(f"Strategia {numero} · stress test, {nome_monete(ss)} insieme")
-        st = (ses.stress_test(ss, mm) if simulazioni_stress is None
-              else ses.stress_test(ss, mm, simulazioni=int(simulazioni_stress)))
-        _titolo(f"Strategia {numero} · verifica dei trade")
-        ver = ses.verifica_trade(ss)
-        if vista is not None:
-            vetrina_verifica.lente(ss[vista[0]], periodo=vista[1], numero=vista[2], mostra_trigger=False)
+    numeri_m = [n for n, _ in membri]
+    vista = trade_da_vedere_in(trade_da_vedere, list(c.config["monete"]), numeri_m)
+    chi = (f"Strategia {numeri_m[0]}" if len(membri) == 1 else f"Portafoglio {', '.join(map(str, numeri_m))}")
+    monete = nome_monete(c.config["monete"])
+    with ses.sessioni_portafoglio(c, [i for _, i in membri]) as gg:
+        tutte = {(i, m): s for i, g in gg.items() for m, s in g.items()}
+        with _testi_fabbrica(tutte):
+            _titolo(f"{chi} · money management, {monete} insieme")
+            mm = ses.money_management(tutte, capitale=capitale, drawdown_max_pct=drawdown_max_pct, anni=anni,
+                                      modello=modello, leva=leva, simulazioni=simulazioni)
+            _nota("In-sample = selezione: la percentuale si sceglie solo sui suoi trade. Out-of-sample = selezione + "
+                  "cassaforte: la curva fuori campione va dall'inizio della selezione alla fine della cassaforte, con il "
+                  "money management e senza (la stessa cifra in dollari a ogni trade). La ricerca non entra. La linea "
+                  "verde «buy & hold, parti uguali», solo da leggere: il capitale diviso a parti uguali fra le monete, "
+                  "comprate alla chiusura della barra del primo trade fuori campione e tenute, letto alla data di uscita "
+                  "di ogni trade (senza costi né funding).")
+            if len(tutte) > 1:
+                _nota("Più strategie o più monete insieme: tutti i trade in un elenco solo; ogni trade prende i lotti dal "
+                      "capitale dei trade già chiusi in quel momento, e la leva somma le posizioni aperte di tutte le "
+                      "strategie su tutte le monete (rischio 0,5% a trade: tre trade aperti insieme = 1,5% in quel "
+                      "momento; due strategie sulla stessa moneta aprono tutte e due, come due bot, e il tetto della leva "
+                      "taglia l'eccesso). Le storie simulate pescano giorni interi, con i trade di quel giorno di tutte le "
+                      "strategie. Pips e lotti sono quelli della moneta di ogni trade: le righe in pips e in lotti "
+                      "mescolano monete diverse, la percentuale e i drawdown no.")
+            _titolo(f"{chi} · stress test, {monete} insieme")
+            st = (ses.stress_test(tutte, mm) if simulazioni_stress is None
+                  else ses.stress_test(tutte, mm, simulazioni=int(simulazioni_stress)))
+            contr = contributi(mm, membri, r, c)
+            _titolo(f"{chi} · quanto ha portato ogni strategia (solo da leggere)")
+            _mostra(("", contr))
+            _nota("Una riga per strategia, sulla curva fuori campione (selezione + cassaforte): i suoi trade, l'EV delle "
+                  "celle 5 e 7, i dollari che ha portato con il money management e senza, il calo massimo della curva "
+                  "senza MM fatta con i soli suoi trade, i trade che il tetto della leva ha ridotto o saltato. I dollari "
+                  "sommano al risultato del portafoglio.")
+            _avviso("I membri del portafoglio si scelgono senza guardare la cassaforte (per esempio «tutte»: tutte le "
+                    "strategie entrate). Togliere quelle che in cassaforte «non passano» migliora la curva per "
+                    "costruzione: è come guardare il risultato e poi scegliere, e la curva non è più una prova.")
+            verifiche = {}
+            for n, i in membri:
+                _titolo(f"Strategia {n} · verifica dei trade")
+                verifiche[n] = ses.verifica_trade(gg[i])
+            if vista is not None:
+                vetrina_verifica.lente(gg[dict(membri)[vista[0]]][vista[1]], periodo=vista[2], numero=vista[3],
+                                       mostra_trigger=False)
+    if len(membri) == 1:
+        ver = verifiche[numeri_m[0]]
+        testa = {"id_strategia": membri[0][1]}
+    else:
+        ver = {k: pd.concat([v[k].assign(numero=n) for n, v in verifiche.items()], ignore_index=True)
+               for k in ("regole", "uscite")}
+        ver["per_strategia"] = verifiche
+        testa = {"membri": [{"numero": n, "id_strategia": i} for n, i in membri]}
     riassunto = {
-        "quando": registro.adesso(), "id_strategia": id_s,
+        "quando": registro.adesso(), **testa,
         "parametri": {"capitale": float(capitale), "drawdown_max_pct": float(drawdown_max_pct), "anni": float(anni),
                       "modello": modello, "leva": float(leva)},
         "mm": {"modello": mm["modello"], "percentuale": mm["f"], "deciso": mm.get("riga_deciso"),
@@ -1166,15 +1286,18 @@ def mm_e_stress(r, numero: int, capitale: float = 10_000.0, drawdown_max_pct: fl
                    "sizing": st.get("sizing"), "controllo": st.get("controllo")},
         "verifica": {"regole": ver["regole"], "uscite": ver["uscite"]},
     }
+    if len(membri) > 1:
+        riassunto["contributi"] = contr
     riassunto = _riassunto(riassunto)
     cartella = os.path.join(r.cartella, "mm")
     os.makedirs(cartella, exist_ok=True)
-    percorso = os.path.join(cartella, f"{id_s}.json")
+    percorso = os.path.join(cartella, f"{nome_riassunto(membri)}.json")
     with open(percorso + ".tmp", "w", encoding="utf-8") as f:
         json.dump(riassunto, f, ensure_ascii=False, indent=2, allow_nan=False)
     os.replace(percorso + ".tmp", percorso)
-    _nota(f"Riassunto salvato per la scheda: {percorso}")
-    return {"mm": mm, "stress": st, "verifica": ver, "riassunto": riassunto, "percorso": percorso}
+    _nota(f"Riassunto salvato: {percorso}" + ("" if len(membri) > 1 else " (per la scheda)"))
+    return {"mm": mm, "stress": st, "verifica": ver, "riassunto": riassunto, "percorso": percorso,
+            "contributi": contr, "membri": membri}
 
 
 def _sintesi(t):

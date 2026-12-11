@@ -5,6 +5,7 @@ cambiarle.
 
     esito = cassaforte.esito_cassaforte(cartella_dati, id_ricerca)     # o quello di cassaforte.entra
     with sessioni(esito, id_strategia) as ss:         # {symbol: vetrina.Sessione}, una per moneta (apri_sessione)
+    with sessioni_portafoglio(esito, ids) as gg:      # {id_strategia: {symbol: Sessione}} (docs/92, il portafoglio)
         money_management(ss)                          # schermata 7 su tutte le monete insieme (money_management_trade)
         stress_test(ss, mm)                           # schermata 9 su tutte le monete insieme, giorni interi
         verifica_trade(ss)                            # schermata 8a, moneta per moneta
@@ -32,6 +33,14 @@ cambiarle.
 - Il buy & hold sul grafico del conto (10/12, Mattia; buy_hold): il capitale diviso a parti uguali fra le monete,
   comprate alla chiusura della barra del primo trade fuori campione e tenute, letto alla data di uscita di ogni trade
   (la chiusura dell'ultima barra fino a quella data), senza costi né funding. Solo da leggere.
+- Il portafoglio (docs/92 §3, 11/12): più strategie della stessa ricerca, entrate in cassaforte. sessioni_portafoglio
+  apre una Sessione per strategia e moneta, con una MemoriaComune sola e gli indicatori dell'in-sample letti UNA volta
+  per moneta (le stesse barre per tutte le strategie: lo stesso DataFrame, mai modificato); sessioni(esito, id) è il
+  portafoglio di una strategia. money_management, stress_test, tabella_lista e bp_lista lavorano su un dizionario
+  qualunque di Sessioni (le chiavi non contano: la moneta è s.symbol, la strategia s.fabbrica["id_strategia"]): i
+  trade di tutte in un elenco solo, con la regola di più monete (P1 = A: due strategie aprono tutte e due, il tetto
+  della leva somma tutte le posizioni aperte; P2 = A: una percentuale sola). A parità d'ingresso conta l'ordine del
+  dizionario (strategie per numero, poi monete). Con una strategia sola, tutto come prima, al bit.
 - La finestra delle soglie adattive della fabbrica va al money management (money_management_trade, finestra) e alla
   verifica (verifica_trade, finestra). Dal 29/11 (docs/82 §16, D4 = A) è di 500 barre su ogni timeframe, come le
   schermate del Lab (prima 125 ore, che sono 500 barre solo su M15).
@@ -96,14 +105,17 @@ def chiudi(s) -> None:
 
 
 def in_sample(config: dict, pezzi, strategia, blocchi: dict | None = None,
-              segnali_ml: pd.Series | None = None, comune: MemoriaComune | None = None) -> SimpleNamespace:
+              segnali_ml: pd.Series | None = None, comune: MemoriaComune | None = None,
+              df_is: pd.DataFrame | None = None) -> SimpleNamespace:
     """
     L'in-sample di una strategia su una moneta (`pezzi` = i Pezzi di quella moneta): ricerca + selezione attaccate, con
     i loro indicatori e i loro costi; i trade del motore completo finiscono all'ultima barra della selezione. Ritorna
     df, cache, costi, trades. La usano la Sessione e la scheda (schede.trade_da_scheda), così i trade sono gli stessi
     al bit. `segnali_ml` (docs/89 §3 passo 16): per una strategia ML, i sì/no del blocco ML di questa moneta per data,
     calcolati su tutte le monete insieme (cassaforte.EsitoCassaforte.segnali_ml); si agganciano per data. `comune`
-    (docs/91 D5): la memoria con il tetto delle sessioni aperte insieme; senza, la cache ha la sua.
+    (docs/91 D5): la memoria con il tetto delle sessioni aperte insieme; senza, la cache ha la sua. `df_is` (docs/92
+    §5): gli indicatori di ricerca + selezione di questa moneta già letti (indicatori_pezzo), condivisi fra le strategie
+    di un portafoglio e mai modificati; None = si leggono qui, come prima.
     """
     from engine.vetrina import costi_storico
     symbol = pezzi.symbol
@@ -113,7 +125,8 @@ def in_sample(config: dict, pezzi, strategia, blocchi: dict | None = None,
     funding_is = [f for f in (pezzi.funding["ricerca"], pezzi.funding["selezione"]) if f is not None]
     costi_is = dict(costi_storico(symbol, grezzo_is, funding=pd.concat(funding_is) if funding_is else None,
                                   df_prezzo=grezzo_is)[0])
-    df_is = indicatori_pezzo(pezzi, "ricerca+selezione")       # le barre di grezzo_is, dal file se c'è
+    if df_is is None:
+        df_is = indicatori_pezzo(pezzi, "ricerca+selezione")   # le barre di grezzo_is, dal file se c'è
     cache_is = Cache(df_is, LIMITE_CACHE_MB, comune)
     if segnali_ml is not None:
         from .ml import metti_maschera
@@ -122,7 +135,8 @@ def in_sample(config: dict, pezzi, strategia, blocchi: dict | None = None,
     return SimpleNamespace(df=df_is, cache=cache_is, costi=costi_is, trades=trade_completi(strategia, v_is, costi_is))
 
 
-def apri_sessione(esito, id_strategia: str, moneta: str, comune: MemoriaComune | None = None):
+def apri_sessione(esito, id_strategia: str, moneta: str, comune: MemoriaComune | None = None,
+                  df_is: pd.DataFrame | None = None):
     """
     Una vetrina.Sessione per una strategia entrata in cassaforte, su una moneta della lista (`esito` di cassaforte.entra
     o esito_cassaforte). Campi riempiti: symbol, timeframe, cartella, df, df_is, df_oos, trades_is, trades_oos, pip,
@@ -131,6 +145,7 @@ def apri_sessione(esito, id_strategia: str, moneta: str, comune: MemoriaComune |
     id_ricerca, moneta. `comune` (docs/91 D5): la memoria con un tetto solo, LIMITE_CACHE_MB, per le cache di tutte le
     sessioni aperte insieme (sessioni); senza, le due cache di questa sessione ne hanno una loro, con lo stesso tetto.
     Una cache piena butta i valori usati meno di recente e li ricalcola se servono: i risultati non cambiano.
+    `df_is` (docs/92 §5): gli indicatori dell'in-sample di questa moneta già letti, condivisi (in_sample).
     """
     from engine.vetrina import Sessione, impostazioni_uscite
 
@@ -152,7 +167,7 @@ def apri_sessione(esito, id_strategia: str, moneta: str, comune: MemoriaComune |
 
     # l'in-sample: ricerca + selezione, i trade finiscono all'ultima barra della selezione
     comune = comune if comune is not None else MemoriaComune(LIMITE_CACHE_MB)
-    ins = in_sample(config, pezzi, st, blocchi, segnali, comune)
+    ins = in_sample(config, pezzi, st, blocchi, segnali, comune, df_is)
     df_is, cache_is, trades_is = ins.df, ins.cache, ins.trades
 
     # l'out-of-sample: la cassaforte, con i suoi trade riportati alle barre del suo pezzo
@@ -205,19 +220,36 @@ def apri_sessione(esito, id_strategia: str, moneta: str, comune: MemoriaComune |
 
 
 @contextlib.contextmanager
-def sessioni(esito, id_strategia: str):
-    """{symbol: Sessione} per tutte le monete della lista, dentro un blocco `with`: all'uscita, anche dopo un errore,
-    chiudi(s) per ognuna. Le cache di tutte le sessioni (in-sample e tutto, per moneta) hanno un tetto solo,
-    LIMITE_CACHE_MB in tutto (docs/91 D5)."""
+def sessioni_portafoglio(esito, ids):
+    """
+    (docs/92 §3) {id_strategia: {symbol: Sessione}} per le strategie `ids` (nell'ordine dato) e tutte le monete della
+    lista, dentro un blocco `with`: all'uscita, anche dopo un errore, chiudi(s) per ognuna. Le cache di tutte le
+    sessioni hanno un tetto solo, LIMITE_CACHE_MB in tutto (docs/91 D5). Gli indicatori dell'in-sample si leggono una
+    volta per moneta e tutte le strategie usano lo stesso DataFrame (docs/92 §5).
+    """
     aperte = {}
     comune = MemoriaComune(LIMITE_CACHE_MB)
     try:
-        for m in esito.config["monete"]:
-            aperte[m] = apri_sessione(esito, id_strategia, m, comune)
+        imposta_mercato_crypto()
+        condivisi = {}
+        for i in ids:
+            aperte[i] = {}
+            for m in esito.config["monete"]:
+                if m not in condivisi:
+                    condivisi[m] = indicatori_pezzo(esito.pezzi[m], "ricerca+selezione")
+                aperte[i][m] = apri_sessione(esito, i, m, comune, condivisi[m])
         yield aperte
     finally:
-        for s in aperte.values():
-            chiudi(s)
+        for g in aperte.values():
+            for s in g.values():
+                chiudi(s)
+
+
+@contextlib.contextmanager
+def sessioni(esito, id_strategia: str):
+    """{symbol: Sessione} per tutte le monete della lista: il portafoglio di una strategia (sessioni_portafoglio)."""
+    with sessioni_portafoglio(esito, [id_strategia]) as gg:
+        yield gg[id_strategia]
 
 
 # ------------------------------------------------------------------ money management (schermata 7, §14.4)
@@ -244,25 +276,37 @@ def _dalla_selezione(t: pd.DataFrame, inizio) -> pd.DataFrame:
 
 def tabella_lista(ss: dict, misura: str, periodo: str) -> pd.DataFrame:
     """
-    La tabella dei trade di tutte le monete per money_management.py (_tabella_moneta per ogni moneta), in ordine
-    d'ingresso (a parità, nell'ordine della lista), con le colonne facoltative di §14.4: ingresso, uscita, giorno (UTC)
-    e i lotti della moneta di ogni trade. `periodo` (D17, docs/88 §4): "is" = i trade della selezione (dall'inizio
-    della selezione, fra i trade in-sample), su cui si sceglie la percentuale; "oos" = selezione + cassaforte.
+    La tabella dei trade di tutte le Sessioni di `ss` (tutte le monete; con il portafoglio, docs/92, tutte le strategie)
+    per money_management.py (_tabella_moneta per ogni Sessione), in ordine d'ingresso (a parità, nell'ordine di `ss`),
+    con le colonne facoltative di §14.4: ingresso, uscita, giorno (UTC) e i lotti della moneta di ogni trade. `periodo`
+    (D17, docs/88 §4): "is" = i trade della selezione (dall'inizio della selezione, fra i trade in-sample), su cui si
+    sceglie la percentuale; "oos" = selezione + cassaforte.
     """
+    return _lista(ss, misura, periodo)[0]
+
+
+def _lista(ss: dict, misura: str, periodo: str) -> tuple[pd.DataFrame, np.ndarray]:
+    """tabella_lista e, riga per riga, l'id della strategia del trade (docs/92 §3.5): fuori dalla tabella, che resta
+    quella di prima."""
     _salva_originali()
     parti = []
-    for m, s in ss.items():
+    for s in ss.values():
+        m, i = s.symbol, s.fabbrica["id_strategia"]
         selezione = _dalla_selezione(_tabella_moneta(s, m, misura, s.trades_is, s.df_is), s.fabbrica["inizio_selezione"])
-        parti.append(selezione)
+        parti.append((selezione, i))
         if periodo == "oos":
-            parti.append(_tabella_moneta(s, m, misura, s.trades_oos, s.df_oos))
-    parti = [p for p in parti if len(p)] or parti[:1]
-    tab = pd.concat(parti, ignore_index=True) if parti else pd.DataFrame()
+            parti.append((_tabella_moneta(s, m, misura, s.trades_oos, s.df_oos), i))
+    parti = [p for p in parti if len(p[0])] or parti[:1]
+    tab = pd.concat([p for p, _ in parti], ignore_index=True) if parti else pd.DataFrame()
+    chi = (np.concatenate([np.full(len(p), i, dtype=object) for p, i in parti]) if parti
+           else np.empty(0, dtype=object))
     if len(tab):
-        tab = tab.sort_values("entrata", kind="mergesort").reset_index(drop=True)
+        tab = tab.sort_values("entrata", kind="mergesort")
+        chi = chi[tab.index.to_numpy()]
+        tab = tab.reset_index(drop=True)
     tab["ingresso"] = tab["entrata"] if len(tab) else pd.Series(dtype="datetime64[ns, UTC]")
     tab["giorno"] = pd.DatetimeIndex(tab["entrata"]).floor("D") if len(tab) else pd.Series(dtype="datetime64[ns, UTC]")
-    return tab
+    return tab, chi
 
 
 _originali: dict = {}
@@ -286,12 +330,12 @@ def _tabelle_lista(ss: dict):
     """
     from engine import mm_adattatore as ad
     _salva_originali()
-    tabelle = {}
+    tabelle, strategie = {}, {}
 
     def tabella(trades, df, **k):
         chiave = ("volatilita" if str(k["misura"]).lower().startswith("volatilit") else "stop", trades)
         if chiave not in tabelle:
-            tabelle[chiave] = tabella_lista(ss, chiave[0], trades)
+            tabelle[chiave], strategie[chiave] = _lista(ss, chiave[0], trades)
         return tabelle[chiave]
 
     def per_anno(trades, df):
@@ -302,11 +346,11 @@ def _tabelle_lista(ss: dict):
         return n / anni if anni > 0 else float("nan")
 
     def limiti(symbol, leva=True, valore_leva=None):
-        return _originali["limiti_symbol"](next(iter(ss)), leva=leva, valore_leva=valore_leva)
+        return _originali["limiti_symbol"](next(iter(ss.values())).symbol, leva=leva, valore_leva=valore_leva)
 
     ad.tabella_trade, ad.trade_per_anno, ad.limiti_symbol = tabella, per_anno, limiti
     try:
-        yield tabelle
+        yield SimpleNamespace(tabelle=tabelle, strategie=strategie)
     finally:
         ad.tabella_trade = _originali["tabella_trade"]
         ad.trade_per_anno = _originali["trade_per_anno"]
@@ -320,7 +364,9 @@ def money_management(ss: dict, capitale: float = 10_000.0, drawdown_max_pct: flo
     che la schermata del Lab chiama) sulla tabella della lista (_tabelle_lista), con la finestra delle soglie in barre
     del timeframe e il lag della fabbrica. D17: «in-sample» = la selezione, «out-of-sample» = selezione + cassaforte
     (le date passate vanno dall'inizio della selezione). Sul grafico del conto la linea del buy & hold (buy_hold), solo
-    da leggere. Salva in s.mm di ogni Sessione, come il Lab.
+    da leggere. Salva in s.mm di ogni Sessione, come il Lab. `ss` = un dizionario di Sessioni: una strategia
+    ({symbol: Sessione}) o un portafoglio (docs/92, una Sessione per strategia e moneta). In più, fuori dalle tabelle di
+    prima, "strategia_oos": l'id della strategia di ogni riga di tabella_oos (docs/92 §3.5).
     simulazioni: None = quelle del Lab (vetrina.SIMULAZIONI_MM); meno solo nei collaudi.
     """
     from engine.vetrina import SIMULAZIONI_MM, money_management_trade
@@ -328,9 +374,11 @@ def money_management(ss: dict, capitale: float = 10_000.0, drawdown_max_pct: flo
         leva = None
     primo = next(iter(ss.values()))
     u = primo.uscite
-    titolo = f"{', '.join(m.rsplit('_', 1)[1][:-4] for m in ss)} · {primo.filtro}"
-    chiusure = {m: s.df["Close"] for m, s in ss.items()}
-    with _tabelle_lista(ss):
+    monete = list(dict.fromkeys(s.symbol for s in ss.values()))
+    strategie = list(dict.fromkeys(s.filtro for s in ss.values()))
+    titolo = f"{', '.join(m.rsplit('_', 1)[1][:-4] for m in monete)} · {', '.join(strategie)}"
+    chiusure = {s.symbol: s.df["Close"] for s in ss.values()}
+    with _tabelle_lista(ss) as lista:
         out = money_management_trade(
             primo.symbol, "is", primo.df_is.loc[primo.fabbrica["inizio_selezione"]:], "oos",
             primo.df.loc[primo.fabbrica["inizio_selezione"]:], pip=primo.fs.pip_size,
@@ -340,6 +388,8 @@ def money_management(ss: dict, capitale: float = 10_000.0, drawdown_max_pct: flo
             anni=anni, titolo=titolo, modello=modello, storia=None, leva=leva,
             simulazioni=SIMULAZIONI_MM if simulazioni is None else int(simulazioni),
             buy_hold=lambda tab: buy_hold(chiusure, tab["entrata"], tab["uscita"], capitale))
+    out["strategia_oos"] = next((lista.strategie[k] for k, t in lista.tabelle.items() if t is out["tabella_oos"]),
+                                np.empty(0, dtype=object))
     for s in ss.values():
         s.mm = out
         s.tabelle["money_management"] = {"rischio": out["rischio"], "sintesi": out["sintesi"]}
@@ -368,14 +418,24 @@ def buy_hold(chiusure: dict, entrate, uscite, capitale: float) -> np.ndarray:
     return valore
 
 
+def _una_per_moneta(ss: dict) -> dict:
+    """{symbol: la prima Sessione di quella moneta}, nell'ordine di `ss` (docs/92: le monete una volta sola)."""
+    out = {}
+    for s in ss.values():
+        out.setdefault(s.symbol, s)
+    return out
+
+
 # ------------------------------------------------------------------ stress test (schermata 9, §14.4)
 def bp_lista(ss: dict) -> pd.DataFrame:
-    """I bp netti di tutti i trade (in-sample poi cassaforte), in ordine d'ingresso, con moneta e giorno d'ingresso."""
+    """I bp netti di tutti i trade (in-sample poi cassaforte), in ordine d'ingresso, con moneta e giorno d'ingresso.
+    `ss` = un dizionario di Sessioni (una strategia, o il portafoglio di docs/92)."""
     from engine.metriche import bp_per_trade
     righe = []
     for periodo in ("is", "oos"):
         parti = []
-        for m, s in ss.items():
+        for s in ss.values():
+            m = s.symbol
             t = s.trades_is if periodo == "is" else s.trades_oos
             if len(t):
                 _, netti = bp_per_trade(t, s.fs.pip_size, s.fs.commission or 0.0)
@@ -416,7 +476,7 @@ def stress_test(ss: dict, mm: dict | None = None, drawdown_max_usd: float = 10_0
         mc = montecarlo_completo(valori, n_sim=simulazioni, giorni=giorni)
     esposizione = float(drawdown_max_usd) / mc["dd_p95"] * 10_000.0 if mc["dd_p95"] > 0 else float("nan")
     lotti = []
-    for m, s in ss.items():
+    for m, s in _una_per_moneta(ss).items():
         prezzo = float(s.df["Close"].iloc[-1])
         passo = float(lotti_symbol(m)["passo"])
         grezzi = esposizione / (prezzo * float(info_symbol(m)["contratto"])) if np.isfinite(esposizione) else np.nan
@@ -451,7 +511,8 @@ def stress_test(ss: dict, mm: dict | None = None, drawdown_max_usd: float = 10_0
               ("Tabella di controllo per il live", controllo),
               decimali={"Dopo quanti trade": 0, "Risultato tipico (bp)": 0, "Drawdown tipico (bp)": 0,
                         "Drawdown da allarme (bp)": 0, "Probabilità di essere in perdita (%)": 1})
-    grafici_montecarlo(valori, mc=mc, orizzonti=orizzonti, titolo=f"{len(ss)} monete", unita="bp", giorni=giorni)
+    grafici_montecarlo(valori, mc=mc, orizzonti=orizzonti, titolo=f"{len(_una_per_moneta(ss))} monete", unita="bp",
+                       giorni=giorni)
     import matplotlib.pyplot as plt
     plt.show()
     v._riquadro(
@@ -474,7 +535,8 @@ def verifica_trade(ss: dict) -> dict:
     from engine import vetrina as v
     from engine.vetrina_verifica import verifica_trade as verifica_lab
     per, regole, uscite = {}, [], []
-    for m, s in ss.items():
+    for s in ss.values():
+        m = s.symbol
         if len(ss) > 1:
             v._titolo(f"{m} · verifica dei trade")
         r = verifica_lab(s, finestra=s.fabbrica["finestra"])

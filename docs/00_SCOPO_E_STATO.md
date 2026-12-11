@@ -40,7 +40,11 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
   solo di 800 MB per le cache della cella 8. **PR 2** (#139, in main): F3, i cinque percentili dei trigger generati in un
   passaggio (`trigger.percentili_mobili`, numba) e `in_comune` con numba; F4, un solo gruppo di processi per turno 1,
   turno 2 e altopiano. Misure prima/dopo in `91` §4–§5.
-- **Portafoglio nella cella 8** (`92_PROPOSTA_CELLA5_PORTAFOGLIO.md`, 11/12, solo testo, PR in bozza): cella 5 con le sole scelte e la colonna «simili»; cella 8 con `numeri` (uno o più), i trade delle strategie in un conto solo. Le decisioni sono di Mattia; la proposta chiede i dettagli (D1–D5).
+- **Portafoglio nella cella 8** (`92_PROPOSTA_CELLA5_PORTAFOGLIO.md`; PR #140, in bozza): cella 5 con le sole
+  scelte e la colonna «simili»; cella 8 con il campo `numeri` («1», «1, 3, 5», «tutte»): con più numeri i trade delle
+  strategie in un conto solo, una percentuale sola, la tabella dei contributi, il riassunto in
+  `mm/portafoglio_<numeri>.json`. Con un numero solo tutto come prima, al bit (foto in `foto_test/`). D1–D5 come i
+  consigli (11/12).
 - **Notebook sospesi**, in `archivio/`: Lab Crypto, Grid Search, Mappa delle anomalie, Collaudo del catalogo, Lab
   broker. Non si mantengono e non si fanno prove di identità. I moduli di `engine/` restano tutti.
 - Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`, `lightgbm==4.7.0` (la cella Avvio li installa se mancano).
@@ -56,4 +60,4 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 
 ## Prossimo passo
 
-Le risposte di Mattia alle domande D1–D5 di `92`, poi il codice del portafoglio.
+Il merge della PR #140 (portafoglio nella cella 8) da parte di Mattia.

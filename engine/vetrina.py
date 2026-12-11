@@ -5250,8 +5250,12 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
         nozionale = tab_oos["nozionale_lotto"].to_numpy(dtype=float)
         with np.errstate(invalid="ignore", divide="ignore"):
             lotti_fissi = np.where(nozionale > 0, cifra / nozionale, 0.0)
-        fissi = capitale + np.cumsum(lotti_fissi * tab_oos["pips_netti"].to_numpy(dtype=float)
-                                     * tab_oos["valore_uscita"].to_numpy(dtype=float))
+        guadagni_fissi = (lotti_fissi * tab_oos["pips_netti"].to_numpy(dtype=float)
+                          * tab_oos["valore_uscita"].to_numpy(dtype=float))
+        fissi = capitale + np.cumsum(guadagni_fissi)
+        # 11/12 (docs/92 §5, additivo): la curva senza MM anche nel risultato, trade per trade, per la tabella dei
+        # contributi del portafoglio della fabbrica; il Lab non la usa
+        out["senza_mm"] = {"cifra": cifra, "guadagni": guadagni_fissi}
         n = np.arange(len(tab_oos) + 1)
         fig, ax = plt.subplots(figsize=(11, 4.6))
         ax.fill_between(n, bd["p5"], bd["p95"], alpha=.2, label="banda prevista sull'in-sample (5°–95°)")

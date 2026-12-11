@@ -190,6 +190,7 @@ def esegui() -> int:
             _s3(radice)
             _velocita(radice)
             _foto_celle(radice)
+            _portafoglio(radice, r)
     finally:
         registro.adesso = registro_adesso
         vf._scarica = scarica_vero
@@ -789,7 +790,7 @@ def _giro(radice, nome, processi):
     tab = _zitto(vf.strategie_rimaste, r)
     c = _zitto(vf.cassaforte, r, "tutte le scelte")
     numero = int(tab[tab["esito"] == "scelta"]["numero"].iloc[0])
-    out = _zitto(vf.mm_e_stress, r, numero, simulazioni=200, simulazioni_stress=500)
+    out = _zitto(vf.mm_e_stress, r, str(numero), simulazioni=200, simulazioni_stress=500)   # il campo del notebook
     with open(out["percorso"], "rb") as f:
         mm_json = f.read()
     fatte = _zitto(vf.schede, r)
@@ -877,6 +878,14 @@ def _velocita(radice):
 FOTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "foto_test", "celle_5_8_9.pkl")
 
 
+def _come_la_foto(foto, oggi) -> bool:
+    """Ogni voce della foto c'è anche oggi, identica al bit (uguali_profondo); i dizionari possono avere voci in più."""
+    from test_money_management import uguali_profondo
+    if isinstance(foto, dict):
+        return isinstance(oggi, dict) and all(k in oggi and _come_la_foto(v, oggi[k]) for k, v in foto.items())
+    return uguali_profondo(foto, oggi)
+
+
 def _senza_commit(schede: dict) -> dict:
     """I byte delle schede con il commit del software (riga «Software: commit …» e campo «software») tolto."""
     import re
@@ -903,16 +912,168 @@ def _foto_celle(radice):
             pickle.dump(oggi, f, protocol=4)
     with open(FOTO, "rb") as f:
         foto = pickle.load(f)
+    nuove = sorted(set(oggi["mm"]["mm"]) - set(foto["mm"]["mm"]))
     check("V4. (docs/92 §6) la cella 8 con un numero solo: mm/<strategia>.json identico byte per byte alla foto di "
-          "prima, e le stesse tabelle (percentuale, calibrazione, storia vera, banda, controllo, stress test, verifica) "
-          "al bit", oggi["mm_json"] == foto["mm_json"] and uguali_profondo(oggi["mm"], foto["mm"])
-          and uguali_profondo(oggi["verifica"], foto["verifica"]), f"{len(oggi['mm_json'])} byte")
+          "prima, e ogni tabella di prima (percentuale, calibrazione, storia vera, banda, controllo, stress test, "
+          "verifica) al bit; nel risultato del MM solo due voci in più, senza_mm e strategia_oos (docs/92 §5)",
+          oggi["mm_json"] == foto["mm_json"] and _come_la_foto(foto["mm"], oggi["mm"])
+          and uguali_profondo(oggi["verifica"], foto["verifica"]) and nuove == ["senza_mm", "strategia_oos"],
+          f"{len(oggi['mm_json'])} byte; voci nuove {nuove}")
     check("V5. la cella 9 dopo la 8 con un numero solo: le stesse schede (.md e .json) della foto, byte per byte "
           "(tranne il commit del software, che cambia a ogni commit)",
           _senza_commit(oggi["schede"]) == _senza_commit(foto["schede"]), f"{len(oggi['schede'])} file")
     cella_5 = oggi["cella_5"].drop(columns=["simili"], errors="ignore")
     check("V6. la tabella della cella 5: le stesse righe, gli stessi numeri e gli stessi valori della foto",
           uguali_profondo(cella_5, foto["cella_5"]), f"{len(cella_5)} righe")
+
+
+# ------------------------------------------------------------------ docs/92 §3: il portafoglio nella cella 8
+def _portafoglio(radice, r_foto):
+    """
+    (docs/92 §6, P1–P7) La cella 8 su più strategie, sul flusso sintetico con ogni strategia famiglia a sé (soglie delle
+    famiglie oltre 1, solo qui): quattro «scelta» long sulla stessa moneta, tre in cassaforte.
+    """
+    import pickle
+    from engine.fabbrica import selezione as sel_mod
+    from engine.fabbrica import sessione as ses_mod
+    from engine.money_management import RIDOTTO_LEVA, SALTATO_LEVA
+    from test_money_management import uguali_profondo
+    print("\nIl portafoglio nella cella 8 (docs/92): più strategie in un conto solo")
+    d = os.path.join(radice, "portafoglio")
+    sintetici.scrivi_storico(d, SPOT, "M15", _mercato())
+    vere = sel_mod.SOGLIA_FAMIGLIA, sel_mod.QUOTA_DOPPIONE
+    sel_mod.SOGLIA_FAMIGLIA = sel_mod.QUOTA_DOPPIONE = 1.01
+    try:
+        with _cella_1():
+            st = _zitto(vf.classifica, d, "BYBIT", "SPOT", "ETH", "M15", orizzonte=16, processi=1)
+        pf = _zitto(vf.curva, st, quanti_long=2, quanti_short=0)
+        r = _zitto(vf.ricerca, pf, orizzonte_long=16, orizzonte_short=8, data=DATA)
+    finally:
+        sel_mod.SOGLIA_FAMIGLIA, sel_mod.QUOTA_DOPPIONE = vere
+    tab = _zitto(vf.strategie_rimaste, r)
+    scelte = list(tab.loc[tab["esito"] == "scelta", "numero"])
+    if len(scelte) < 3:
+        check("P0. il flusso del portafoglio ha almeno tre «scelta»", False, f"scelte {scelte}")
+        return
+    entrate = scelte[:3]
+    _zitto(vf.cassaforte, r, ", ".join(map(str, entrate)))
+    ids = dict(zip(tab["numero"], tab["id_strategia"]))
+    n1, n2, n3 = entrate
+    fuori = scelte[3] if len(scelte) > 3 else None
+
+    tutte = vf.numeri_portafoglio(r, "tutte")
+    check("P0. «tutte» = le strategie entrate in cassaforte, ordinate per numero (D4); «3, 1» = «1, 3» = «1, 3, 3»",
+          tutte == [(n, ids[n]) for n in sorted(entrate)]
+          and vf.numeri_portafoglio(r, f"{n2}, {n1}") == vf.numeri_portafoglio(r, f"{n1}, {n2}, {n2}")
+          == [(n1, ids[n1]), (n2, ids[n2])] and vf.nome_riassunto(tutte) == "portafoglio_" + "-".join(map(str, entrate))
+          and vf.nome_riassunto(tutte[:1]) == ids[n1], str(tutte))
+
+    # il DataFrame dell'in-sample condiviso: registrato all'uscita di indicatori_pezzo, confrontato alla fine
+    letti, vero_ip = [], ses_mod.indicatori_pezzo
+
+    def spia(pezzi, tipo, *a, **k):
+        df = vero_ip(pezzi, tipo, *a, **k)
+        letti.append((df, df.copy(deep=True)))
+        return df
+
+    k = dict(simulazioni=200, simulazioni_stress=500)
+    singole = {n: _zitto(vf.mm_e_stress, r, n, **k) for n in (n1, n2)}
+    fatte_prima = _schede_bytes(r)
+    ses_mod.indicatori_pezzo = spia
+    try:
+        out, visto = _parlato(vf.mm_e_stress, r, f"{n2}, {n1}", trade_da_vedere=f"{n2} ETH 1", **k)
+    finally:
+        ses_mod.indicatori_pezzo = vero_ip
+    if isinstance(out, Exception):
+        check("P1. la cella 8 su due strategie gira", False, repr(out)[:300])
+        return
+    out_b = _zitto(vf.mm_e_stress, r, f"{n1}, {n2}, {n2}", **k)
+    with open(out["percorso"], "rb") as f:
+        byte_a = f.read()
+    with open(out_b["percorso"], "rb") as f:
+        byte_b = f.read()
+    mm, t12, chi = out["mm"], out["mm"]["tabella_oos"], np.asarray(out["mm"]["strategia_oos"], dtype=object)
+    chiave = ["entrata", "uscita", "pips_netti"]
+    insieme = pd.concat([singole[n]["mm"]["tabella_oos"][chiave] for n in (n1, n2)], ignore_index=True)
+    stesse_righe = (insieme.sort_values(chiave, kind="mergesort").reset_index(drop=True)
+                    .equals(t12[chiave].sort_values(chiave, kind="mergesort").reset_index(drop=True)))
+    salvato = json.loads(byte_a)
+    check("P1. due strategie: l'elenco unico ha tutte le righe delle due, in ordine d'ingresso; i trade sono la somma "
+          "(anche in selezione); ogni riga sa di quale strategia è; il riassunto è portafoglio_<numeri>.json con "
+          "«membri», «contributi» e la colonna «numero» nella verifica (D2, D3)",
+          stesse_righe and len(t12) == sum(len(singole[n]["mm"]["tabella_oos"]) for n in (n1, n2))
+          and len(mm["tabella_is"]) == sum(len(singole[n]["mm"]["tabella_is"]) for n in (n1, n2))
+          and pd.DatetimeIndex(t12["ingresso"]).is_monotonic_increasing
+          and all(int((chi == ids[n]).sum()) == len(singole[n]["mm"]["tabella_oos"]) for n in (n1, n2))
+          and os.path.basename(out["percorso"]) == f"portafoglio_{n1}-{n2}.json"
+          and [x["numero"] for x in salvato["membri"]] == [n1, n2] and "id_strategia" not in salvato
+          and len(salvato["contributi"]) == 3 and {x["numero"] for x in salvato["verifica"]["regole"]} == {n1, n2},
+          f"{len(t12)} trade fuori campione, {len(mm['tabella_is'])} in selezione")
+    check("P2. «%d, %d» e «%d, %d, %d»: lo stesso file, byte per byte, e la stessa percentuale" % (n2, n1, n1, n2, n2),
+          out["percorso"] == out_b["percorso"] and byte_a == byte_b and out_b["mm"]["f"] == mm["f"])
+    con = out["contributi"]
+    p_oos = mm["percorso_oos"]
+    riga_p = con.iloc[-1]
+    somma_mm = float(con.iloc[:-1]["dollari con MM"].sum())
+    somma_senza = float(con.iloc[:-1]["dollari senza MM"].sum())
+    finale_mm = float(p_oos["capitale_dopo"].iloc[-1]) if p_oos is not None else float("nan")
+    check("P3. i contributi: una riga per strategia più «portafoglio»; i dollari con MM e senza MM sommano al risultato "
+          "del portafoglio, al centesimo; i trade sommano",
+          p_oos is not None and list(con["numero"]) == [n1, n2, "portafoglio"]
+          and abs(somma_mm - float(p_oos["guadagno"].sum())) < 0.01 and abs(somma_mm - (finale_mm - 10_000.0)) < 0.01
+          and abs(somma_senza - float(np.sum(mm["senza_mm"]["guadagni"]))) < 0.01
+          and abs(riga_p["dollari con MM"] - somma_mm) < 0.01 and abs(riga_p["dollari senza MM"] - somma_senza) < 0.01
+          and int(riga_p["trade"]) == len(t12) == int(con.iloc[:-1]["trade"].sum()),
+          f"con MM {somma_mm:.2f} $, senza {somma_senza:.2f} $")
+    ingressi = pd.Series(pd.DatetimeIndex(t12["ingresso"]).asi8)
+    gruppi = pd.DataFrame({"t": ingressi, "chi": chi}).groupby("t")["chi"].nunique()
+    insieme_n = int((gruppi > 1).sum())
+    leva_p = int(p_oos["esito"].isin([RIDOTTO_LEVA, SALTATO_LEVA]).sum()) if p_oos is not None else -1
+    check("P4. (P1 = A) due strategie sulla stessa moneta nella stessa barra: tutte e due nell'elenco (aprono come due "
+          "bot); il tetto della leva taglia l'eccesso e la colonna «toccati dalla leva» lo conta, strategia per strategia",
+          insieme_n > 0 and leva_p > 0 and int(con.iloc[:-1]["toccati dalla leva"].sum()) == leva_p
+          == int(riga_p["toccati dalla leva"]),
+          f"{insieme_n} ingressi nella stessa barra, {leva_p} trade toccati dalla leva")
+    ferme = ((fuori is None or errore(lambda: vf.mm_e_stress(r, f"{n1}, {fuori}"), ValueError, "non è entrata"))
+             and errore(lambda: vf.mm_e_stress(r, "999"), ValueError, "la tabella della 5")
+             and errore(lambda: vf.mm_e_stress(r, "uno, due"), ValueError, "«tutte»"))
+    check("P6. «trade da vedere» con più strategie: «%d ETH 1» apre il primo trade di ETH della strategia %d in "
+          "cassaforte; «ETH 1» senza il numero della strategia si ferma; con una strategia sola «ETH 1» resta valido"
+          % (n2, n2), vf.trade_da_vedere_in(f"{n2} ETH 1", [SPOT], [n1, n2]) == (n2, SPOT, "out-of-sample", 1)
+          and vf.trade_da_vedere_in(f"in-sample {n1} 4", [SPOT], [n1, n2]) == (n1, SPOT, "in-sample", 4)
+          and errore(lambda: vf.trade_da_vedere_in("ETH 1", [SPOT], [n1, n2]), ValueError, "numero della strategia")
+          and vf.trade_da_vedere_in("ETH 1", [SPOT], [n1]) == (n1, SPOT, "out-of-sample", 1)
+          and "Trigger scattato" in visto and f"Strategia {n2} · verifica dei trade" in visto)
+    rr = [x for x in letti]
+    check("P7. le sessioni di tutte le strategie usano un solo DataFrame dell'in-sample per moneta, e la cella 8 intera "
+          "non lo modifica mai", len(rr) == 1 and all(uguali_profondo(df, copia) for df, copia in rr),
+          f"{len(rr)} letture per {len(vf.numeri_portafoglio(r, f'{n1}, {n2}'))} strategie e 1 moneta")
+    with ses_mod.sessioni_portafoglio(vf.esito_cassaforte(r), [ids[n1], ids[n2]]) as gg:
+        condiviso = gg[ids[n1]][SPOT].df_is is gg[ids[n2]][SPOT].df_is
+    check("P7b. sessioni_portafoglio: le Sessioni delle strategie hanno lo stesso oggetto df_is", condiviso)
+    check("V5b. (docs/92 §3.7) la cella 9 dopo un portafoglio: le stesse schede di prima, byte per byte; il file "
+          "portafoglio_… non diventa una scheda",
+          _schede_bytes(r) == fatte_prima and all(not k.startswith("portafoglio") for k in fatte_prima),
+          f"{len(fatte_prima)} file")
+    # la ricerca della foto ha lo stesso id (stessa config e data, altra cartella): la cassaforte già letta in questa
+    # sessione si ritrova per id, quindi si toglie prima e dopo
+    vf._ESITI_CASSAFORTE.pop(r_foto.id_ricerca, None)
+    try:
+        famiglia = errore(lambda: vf.mm_e_stress(r_foto, "1, 2"), ValueError, "non è entrata")
+    finally:
+        vf._ESITI_CASSAFORTE.pop(r_foto.id_ricerca, None)
+    check("P5. si ferma prima di ogni calcolo: un numero non entrato in cassaforte, una «stessa famiglia», un numero "
+          "fuori tabella, lettere", ferme and famiglia)
+
+
+def _schede_bytes(r) -> dict:
+    """I byte delle schede che la cella 9 scrive ora."""
+    out = {}
+    for m, j in _zitto(vf.schede, r):
+        for x in (m, j):
+            with open(x, "rb") as f:
+                out[os.path.basename(x)] = f.read()
+    return out
 
 
 if __name__ == "__main__":

@@ -151,8 +151,9 @@ abbiamo già visto la cassaforte (3.6).
 
 ## §5 · File e funzioni toccati
 
-Le modifiche all'engine sono additive tranne `sessione.py`, dove le chiavi del dizionario delle sessioni cambiano
-(sotto).
+**Come è stato scritto (11/12).** Le modifiche all'engine sono additive: `sessioni(esito, id)` resta com'era
+(`{symbol: Sessione}`) e diventa il portafoglio di una strategia; il portafoglio ha una funzione sua,
+`sessioni_portafoglio`. Le differenze dal piano qui sotto sono segnate «scritto:».
 
 **`engine/vetrina_fabbrica.py`**
 - `strategie_rimaste(r) -> pd.DataFrame` (cella 5): la stessa firma. Cambiano la tabella principale, la colonna
@@ -163,13 +164,18 @@ Le modifiche all'engine sono additive tranne `sessione.py`, dove le chiavi del d
   simulazioni=None, simulazioni_stress=None) -> dict`: `numero` diventa `numeri`. Un intero vale come il testo
   dello stesso numero, così i test di oggi restano validi. Ritorna in più `"contributi"`.
 - `trade_da_vedere_in(testo, monete, numeri: list[int]) -> tuple | None`: ritorna (numero, moneta, periodo, n).
-- nuova `_contributi(mm: dict, ss: dict, membri) -> pd.DataFrame`: la tabella del 3.5.
-- nuova `_nome_riassunto(membri) -> str`: «<id>» con un membro, «portafoglio_1-3» con più membri.
+- nuova `_contributi(mm: dict, ss: dict, membri) -> pd.DataFrame`: la tabella del 3.5. Scritto:
+  `contributi(mm, membri, r, c) -> pd.DataFrame`.
+- nuova `_nome_riassunto(membri) -> str`: «<id>» con un membro, «portafoglio_1-3» con più membri. Scritto:
+  `nome_riassunto(membri)`.
+- Scritto: la frase unica sul rischio (D5) è una riga in più di `RIMANDI`, quindi cambia solo il testo mostrato.
 - `leggi_mm`, `schede`: non cambiano.
 
 **`engine/fabbrica/sessione.py`**
 - `sessioni(esito, ids: list[str])` → `{(id_strategia, moneta): Sessione}`, una sessione per strategia e moneta, con
-  una `MemoriaComune` sola per tutte (D5).
+  una `MemoriaComune` sola per tutte (D5). Scritto: `sessioni_portafoglio(esito, ids)` →
+  `{id_strategia: {symbol: Sessione}}`; `sessioni(esito, id)` la chiama con un id solo. La cella 8 passa al MM e allo
+  stress test il dizionario piatto `{(id, symbol): Sessione}`.
 - Gli indicatori dell'in-sample si leggono **una volta per moneta** e le sessioni di tutte le strategie usano lo
   stesso DataFrame, perché sono le stesse barre. Per questo `in_sample(…, df_is=None)` e `apri_sessione(…,
   df_is=None)` hanno un argomento in più: None = come oggi. Nel codice si controlla che nessuno scriva nel DataFrame
@@ -177,7 +183,8 @@ Le modifiche all'engine sono additive tranne `sessione.py`, dove le chiavi del d
 - `tabella_lista(ss, misura, periodo)`, `_tabelle_lista(ss)`, `money_management(ss, …)`, `bp_lista(ss)`,
   `stress_test(ss, …)`: la moneta si prende da `s.symbol`, non dalla chiave. Le monete per il buy & hold e per i lotti
   consigliati sono quelle della lista, una volta sola. Per ogni riga la fabbrica tiene accanto a quale strategia
-  appartiene il trade, **fuori** dalla tabella del MM: le tabelle del MM restano identiche a oggi.
+  appartiene il trade, **fuori** dalla tabella del MM: le tabelle del MM restano identiche a oggi. Scritto: il risultato
+  del MM ha la voce in più `strategia_oos`.
 - `verifica_trade(ss)`: non cambia; la cella 8 la chiama una volta per strategia, con le sole sessioni di quella
   strategia.
 
@@ -201,6 +208,10 @@ Nessuna versione cambia: config 10 e scheda 4 restano, le ricerche su disco valg
    test, in un commit a parte.
 2. Dopo il cambio, il test V4 rilancia la cella 8 con `numeri="1"` e confronta con la foto: **stessi byte e stesse
    tabelle, al bit**. Il test V5 rilancia la cella 9: stesse schede al bit, anche con un file `portafoglio_…` in `mm/`.
+   Scritto: foto in `foto_test/celle_5_8_9.pkl` (commit 1, `python test_vetrina_fabbrica.py --scrivi-foto`, una volta
+   sola). Nel risultato del MM ci sono due voci nuove (`senza_mm`, `strategia_oos`): V4 controlla che ogni voce della
+   foto ci sia, identica al bit, e che le nuove siano solo quelle due. V5 confronta le schede senza la riga del commit
+   del software, che cambia a ogni commit. La cella 9 con un file `portafoglio_…` è V5b.
 3. Cella 5, test V6: stessi numeri di `numerate`. La tabella principale ha le righe «scelta» di oggi, con gli stessi
    valori; «simili» torna con le famiglie della selezione.
 
@@ -215,6 +226,10 @@ Nessuna versione cambia: config 10 e scheda 4 restano, le ricerche su disco valg
 - P6: «3 ETH 2» apre il trade giusto; «ETH 2» con più strategie si ferma con il messaggio.
 - P7: le sessioni di più strategie usano un solo DataFrame dell'in-sample per moneta.
 - In `test_notebook_fabbrica.py`: il campo `numeri` e la chiamata nuova.
+- Scritti in più: V6b (quello che la cella 5 mostra), P0 («tutte» = le entrate, ordinate per numero; «3, 1» = «1, 3»),
+  P7 esteso (la cella 8 intera non modifica il DataFrame condiviso dell'in-sample), P7b, V5b, 6c nel test del
+  notebook. Per P1–P7 il flusso sintetico gira con le soglie delle famiglie oltre 1, così ogni strategia è una famiglia
+  a sé: quattro «scelta» long sulla stessa moneta, tre in cassaforte.
 
 Prima della PR: la suite completa (`python suite_rapida.py --tutte`).
 
