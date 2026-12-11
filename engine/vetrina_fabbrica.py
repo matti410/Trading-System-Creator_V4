@@ -768,14 +768,19 @@ def _config_ricerca(r) -> dict:
 def strategie_rimaste(r) -> pd.DataFrame:
     """
     Cella 5. Una riga per strategia, numerata (il numero serve alla 7 e alla 8), con la regola in parole e i numeri
-    di ricerca e selezione. Le scartate stanno in una sezione chiusa. Accanto, da leggere, il conto delle prove.
+    di ricerca e selezione. Nella tabella principale solo le «scelta» (docs/92 §2), con la colonna «simili»: quante
+    ALTRE strategie della sua famiglia passano la selezione (D1; le ML non hanno famiglia: 0). Le «stessa famiglia»
+    (con il numero della scelta che le rappresenta) e le scartate stanno in due sezioni chiuse. Accanto, da leggere, il
+    conto delle prove. Ritorna tutte le righe, come prima, con «simili».
     """
     _controlla_versione(r)
     config = _config_ricerca(r)
     t = numerate(r)
     p2 = r.passo_2.set_index("teoria")
+    famiglia = t["famiglia"].where(t["famiglia"].notna(), None)
+    membri = famiglia.dropna().value_counts()
     righe = []
-    for x in t.to_dict("records"):
+    for x, fam in zip(t.to_dict("records"), famiglia):
         ric = p2.loc[x["teoria"]] if x["teoria"] in p2.index else {}
         righe.append({"numero": x["numero"], "lato": x["lato"], "regola": _regola_breve(x, config),
                       "trade ricerca": ric.get("trade"), "EV ricerca (ATR)": ric.get("ev_atr"),
@@ -783,19 +788,29 @@ def strategie_rimaste(r) -> pd.DataFrame:
                       "EV selezione (bp)": x["ev_bp"], "t selezione": x["t"], "esito": x["esito"],
                       "motivo": x["motivo"], "id_strategia": x["id_strategia"]})
     tab = pd.DataFrame(righe)
-    vive = tab[tab["esito"] != "scartata"].drop(columns=["motivo", "id_strategia"])
+    tab.insert(tab.columns.get_loc("esito"), "simili",
+               [int(membri.get(f, 1)) - 1 if f is not None else 0 for f in famiglia])
+    numero_di = dict(zip(t["id_strategia"], t["numero"]))
+    scelte = tab[tab["esito"] == "scelta"].drop(columns=["motivo", "id_strategia"])
     _titolo(f"Le strategie rimaste · ricerca {r.id_ricerca}")
-    if len(vive):
-        _mostra(("", vive))
+    if len(scelte):
+        _mostra(("", scelte))
     else:
         _nota("Nessuna strategia è arrivata viva alla fine della selezione.")
     _nota(f"Decide l'EV netto in selezione sopra zero (in ATR), dopo la condizione di qualità 2; il t è solo da "
           f"leggere. EV in ATR: 0,05 ATR = un ventesimo di un giorno tipico della moneta, al netto dei costi; i bp "
           f"accanto. Da leggere: {_f(r.conto.get('asset'))} prove su questa lista, soglia del t corrispondente "
-          f"{_f(r.conto.get('soglia_da_leggere'))}. «Stessa famiglia»: entrano quasi negli stessi momenti di una "
-          "scelta, che le rappresenta.")
+          f"{_f(r.conto.get('soglia_da_leggere'))}. «Simili»: quante altre strategie della sua famiglia passano la "
+          "selezione (entrano quasi negli stessi momenti; questa le rappresenta); 0 = nessuna parente. Le «stessa "
+          "famiglia» sono qui sotto, chiuse: in cassaforte entrano solo le scelte.")
     _per_moneta(r.selezione.per_moneta, t[["id_strategia", "numero"]], "selezione")
-    scartate = tab[tab["esito"] == "scartata"].drop(columns=["id_strategia"])
+    stessa = tab[tab["esito"] == "stessa famiglia"]
+    if len(stessa):
+        di_quale = [numero_di.get(f) for f, e in zip(famiglia, tab["esito"]) if e == "stessa famiglia"]
+        vista = stessa.drop(columns=["motivo", "id_strategia", "simili", "esito"])
+        vista.insert(2, "di quale", di_quale)
+        _dettaglio(f"Stessa famiglia ({len(stessa)}): la scelta «di quale» le rappresenta", ("", vista))
+    scartate = tab[tab["esito"] == "scartata"].drop(columns=["id_strategia", "simili"])
     if len(scartate):
         _dettaglio(f"Le scartate ({len(scartate)})", ("", scartate))
     return tab

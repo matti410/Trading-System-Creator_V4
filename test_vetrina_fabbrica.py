@@ -361,6 +361,27 @@ def _celle(radice):
           and all(x.startswith("Entra ") for x in tab["regola"]))
     check("12b. (docs/88 §2) il gemello non c'è più: nessuna colonna del gemello nella 5",
           not any("gemell" in c for c in tab.columns))
+    mostrate, chiuse = [], {}
+    vero_m, vero_d = vf._mostra, vf._dettaglio
+    vf._mostra = lambda *t, **k: mostrate.extend(df for _, df in t)
+    vf._dettaglio = lambda titolo, *t: chiuse.update({titolo: t[0][1]})
+    try:
+        _zitto(vf.strategie_rimaste, r)
+    finally:
+        vf._mostra, vf._dettaglio = vero_m, vero_d
+    principale = mostrate[0] if mostrate else pd.DataFrame()
+    fam_sel = r.selezione.tabella.set_index("id_strategia")["famiglia"]
+    attesi = [int((fam_sel == fam_sel[i]).sum()) - 1 for i in tab.loc[tab["esito"] == "scelta", "id_strategia"]]
+    stessa = next((v for k, v in chiuse.items() if k.startswith("Stessa famiglia")), pd.DataFrame())
+    num_di = dict(zip(tab["id_strategia"], tab["numero"]))
+    di_quale = [num_di[fam_sel[i]] for i in tab.loc[tab["esito"] == "stessa famiglia", "id_strategia"]]
+    check("V6b. (docs/92 §2) la cella 5 mostra nella tabella principale solo le «scelta», con «simili» = quante altre "
+          "strategie della sua famiglia passano la selezione (D1); le «stessa famiglia» in una sezione chiusa con il "
+          "numero della scelta che le rappresenta; i numeri sono quelli di numerate",
+          len(principale) and set(principale["esito"]) == {"scelta"} and list(principale["simili"]) == attesi
+          and list(stessa.get("di quale", [])) == di_quale and len(stessa) == int((tab["esito"] == "stessa famiglia").sum())
+          and list(tab["numero"]) == list(vf.numerate(r)["numero"]) and "simili" in tab.columns,
+          f"simili {list(principale.get('simili', []))}, stessa famiglia di {di_quale}")
 
     print("\n7 · La cassaforte")
     prima = _registro_bytes(d)
@@ -856,6 +877,13 @@ def _velocita(radice):
 FOTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "foto_test", "celle_5_8_9.pkl")
 
 
+def _senza_commit(schede: dict) -> dict:
+    """I byte delle schede con il commit del software (riga «Software: commit …» e campo «software») tolto."""
+    import re
+    schema = rb'(Software: commit |"software": ")[0-9a-f]{40}'
+    return {k: re.sub(schema, rb"\g<1><commit>", v) for k, v in schede.items()}
+
+
 def _foto_celle(radice):
     """
     (docs/92 §6) La foto delle celle 5, 8 e 9 fatta con il codice di prima del portafoglio (commit 1 della PR), sul
@@ -879,8 +907,9 @@ def _foto_celle(radice):
           "prima, e le stesse tabelle (percentuale, calibrazione, storia vera, banda, controllo, stress test, verifica) "
           "al bit", oggi["mm_json"] == foto["mm_json"] and uguali_profondo(oggi["mm"], foto["mm"])
           and uguali_profondo(oggi["verifica"], foto["verifica"]), f"{len(oggi['mm_json'])} byte")
-    check("V5. la cella 9 dopo la 8 con un numero solo: le stesse schede (.md e .json) della foto, byte per byte",
-          oggi["schede"] == foto["schede"], f"{len(oggi['schede'])} file")
+    check("V5. la cella 9 dopo la 8 con un numero solo: le stesse schede (.md e .json) della foto, byte per byte "
+          "(tranne il commit del software, che cambia a ogni commit)",
+          _senza_commit(oggi["schede"]) == _senza_commit(foto["schede"]), f"{len(oggi['schede'])} file")
     cella_5 = oggi["cella_5"].drop(columns=["simili"], errors="ignore")
     check("V6. la tabella della cella 5: le stesse righe, gli stessi numeri e gli stessi valori della foto",
           uguali_profondo(cella_5, foto["cella_5"]), f"{len(cella_5)} righe")
