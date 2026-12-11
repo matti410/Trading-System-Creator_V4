@@ -176,6 +176,17 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
   7 La cassaforte · 8 MM, stress test e verifica dei trade · 9 Le schede.
 - **1 Dati e classifica:** timeframe da M1 a D1; i blocchi tolti su quel timeframe (e su Bybit i filtri di flusso) si
   mostrano con il motivo e la cella prosegue; si ferma solo se mancano i dati o se non resta un trigger o un'uscita.
+- **5 Le strategie rimaste** (docs/92 §2, 11/12): nella tabella principale solo le «scelta», con la colonna «simili»
+  (quante altre strategie della sua famiglia passano la selezione; 0 = nessuna parente). Le «stessa famiglia», con il
+  numero della scelta che le rappresenta, e le scartate stanno in sezioni chiuse. I numeri sono quelli di sempre.
+- **8 MM, stress test e verifica dei trade** (docs/92 §3, 11/12): il campo `numeri` («1», «1, 3, 5», «tutte» = le
+  entrate in cassaforte). Un numero = una strategia, come prima, al bit. Più numeri = un portafoglio: i trade di tutte
+  le strategie in un elenco solo, con la regola di più monete (due strategie sulla stessa moneta aprono tutte e due e il
+  tetto della leva taglia l'eccesso; una percentuale sola, scelta sui trade di selezione di tutte). Si vedono: curva
+  fuori campione con e senza MM, buy & hold, stress test, la tabella dei contributi (trade, EV, dollari con e senza MM,
+  drawdown da sola, toccati dalla leva) e la verifica strategia per strategia. I membri si scelgono senza guardare la
+  cassaforte. Il riassunto: `mm/<id_strategia>.json` per una strategia (la scheda lo legge),
+  `mm/portafoglio_1-3-5.json` per un portafoglio (la cella 9 non lo legge).
 - **L'imbuto è la figura principale:** trigger misurati → portafoglio → teorie del turno 1 → tenute → teorie del turno 2
   → tenute → altopiano (teorie → reggono) → selezione → scelte → cassaforte, con il numero a ogni passo.
 - **Testi per un novizio del trading:**

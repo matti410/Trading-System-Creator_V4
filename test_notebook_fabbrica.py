@@ -153,6 +153,14 @@ def _file(nb):
           "timeframe da M1 a D1 nella 1", "UNA VOLTA SOLA" not in cella5 and "frase" not in cella5.lower()
           and "schermata" not in testi.lower()
           and '["M1", "M5", "M15", "M30", "H1", "H4", "D1"]' in testi)
+    c8 = next(c.source for c in codice if _titolo(c) == "8 · MM, stress test e verifica dei trade")
+    t8 = next(c.source for c in nb.cells if c.cell_type == "markdown" and c.source.startswith("## 8 · "))
+    t5 = next(c.source for c in nb.cells if c.cell_type == "markdown" and c.source.startswith("## 5 · "))
+    check("6c. (docs/92) la 8 ha il campo «numeri» come testo («1») e chiama mm_e_stress(r, numeri, …); il suo testo "
+          "dice di scegliere i membri senza guardare la cassaforte; la 5 spiega «simili» e le «stessa famiglia» chiuse",
+          'numeri = "1"  #@param {type:"string"}' in c8 and "mm_e_stress(r, numeri," in c8
+          and "\nnumero = " not in c8 and "senza guardare la cassaforte" in t8
+          and "«tutte»" in t8 and "«simili»" in t5 and "«stessa famiglia»" in t5)
 
 
 def testi_tutti(nb) -> str:

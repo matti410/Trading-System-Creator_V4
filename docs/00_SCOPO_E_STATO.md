@@ -37,9 +37,14 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 - **Velocità** (`91_PROPOSTA_VELOCITA.md`): quattro lavori, risultati identici al bit; Mattia ha risposto alle domande
   l'11/12 (tutte come i consigli). **PR 1** (#138, in main): F1 indicatori salvati su disco in `dati_indicatori/`
   (impronta di barre, codice, versioni, giornata e rollover attivi), F2 Monte Carlo della cella 8 con numba, D5 un tetto
-  solo di 800 MB per le cache della cella 8. **PR 2** (#139, in bozza): F3, i cinque percentili dei trigger generati in un
+  solo di 800 MB per le cache della cella 8. **PR 2** (#139, in main): F3, i cinque percentili dei trigger generati in un
   passaggio (`trigger.percentili_mobili`, numba) e `in_comune` con numba; F4, un solo gruppo di processi per turno 1,
   turno 2 e altopiano. Misure prima/dopo in `91` §4–§5.
+- **Portafoglio nella cella 8** (`92_PROPOSTA_CELLA5_PORTAFOGLIO.md`; PR #140, in bozza): cella 5 con le sole
+  scelte e la colonna «simili»; cella 8 con il campo `numeri` («1», «1, 3, 5», «tutte»): con più numeri i trade delle
+  strategie in un conto solo, una percentuale sola, la tabella dei contributi, il riassunto in
+  `mm/portafoglio_<numeri>.json`. Con un numero solo tutto come prima, al bit (foto in `foto_test/`). D1–D5 come i
+  consigli (11/12).
 - **Notebook sospesi**, in `archivio/`: Lab Crypto, Grid Search, Mappa delle anomalie, Collaudo del catalogo, Lab
   broker. Non si mantengono e non si fanno prove di identità. I moduli di `engine/` restano tutti.
 - Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`, `lightgbm==4.7.0` (la cella Avvio li installa se mancano).
@@ -49,10 +54,10 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 - `docs/`: `00` (questo) e `00_ARCHIVIO` (riferimenti e storia), `02` criteri di giudizio, `10` e `11` dati, `20`
   condizioni di tempo, `21` collaudo del catalogo, `50` e `GUIDA_ANALISI_FONTI` fonti, `51` indicatori TradingView, `60`
   money management, `74` registro delle ipotesi, `81` la fabbrica, `86` flusso intraday, `88` e `89` flusso nuovo,
-  `91` velocità, `93` quarantena e costi.
+  `91` velocità, `92` portafoglio nella cella 8, `93` quarantena e costi.
 - `docs/archivio/`: le proposte e gli incarichi delle fasi chiuse (`61`–`73`, `75`–`80`, `81` confidenza, `82`, `83`,
   `87`). Ogni rimando a quei numeri, anche nel codice, vale per quella cartella.
 
 ## Prossimo passo
 
-Il merge della PR 2 della velocità (#139, F3 + F4) da parte di Mattia.
+Il merge della PR #140 (portafoglio nella cella 8) da parte di Mattia.
