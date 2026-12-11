@@ -46,7 +46,7 @@ from engine.famiglie import sovrapposizioni
 
 from .blocchi import blocchi_da_config
 from .cache import Cache, MemoriaComune
-from .dati import imposta_mercato_crypto, indicatori_fabbrica
+from .dati import imposta_mercato_crypto, indicatori_pezzo
 from .generatore import NOME_LATO, Teoria, _registro_isolato, _serie
 from .classifica import in_fila
 from .valutatore import Costi, Misure, Strategia, Valutatore, ValutatoreLista, id_strategia
@@ -75,7 +75,7 @@ def pezzo_selezione(pezzi) -> PezzoSelezione:
     ricerca, selezione = pezzi.df("ricerca"), pezzi.df(PEZZO)
     if not ricerca.index[-1] < selezione.index[0]:
         raise ValueError("ricerca e selezione si sovrappongono: i pezzi sono sbagliati.")
-    df = indicatori_fabbrica(pd.concat([ricerca, selezione]))      # toglie le barre di riscaldamento in testa
+    df = indicatori_pezzo(pezzi, "ricerca+selezione")      # toglie le barre di riscaldamento in testa
     inizio = int(pd.DatetimeIndex(df.index).searchsorted(selezione.index[0]))
     if not pd.DatetimeIndex(df.index[inizio:]).equals(pd.DatetimeIndex(selezione.index)):
         raise ValueError("il pezzo di selezione ha perso delle barre con gli indicatori: la selezione si ferma.")

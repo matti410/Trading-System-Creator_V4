@@ -27,6 +27,11 @@ I dati della fabbrica in tre pezzi (docs/82 P1, lavoro L3a).
   manca e su Bybit), che entra nell'impronta del pezzo (D12). indicatori_fabbrica(grezzo) = gli indicatori di sempre
   (aggiungi_indicatori sulle sole 5 colonne OHLCV) più le colonne di flusso (indicatori.colonne_flusso, finestre
   FINESTRE_ML), agganciate per data e ora: la usano ricerca, selezione, cassaforte e in-sample.
+- Indicatori salvati su disco (docs/91 §2, F1, 11/12): tutti passano da indicatori_pezzo(pezzi, tipo), tipo =
+  "ricerca", "ricerca+selezione" (anche l'in-sample della cella 8) o "tutto" (solo con le barre della cassaforte, cioè
+  dopo il permesso). Un file per moneta, timeframe e tipo in dati_indicatori/ del progetto, con dentro l'impronta delle
+  barre e del codice (impronta_codice: i file di engine/, le versioni, giornata e rollover attivi): impronta uguale =
+  si rilegge, diversa o file rotto = si ricalcola e si sovrascrive. Stesso DataFrame, al bit.
 """
 from __future__ import annotations
 
@@ -303,3 +308,114 @@ def orologio(indici: dict, minuti: float) -> dict:
         out[m] = (a - origine) // passo
     return out
 
+
+
+# ------------------------------------------------------------------ gli indicatori salvati su disco (docs/91 §2, F1)
+TIPI_INDICATORI = {"ricerca": "ricerca", "ricerca+selezione": "ricerca_selezione", "tutto": "tutto"}
+PROGETTO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+VARIABILE_CARTELLA = "TSC_INDICATORI"            # solo i collaudi la impostano: ogni suite la sua cartella
+
+
+def cartella_indicatori() -> str:
+    """dati_indicatori/ nella cartella del progetto, sulla macchina dove gira il notebook (docs/91 D1): fuori da
+    Google Drive e da GitHub. I collaudi ne usano una loro (variabile d'ambiente TSC_INDICATORI, suite_rapida.py)."""
+    return os.environ.get(VARIABILE_CARTELLA) or os.path.join(PROGETTO, "dati_indicatori")
+
+
+def percorso_indicatori(symbol: str, timeframe: str, tipo: str) -> str:
+    """Il file degli indicatori di una moneta, un timeframe e un tipo di pezzo: uno solo, sovrascritto (docs/91 §2)."""
+    if tipo not in TIPI_INDICATORI:
+        raise ValueError(f"tipo di pezzo {tipo!r}: usa uno di {list(TIPI_INDICATORI)}")
+    return os.path.join(cartella_indicatori(), f"{symbol}_{timeframe}_{TIPI_INDICATORI[tipo]}.pkl")
+
+
+def impronta_codice() -> str:
+    """
+    L'impronta del codice che calcola gli indicatori (docs/91 §2, D2 = A): sha256 di tutti i file .py di engine/
+    (nome e contenuto, in ordine), delle versioni di numpy, pandas, TA-Lib e numba, e delle impostazioni globali del
+    motore che cambiano gli indicatori: la giornata attiva (livelli) e il rollover attivo (quarantena). Un file calcolato
+    con un altro codice o con altre impostazioni non si rilegge mai.
+    """
+    import numba
+    import talib
+
+    from engine.livelli import giornata_attiva
+    from engine.quarantena import rollover_attivo
+    radice = os.path.join(PROGETTO, "engine")
+    h = hashlib.sha256()
+    for cartella, sotto, nomi in os.walk(radice):
+        sotto[:] = sorted(d for d in sotto if d != "__pycache__")
+        for nome in sorted(nomi):
+            if nome.endswith(".py"):
+                percorso = os.path.join(cartella, nome)
+                h.update(os.path.relpath(percorso, radice).replace(os.sep, "/").encode("utf-8") + b"\0")
+                with open(percorso, "rb") as f:
+                    h.update(f.read() + b"\0")
+    altro = {"numpy": np.__version__, "pandas": pd.__version__, "talib": talib.__version__,
+             "numba": numba.__version__, "giornata": giornata_attiva(), "rollover": rollover_attivo()}
+    h.update(repr(sorted(altro.items())).encode("utf-8"))
+    return h.hexdigest()
+
+
+def _barre_pezzo(pezzi, tipo: str, cassaforte: pd.DataFrame | None) -> pd.DataFrame:
+    """Le barre grezze del tipo di pezzo, attaccate come le attaccano ricerca, selezione, in-sample e cassaforte."""
+    if tipo == "ricerca":
+        return pezzi.ricerca
+    if tipo == "ricerca+selezione":
+        return pd.concat([pezzi.ricerca, pezzi.selezione])
+    if tipo == "tutto":
+        if cassaforte is None:
+            raise PermissionError("gli indicatori «tutto» vogliono le barre della cassaforte, che si aprono solo con "
+                                  "il permesso (Pezzi.apri_cassaforte).")
+        return pd.concat([pezzi.ricerca, pezzi.selezione, cassaforte])
+    raise ValueError(f"tipo di pezzo {tipo!r}: usa uno di {list(TIPI_INDICATORI)}")
+
+
+def impronta_indicatori(pezzi, tipo: str, cassaforte: pd.DataFrame | None = None) -> dict:
+    """{dati, codice}: l'impronta del file degli indicatori del tipo di pezzo (barre attaccate e codice)."""
+    return {"dati": impronta_pezzo(_barre_pezzo(pezzi, tipo, cassaforte)), "codice": impronta_codice()}
+
+
+def leggi_indicatori(percorso: str, impronta: dict) -> pd.DataFrame | None:
+    """Il DataFrame del file, se c'è e ha esattamente quell'impronta; None se manca, è rotto o è di altri dati o codice."""
+    import pickle
+    if not os.path.exists(percorso):
+        return None
+    try:
+        with open(percorso, "rb") as f:
+            contenuto = pickle.load(f)
+    except Exception:                                   # file troncato, pandas cambiato: si ricalcola
+        return None
+    if (not isinstance(contenuto, dict) or not isinstance(contenuto.get("df"), pd.DataFrame)
+            or contenuto.get("impronta_dati") != impronta["dati"]
+            or contenuto.get("impronta_codice") != impronta["codice"]):
+        return None
+    return contenuto["df"]
+
+
+def scrivi_indicatori(percorso: str, impronta: dict, df: pd.DataFrame) -> None:
+    """Scrive il file: prima nome.tmp, poi lo rinomina (un'interruzione a metà non lascia un file mezzo scritto)."""
+    import pickle
+    os.makedirs(os.path.dirname(percorso), exist_ok=True)
+    with open(percorso + ".tmp", "wb") as f:
+        pickle.dump({"impronta_dati": impronta["dati"], "impronta_codice": impronta["codice"], "df": df}, f,
+                    protocol=pickle.HIGHEST_PROTOCOL)
+    os.replace(percorso + ".tmp", percorso)
+
+
+def indicatori_pezzo(pezzi, tipo: str, cassaforte: pd.DataFrame | None = None) -> pd.DataFrame:
+    """
+    (docs/91 §2, F1) Gli indicatori di un tipo di pezzo di una moneta (`pezzi` = i suoi Pezzi): "ricerca",
+    "ricerca+selezione" (anche l'in-sample della cella 8: stesse barre, stesso file) o "tutto" (con `cassaforte` = le
+    barre della cassaforte, che dà apri_cassaforte, cioè solo dopo il permesso: senza, si ferma). Si calcolano una volta
+    con indicatori_fabbrica e si salvano; le volte dopo si rileggono se l'impronta (barre e codice) è la stessa.
+    Impronta diversa o file rotto: si ricalcola e si sovrascrive. Il DataFrame è lo stesso, al bit.
+    """
+    grezzo = _barre_pezzo(pezzi, tipo, cassaforte)
+    percorso = percorso_indicatori(pezzi.symbol, pezzi.timeframe, tipo)
+    impronta = {"dati": impronta_pezzo(grezzo), "codice": impronta_codice()}
+    df = leggi_indicatori(percorso, impronta)
+    if df is None:
+        df = indicatori_fabbrica(grezzo)
+        scrivi_indicatori(percorso, impronta, df)
+    return df

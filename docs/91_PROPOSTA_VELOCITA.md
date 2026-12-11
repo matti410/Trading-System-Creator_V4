@@ -1,7 +1,8 @@
 # 91 · Proposta: quattro lavori di velocità (F1–F4)
 
-**Proposta del 10/12/2026. Solo testo: nel repo non c'è codice nuovo.** Mattia ha deciso di fare quattro lavori di
-velocità. Le tre regole valgono per tutti e quattro:
+**Proposta del 10/12/2026; decisioni di Mattia l'11/12 (§6: tutte come i consigli); PR 1 (F1 + F2 + D5) scritta
+l'11/12, nella PR #138; F3 e F4 nella PR 2.** Mattia ha deciso di fare quattro lavori di velocità. Le tre regole valgono
+per tutti e quattro:
 
 1. **risultati identici al bit**: stessi trade, tabelle, prove nel conto, schede;
 2. **nessun pezzo che scarti strategie**: si cambia solo il modo di fare i conti, mai cosa si conta;
@@ -106,6 +107,10 @@ non lo fossero più, l'impronta lo vedrebbe e il file si rifarebbe (domanda D3).
 - *dati*: `impronta_pezzo` di oggi (sha256 di date, OHLCV e volume comprato), sulle barre attaccate; costa 0,02–0,03 s;
 - *codice*: sha256 dei file `.py` di `engine/` più le versioni di numpy, pandas, TA-Lib e numba. Qualunque cambio del
   motore rifà i file una volta (circa 3 minuti); un file di indicatori non resta mai «vecchio» per sbaglio (domanda D2).
+  **Aggiunta del revisore (11/12, decisa da Mattia):** nell'impronta del codice entrano anche le impostazioni globali
+  del motore che cambiano gli indicatori, cioè la giornata attiva (`livelli.giornata_attiva`) e il rollover attivo
+  (`quarantena.rollover_attivo`). Oggi nella fabbrica sono sempre quelle crypto (`imposta_mercato_crypto`), ma un file
+  calcolato con impostazioni diverse non deve mai essere riletto.
 
 **Formato: pickle** (il formato di Python per salvare un oggetto così com'è), un dizionario `{impronta_dati,
 impronta_codice, df}`. Perché: le 79 colonne e l'indice in UTC tornano **identici al bit** (provato su tutti i 15 file:
@@ -117,10 +122,11 @@ niente (parquet vorrebbe `pyarrow`, che sul PC non c'è). Un file che non si leg
 **1,6 GB** in tutto. Con le date nuove (ogni giorno la cella 1 sposta i confini) i tre file di ogni moneta si
 sovrascrivono: lo spazio resta quello.
 
-**La cartella** (domanda D1). Consiglio `dati_indicatori/` dentro la cartella del progetto, sulla macchina dove gira il
+**La cartella** (domanda D1, decisa A). `dati_indicatori/` dentro la cartella del progetto, sulla macchina dove gira il
 notebook (sul PC `…\Trading-System-Creator_V4\dati_indicatori\`; su Colab `/content/Trading-System-Creator_V4/
 dati_indicatori/`), fuori da Google Drive e fuori da GitHub (si aggiunge al `.gitignore`). Una regola sola per tutte e
-due le macchine. Su Drive, invece, ogni giorno si caricherebbero 1,6 GB di file nuovi. Su Colab i file si perdono a fine
+due le macchine. I collaudi non la toccano: `suite_rapida.py` dà a ogni suite una sua cartella temporanea (variabile
+d'ambiente `TSC_INDICATORI`), cancellata alla fine, così le suite che girano insieme non condividono file. Su Drive, invece, ogni giorno si caricherebbero 1,6 GB di file nuovi. Su Colab i file si perdono a fine
 sessione: la prima cella che li usa li rifà (circa 3 minuti), le celle dopo li rileggono.
 
 **Come arrivano ai processi della ricerca.** Oggi il processo principale impacchetta i DataFrame e li manda a ogni
@@ -144,7 +150,16 @@ rilanciata da 38 s a 1–2 s.
 6. dopo due giri con dati diversi resta un file solo per moneta, timeframe e tipo;
 7. il flusso intero sui dati sintetici (celle 1→8, già nei test della vetrina) dà le stesse tabelle, gli stessi trade,
    le stesse prove nel conto e la stessa scheda la prima volta (file calcolati) e la seconda (file riletti), con 1 e 3
-   processi.
+   processi;
+8. (aggiunta del revisore) impostazioni globali diverse (giornata FX, rollover attivo) → l'impronta cambia e si
+   ricalcola; tornate quelle crypto si ricalcola di nuovo;
+9. il test del veleno della cassaforte passa anche con i file salvati: la ricerca avvelenata trova sul disco i file
+   della ricerca pulita, compreso «tutto», e nessun file «tutto» è letto o scritto prima del permesso; dopo il permesso
+   il «tutto» della cassaforte pulita non vale (impronta diversa) e si ricalcola.
+
+**Fatto nella PR 1 (11/12).** Test 1–6 e 8: `test_fabbrica_dati.py` 54–61; test 7: `test_vetrina_fabbrica.py` V1 e V2
+(nel confronto dei file resta fuori solo la durata in secondi di `riepilogo.json`, e con 3 processi `config.json`, che
+scrive il numero dei processi); test 9: `test_fabbrica_cassaforte.py` 21b e 22b.
 
 **Rischi.** (a) Un file letto «sbagliato» senza accorgersene: lo esclude l'impronta, che si controlla sempre prima di
 usare il DataFrame. (b) Spazio: 1,6 GB per lista di 5 monete M15; con altri timeframe o altre liste i file si sommano
@@ -212,6 +227,11 @@ le due copie che fa oggi (10.000 × 1.448 numeri = 116 MB a copia).
 2. la cella 8 sul flusso sintetico della suite: il file `mm/<strategia>.json` e le tabelle (percentuale scelta, tabella
    di calibrazione, storia vera, banda, tabella di controllo) uguali prima e dopo;
 3. stesso seme → stesse estrazioni (si confronta la matrice degli indici).
+
+**Fatto nella PR 1 (11/12).** Test 1 e 3: `test_money_management.py` J1–J3 (148 confronti, con storie a zero, leva che
+taglia e trade saltati), più J4 (calibra, controlla_storia, banda, tabella_controllo, percentile_drawdown al bit); la
+copia di prima è `montecarlo_giorni_di_prima`. Test 2: `test_vetrina_fabbrica.py` V3. D5: `sessione.sessioni` apre una
+`MemoriaComune` sola per le cache di tutte le monete; `apri_sessione` da sola ne ha una per le sue due cache.
 
 **Rischi.** (a) Un dettaglio dei conti scritto diverso da numpy (un arrotondamento, un NaN): lo prende il test 1, che
 confronta al bit. (b) La prima chiamata compila il nucleo (qualche secondo; con la cache di numba solo la prima volta
@@ -300,6 +320,10 @@ vanno chiusi prima di uscire: lo fa il blocco `with` (oggi lo fa ogni gruppo per
 rispetto agli altri tre lavori: lo dico per onestà, la decisione è già presa.
 
 ## §6 · Le domande per Mattia
+
+**Risposte di Mattia (11/12/2026): tutte come i consigli.** D1 = A (`dati_indicatori/` nel progetto), D2 = A (tutto
+`engine/` più le versioni, con l'aggiunta del revisore: giornata e rollover attivi), D3 = tre file per moneta, D4 = sì
+(numba obbligatorio), D5 = sì (un tetto solo per le cache della cella 8, nella PR 1).
 
 | | domanda | consiglio |
 |---|---|---|

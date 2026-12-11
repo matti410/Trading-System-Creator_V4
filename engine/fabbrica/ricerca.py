@@ -11,7 +11,7 @@ i due turni, l'altopiano, la selezione, la ripresa.
     esito.conto                                     # le prove di questa ricerca, dell'asset e la soglia, solo da leggere
 
 La classifica (studia, docs/89 §3 passi 3 e 4). Sul solo pezzo di ricerca di ogni moneta della lista
-(dati.indicatori_fabbrica), una moneta alla volta: valori degeneri e «STATO» (generatore.togli_degeneri: una
+(dati.indicatori_pezzo, salvati su disco: docs/91 §2), una moneta alla volta: valori degeneri e «STATO» (generatore.togli_degeneri: una
 combinazione degenere su una moneta esce per tutte), i segnali compressi dei trigger e il guadagno lordo di ogni barra
 all'H teorico (classifica.base_moneta); poi la classifica su tutta la lista (generatore.classifica_dei_trigger). Tutto si
 salva in dati/fabbrica/<LISTA>_<TF>/studio_<impronta>/ (config.impronta_studio: la config senza portafoglio, durata,
@@ -47,7 +47,9 @@ corrisponde (alfa 5% fisso) stanno nella tabella, solo da leggere (P7).
 Ripresa e processi. Ogni teoria finita si scrive su disco, nell'ordine delle teorie; alla ripresa si saltano quelle già
 scritte, e il risultato è identico bit per bit, con 1 o più processi. Le teorie del turno 2 nascono solo dai risultati
 del turno 1, che sono su disco: alla ripresa si ricalcolano uguali. Ogni processo imposta da sé il mercato crypto
-(dati.imposta_mercato_crypto). Nessuna lettura o scrittura fuori da dati/fabbrica/<LISTA>_<TIMEFRAME>/.
+(dati.imposta_mercato_crypto) e legge da sé gli indicatori dal file del pezzo di ricerca (docs/91 §2: riceve il percorso
+e l'impronta, non i DataFrame). Nessuna lettura o scrittura fuori da dati/fabbrica/<LISTA>_<TIMEFRAME>/, a parte i
+file degli indicatori (dati.cartella_indicatori).
 
 Più monete (docs/82 §14): ogni processo tiene le monete della lista e una cache sola per la lista (cache.MemoriaComune)
 col tetto di oggi; una strategia è valutata su tutte le monete insieme (valutatore.ValutatoreLista): è una prova sola.
@@ -76,7 +78,8 @@ from .cache import Cache, MemoriaComune
 from .classifica import base_moneta, curva_orizzonte
 from .config import (budget_massimo, cartella_asset, controlla_budget, controlla_config, impronta_config,
                      impronta_studio, salva_config)
-from .dati import Confini, carica_pezzi, imposta_mercato_crypto, indicatori_fabbrica
+from .dati import (Confini, carica_pezzi, impronta_indicatori, imposta_mercato_crypto, indicatori_pezzo,
+                   leggi_indicatori, percorso_indicatori)
 from .generatore import (LATI, NOME_LATO, ControlloDegenerazione, ControlloLista, SpazioTeoria, Teoria,
                          classifica_dei_trigger, disponibile, filtri_rimasti, lati_config, orizzonti_portafoglio,
                          resoconto_teorie, richieste_degeneri, segnali_trigger, teorie_turno_1, teorie_turno_2,
@@ -330,9 +333,18 @@ class _Lavoro:
 _LAVORO: _Lavoro | None = None
 
 
-def _inizia(config, dfs, costi, rimaste, esiti, orizzonti) -> None:
+def _inizia(config, file_indicatori, costi, rimaste, esiti, orizzonti) -> None:
+    """Ogni processo imposta il mercato crypto e legge da sé gli indicatori di ogni moneta dal file che il processo
+    principale ha appena scritto o riletto (docs/91 §2), controllando l'impronta: stesso DataFrame, al bit."""
     global _LAVORO
     imposta_mercato_crypto()
+    dfs = {}
+    for m in config["monete"]:
+        percorso, impronta = file_indicatori[m]
+        dfs[m] = leggi_indicatori(percorso, impronta)
+        if dfs[m] is None:
+            raise ValueError(f"{percorso}: il file degli indicatori manca o è cambiato mentre la ricerca partiva: "
+                             "la ricerca si ferma (rilancia la cella).")
     _LAVORO = _Lavoro(config, dfs, costi, rimaste, esiti, orizzonti=orizzonti)
 
 
@@ -445,7 +457,7 @@ def studia(config: dict, pezzi, cartella_dati, dfs: dict | None = None, caches: 
     imposta_mercato_crypto()
     monete = list(config["monete"])
     if dfs is None:
-        dfs = {m: indicatori_fabbrica(pezzi[m].ricerca) for m in monete}
+        dfs = {m: indicatori_pezzo(pezzi[m], PEZZO) for m in monete}
     costi = {m: pezzi[m].costi(PEZZO) for m in monete}
     blocchi = blocchi_da_config(config)
     cartella = cartella_studio(config, cartella_dati)
@@ -549,9 +561,11 @@ class Preparazione:
     turno_2_massimo: int = 0
     studio_letto: bool = False
     orizzonti: dict = field(default_factory=dict)
+    file_indicatori: dict = field(default_factory=dict)   # docs/91 §2: {symbol: (percorso, impronta)} per i processi
 
     def per_processi(self) -> tuple:
-        return (self.config, self.dfs, self.costi, self.rimaste, self.lavoro.controllo.stato(), self.orizzonti)
+        return (self.config, self.file_indicatori, self.costi, self.rimaste, self.lavoro.controllo.stato(),
+                self.orizzonti)
 
 
 def massimo_turno_2(config: dict, teorie_tf: int, filtri_lato_max: int) -> int:
@@ -570,7 +584,7 @@ def prepara(config: dict, pezzi, cartella_dati) -> Preparazione:
     t0 = time.perf_counter()
     imposta_mercato_crypto()
     monete = list(config["monete"])
-    dfs = {m: indicatori_fabbrica(pezzi[m].ricerca) for m in monete}
+    dfs = {m: indicatori_pezzo(pezzi[m], PEZZO) for m in monete}
     comune = MemoriaComune(LIMITE_CACHE_MB)
     caches = {m: Cache(dfs[m], LIMITE_CACHE_MB, comune) for m in monete}
     controllo = ControlloLista({m: ControlloDegenerazione(caches[m]) for m in monete})
@@ -585,9 +599,11 @@ def prepara(config: dict, pezzi, cartella_dati) -> Preparazione:
     massimo = controlla_budget(len(teorie), config, conti["teorie_tf"], conti["filtri_max"])
     orizzonti = orizzonti_portafoglio(config)
     lavoro = _Lavoro(config, dfs, studio.costi, rimaste, caches=caches, controllo=controllo, orizzonti=orizzonti)
+    file_indicatori = {m: (percorso_indicatori(m, config["timeframe"], PEZZO), impronta_indicatori(pezzi[m], PEZZO))
+                       for m in monete}
     return Preparazione(config, dfs, studio.costi, blocchi, lati, rimaste, studio.tolte, teorie, resoconto, massimo,
                         lavoro, time.perf_counter() - t0, tenuti, studio.classifica, conti["turno_2_massimo"],
-                        studio.letto, orizzonti)
+                        studio.letto, orizzonti, file_indicatori)
 
 
 # ------------------------------------------------------------------ i file della ricerca

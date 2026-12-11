@@ -53,7 +53,7 @@ from engine.metriche import pips_per_trade
 from . import ml as ml_mod
 from . import registro
 from .config import cartella_asset, controlla_config, impronta_config, nome_lista
-from .dati import Confini, PermessoCassaforte, _utc, carica_pezzi, imposta_mercato_crypto, indicatori_fabbrica
+from .dati import Confini, PermessoCassaforte, _utc, carica_pezzi, imposta_mercato_crypto, indicatori_pezzo
 from .generatore import NOME_LATO
 from .selezione import (COLONNE_MONETA, controlla_ammessa, ev_sopra_zero, righe_per_moneta, strategia_da_riga,
                         valutatore_lista)
@@ -162,7 +162,7 @@ def pezzo_cassaforte(pezzi, aperta: dict) -> PezzoCassaforte:
     cas = aperta["df"]
     if not len(cas) or not pezzi.selezione.index[-1] < cas.index[0]:
         raise ValueError("la cassaforte è vuota o si sovrappone alla selezione.")
-    df = indicatori_fabbrica(pd.concat([pezzi.ricerca, pezzi.selezione, cas]))
+    df = indicatori_pezzo(pezzi, "tutto", cassaforte=cas)       # solo qui, dopo il permesso (apri_cassaforte)
     inizio = int(pd.DatetimeIndex(df.index).searchsorted(cas.index[0]))
     if not pd.DatetimeIndex(df.index[inizio:]).equals(pd.DatetimeIndex(cas.index)):
         raise ValueError("il pezzo di cassaforte ha perso delle barre con gli indicatori: si ferma.")

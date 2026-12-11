@@ -6,3 +6,6 @@ ReportHistory-*.xlsx
 pine_sources/
 strumenti_pinets/node_modules/
 fonti/
+
+# gli indicatori salvati della fabbrica (docs/91 §2): si rifanno da soli
+dati_indicatori/

@@ -386,15 +386,16 @@ def _studio(cartella_dati, simboli: list, timeframe: str, orizzonte: int, proces
     from engine.exchange import ha_volume_comprato
     from engine.fabbrica.config import (config_standard, confini_standard, controlla_config, controlla_tipi_rimasti,
                                         soglie_flusso)
-    from engine.fabbrica.dati import Confini, carica_pezzi, indicatori_fabbrica
+    from engine.fabbrica.dati import Confini, carica_pezzi, indicatori_pezzo
     confini = confini_standard(timeframe, ultima, prima)
     config = config_standard(simboli, timeframe, processi=int(processi), confini=confini, orizzonte=int(orizzonte))
     try:
         pezzi = carica_pezzi(simboli, timeframe, Confini.da_config(confini), cartella_dati)
     except (FileNotFoundError, ValueError) as e:
         raise ValueError(f"La cella si ferma: {e}") from e
-    print("Indicatori e colonne di flusso sul pezzo di ricerca, una moneta alla volta…", flush=True)
-    dfs = {m: indicatori_fabbrica(pezzi[m].ricerca) for m in simboli}
+    print("Indicatori e colonne di flusso sul pezzo di ricerca, una moneta alla volta (salvati in dati_indicatori: "
+          "con gli stessi dati e lo stesso codice si rileggono)…", flush=True)
+    dfs = {m: indicatori_pezzo(pezzi[m], "ricerca") for m in simboli}
     if ha_volume_comprato(simboli[0]):
         config = config_standard(simboli, timeframe, processi=int(processi), confini=confini, orizzonte=int(orizzonte),
                                  flusso=soglie_flusso(dfs))

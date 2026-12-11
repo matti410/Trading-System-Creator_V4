@@ -13,7 +13,7 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 > collaudo, non come verdetto. Non si commenta se un sistema «tiene», non si propone di cambiare asset o approccio. La
 > decisione di ricerca è di Mattia.
 
-## Stato al 10/12/2026
+## Stato al 11/12/2026
 
 - **La fabbrica di strategie** (`81_FABBRICA_STRATEGIE.md`, notebook `Fabbrica_Strategie_Crypto.ipynb`) è il lavoro
   vivo: lavora su 5 monete insieme (Binance perp BTC, ETH, XRP, SOL, ADA) e decide l'ATR.
@@ -34,10 +34,11 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
   netto sopra zero (anche le ML); il t resta accanto, solo da leggere. Esce il campo `test_individuale` (la soglia da
   leggere del conto usa alfa 5% fisso): config versione 10, scheda versione 4. Nel grafico del conto della cella 8 la
   linea «buy & hold, parti uguali», solo da leggere.
-- **Velocità, proposta** (10/12, `91_PROPOSTA_VELOCITA.md`, solo testo): quattro lavori decisi da Mattia, risultati
-  identici al bit (F1 indicatori salvati su disco, F2 Monte Carlo della cella 8 con numba, F3 percentili della cella 1
-  in un passaggio, F4 un solo gruppo di processi nella ricerca), con i tempi di oggi misurati sui dati veri; aspetta le
-  risposte di Mattia (§6), poi due PR.
+- **Velocità** (`91_PROPOSTA_VELOCITA.md`): quattro lavori, risultati identici al bit; Mattia ha risposto alle domande
+  l'11/12 (tutte come i consigli). **PR 1** (#138, in bozza): F1 indicatori salvati su disco in `dati_indicatori/`
+  (impronta di barre, codice, versioni, giornata e rollover attivi), F2 Monte Carlo della cella 8 con numba, D5 un tetto
+  solo di 800 MB per le cache della cella 8. **PR 2**: F3 (percentili della cella 1 in un passaggio, `in_comune` più
+  leggero) e F4 (un solo gruppo di processi nella ricerca).
 - **Notebook sospesi**, in `archivio/`: Lab Crypto, Grid Search, Mappa delle anomalie, Collaudo del catalogo, Lab
   broker. Non si mantengono e non si fanno prove di identità. I moduli di `engine/` restano tutti.
 - Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`, `lightgbm==4.7.0` (la cella Avvio li installa se mancano).
@@ -53,4 +54,4 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 
 ## Prossimo passo
 
-Le risposte di Mattia alle domande di `91` §6, poi la PR 1 (F1 + F2).
+Il merge della PR 1 (#138) da parte di Mattia, poi la PR 2 (F3 + F4).
