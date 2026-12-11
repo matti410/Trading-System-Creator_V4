@@ -15,6 +15,9 @@ Un trigger e' un oggetto `TriggerGenerato`, chiamabile come le funzioni di entry
 restituisce una Series booleana con lo stesso indice. E' un oggetto (non una funzione annidata) perche' si possa
 passare ai processi della fabbrica.
 
+I cinque percentili si calcolano insieme, in un passaggio solo (percentili_mobili, numba; docs/91 §4, F3): stessi
+numeri al bit di pandas, rolling(500, min_periods=500).quantile(q, interpolazione lineare).shift(1).
+
 Cache: lo stesso indicatore serve a 24-28 trigger; il valore e i livelli si tengono in memoria per le ultime
 `CACHE_RICETTE` ricette e lo stesso df (stessi dati, stesso oggetto). `svuota_cache()` la svuota (la chiama anche
 il collaudo del catalogo a ogni taglio).
@@ -26,6 +29,7 @@ from collections import OrderedDict
 
 import numpy as np
 import pandas as pd
+from numba import njit
 
 from helpers import _evento
 
@@ -34,7 +38,8 @@ from . import ricette as R
 MEDIA_BARRE = 20
 PERCENTILI = (10, 25, 50, 75, 90)
 PERCENTILI_BARRE = 500
-LIVELLI = ("ZERO", "MEDIA20") + tuple(f"P{p}" for p in PERCENTILI)
+NOMI_PERCENTILI = tuple(f"P{p}" for p in PERCENTILI)
+LIVELLI = ("ZERO", "MEDIA20") + NOMI_PERCENTILI
 VERSI = ("SU", "GIU")
 CACHE_RICETTE = 2
 
@@ -64,15 +69,79 @@ def _voce(ricetta: tuple, df: pd.DataFrame) -> dict:
     return v
 
 
+@njit(cache=True, error_model="numpy")
+def _percentili_nb(v, finestra, qs):
+    """
+    I percentili qs sulle ultime `finestra` barre, barra esclusa (out[k, i] usa le barre i-finestra .. i-1): la
+    finestra si tiene in ordine (entra la barra nuova dopo i valori uguali, esce il primo valore uguale a quello
+    vecchio, come la skiplist di pandas, così anche lo 0 con segno sta nello stesso posto), i NaN non entrano e una
+    finestra con meno di `finestra` valori dà NaN. La formula è quella di pandas: posizione q × (n − 1) e, fra due
+    valori, basso + (alto − basso) × frazione.
+    """
+    n = v.shape[0]
+    out = np.full((qs.shape[0], n), np.nan)
+    ordinati = np.empty(finestra + 1)
+    m = 0
+    for i in range(n):
+        val = v[i]
+        if val == val:                                   # entra: dopo i valori uguali
+            lo, hi = 0, m
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if ordinati[mid] > val:
+                    hi = mid
+                else:
+                    lo = mid + 1
+            for j in range(m, lo, -1):
+                ordinati[j] = ordinati[j - 1]
+            ordinati[lo] = val
+            m += 1
+        if i >= finestra:
+            vecchio = v[i - finestra]
+            if vecchio == vecchio:                       # esce: il primo valore uguale
+                lo, hi = 0, m
+                while lo < hi:
+                    mid = (lo + hi) // 2
+                    if ordinati[mid] < vecchio:
+                        lo = mid + 1
+                    else:
+                        hi = mid
+                for j in range(lo, m - 1):
+                    ordinati[j] = ordinati[j + 1]
+                m -= 1
+        if m >= finestra and i + 1 < n:
+            for k in range(qs.shape[0]):
+                pos = qs[k] * (m - 1)
+                idx = np.int64(pos)
+                if pos == idx:
+                    out[k, i + 1] = ordinati[idx]
+                else:
+                    basso = ordinati[idx]
+                    alto = ordinati[idx + 1]
+                    out[k, i + 1] = basso + (alto - basso) * (pos - idx)
+    return out
+
+
+def percentili_mobili(x: pd.Series) -> dict:
+    """
+    I cinque livelli P10 … P90 dell'indicatore x in un passaggio: {"P10": serie, …, "P90": serie}, ognuno uguale al
+    bit a x.rolling(500, min_periods=500).quantile(q).shift(1) di pandas (±infinito contano come NaN, come in pandas).
+    """
+    v = x.to_numpy(dtype=np.float64, copy=True)
+    v[np.isinf(v)] = np.nan
+    qs = np.array([p / 100.0 for p in PERCENTILI], dtype=np.float64)
+    out = _percentili_nb(v, PERCENTILI_BARRE, qs)
+    return {nome: pd.Series(out[k], index=x.index, name=x.name) for k, nome in enumerate(NOMI_PERCENTILI)}
+
+
 def livello(x: pd.Series, nome: str) -> pd.Series | float:
     """Il livello `nome` dell'indicatore x, barra per barra (ZERO: il numero 0)."""
     if nome == "ZERO":
         return 0.0
     if nome == "MEDIA20":
         return x.rolling(MEDIA_BARRE, min_periods=MEDIA_BARRE).mean()
-    if nome.startswith("P") and int(nome[1:]) in PERCENTILI:
-        q = int(nome[1:]) / 100.0
-        return x.rolling(PERCENTILI_BARRE, min_periods=PERCENTILI_BARRE).quantile(q).shift(1)
+    if nome in NOMI_PERCENTILI:
+        return percentili_mobili(x)[nome]
     raise ValueError(f"livello sconosciuto: {nome!r}")
 
 
@@ -92,7 +161,10 @@ def evento(ricetta: tuple, nome_livello: str, verso: str, df: pd.DataFrame) -> p
     """La serie booleana dell'attraversamento, con la cache dell'indicatore e del livello."""
     v = _voce(ricetta, df)
     if nome_livello not in v:
-        v[nome_livello] = livello(v["x"], nome_livello)
+        if nome_livello in NOMI_PERCENTILI:              # i cinque percentili insieme, in un passaggio
+            v.update(percentili_mobili(v["x"]))
+        else:
+            v[nome_livello] = livello(v["x"], nome_livello)
     return attraversa(v["x"], v[nome_livello], verso)
 
 

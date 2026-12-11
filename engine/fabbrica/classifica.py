@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from numba import njit
 
 from engine.famiglie import FINESTRA
 from engine.indicatori import atr_giornaliero_chiuso
@@ -94,27 +95,78 @@ def misura(basi: dict, maschere: dict, orizzonte: int) -> dict:
 
 
 # ------------------------------------------------------------------ le barre in comune (docs/89 §3 passo 4, D1)
+@njit(cache=True, error_model="numpy")
+def _in_comune_nb(barre, inizio, lunghezza):
+    """
+    Il trigger i ha le barre barre[inizio[i]:inizio[i+1]]. Rende (tot, comuni, posto): tot[i] = le sue barre diverse,
+    posto[i] = il trigger più in alto (j < i) con più barre in comune (a parità il primo), comuni[i] = quante.
+    Una barra ripetuta nello stesso trigger conta una volta. Solo conti fra interi.
+    """
+    k = inizio.shape[0] - 1
+    visto = np.full(lunghezza, -1, dtype=np.int64)
+    quanti = np.zeros(lunghezza + 1, dtype=np.int64)
+    tot = np.zeros(k, dtype=np.int64)
+    for i in range(k):                                   # quanti trigger scattano su ogni barra
+        for p in range(inizio[i], inizio[i + 1]):
+            b = barre[p]
+            if visto[b] != i:
+                visto[b] = i
+                quanti[b + 1] += 1
+                tot[i] += 1
+    for b in range(lunghezza):
+        quanti[b + 1] += quanti[b]
+    chi = np.empty(quanti[lunghezza], dtype=np.int32)    # per ogni barra i suoi trigger, in ordine di classifica
+    dove = quanti[:lunghezza].copy()
+    visto[:] = -1
+    for i in range(k):
+        for p in range(inizio[i], inizio[i + 1]):
+            b = barre[p]
+            if visto[b] != i:
+                visto[b] = i
+                chi[dove[b]] = i
+                dove[b] += 1
+    comuni = np.zeros(k, dtype=np.int64)
+    posto = np.zeros(k, dtype=np.int64)
+    conta = np.zeros(k, dtype=np.int64)
+    visto[:] = -1
+    for i in range(1, k):                                # le barre di i, contate con ogni trigger più in alto
+        for p in range(inizio[i], inizio[i + 1]):
+            b = barre[p]
+            if visto[b] != i:
+                visto[b] = i
+                for q in range(quanti[b], quanti[b + 1]):
+                    t = chi[q]
+                    if t >= i:
+                        break
+                    conta[t] += 1
+        j = 0
+        for t in range(1, i):
+            if conta[t] > conta[j]:
+                j = t
+        comuni[i] = conta[j]
+        posto[i] = j
+        conta[:i] = 0
+    return tot, comuni, posto
+
+
 def in_comune(eventi: list) -> list[tuple]:
     """
     Per ogni trigger di una lista in ordine di classifica (`eventi` = le sue barre, tutte le monete in fila con
     in_fila, come indici): (quota, posto) = la quota più alta delle sue barre che sono anche barre di un trigger più in
-    alto, e il posto (0, 1, …) di quel trigger. Il primo ha (NaN, None). Solo da leggere.
+    alto, e il posto (0, 1, …) di quel trigger (a parità il primo). Il primo ha (NaN, None). Solo da leggere.
+    Un passaggio sulle barre di ogni trigger (numba, docs/91 §4 F3), senza la tabella «ogni trigger con ogni trigger».
     """
-    from scipy import sparse
     k = len(eventi)
     if k == 0:
         return []
-    lunghezza = max((int(e.max()) + 1 for e in eventi if len(e)), default=1)
-    righe = np.concatenate([np.full(len(e), i) for i, e in enumerate(eventi)])
-    colonne = np.concatenate([np.asarray(e, dtype=np.int64) for e in eventi])
-    M = sparse.csr_matrix((np.ones(len(colonne), dtype=np.int64), (righe, colonne)), shape=(k, lunghezza))
-    M.data[:] = 1                                      # una barra due volte nello stesso trigger conta una volta
-    comuni = (M @ M.T).toarray()
+    barre = [np.asarray(e, dtype=np.int64).ravel() for e in eventi]
+    lunghezza = max((int(e.max()) + 1 for e in barre if len(e)), default=1)
+    inizio = np.zeros(k + 1, dtype=np.int64)
+    inizio[1:] = np.cumsum([len(e) for e in barre])
+    tot, comuni, posto = _in_comune_nb(np.concatenate(barre), inizio, lunghezza)
     out = [(np.nan, None)]
     for i in range(1, k):
-        tot = comuni[i, i]
-        j = int(np.argmax(comuni[i, :i]))
-        out.append((float(comuni[i, j] / tot) if tot else np.nan, j))
+        out.append((float(comuni[i] / tot[i]) if tot[i] else np.nan, int(posto[i])))
     return out
 
 
