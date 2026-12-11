@@ -37,6 +37,7 @@ from engine.fabbrica.ricerca import FASE_CLASSIFICA, Studio, lancia
 
 warnings.simplefilter("ignore")
 matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 
 SPOT = "BYBIT_SPOT_ETHUSDT"
 DATA = "20260101"
@@ -980,10 +981,12 @@ def _portafoglio(radice, r_foto):
     singole = {n: _zitto(vf.mm_e_stress, r, n, **k) for n in (n1, n2)}
     fatte_prima = _schede_bytes(r)
     ses_mod.indicatori_pezzo = spia
+    plt.close("all")
     try:
         out, visto = _parlato(vf.mm_e_stress, r, f"{n2}, {n1}", trade_da_vedere=f"{n2} ETH 1", **k)
     finally:
         ses_mod.indicatori_pezzo = vero_ip
+    figure_due = [plt.figure(n) for n in plt.get_fignums()]
     if isinstance(out, Exception):
         check("P1. la cella 8 su due strategie gira", False, repr(out)[:300])
         return
@@ -1050,6 +1053,55 @@ def _portafoglio(radice, r_foto):
           f"{len(rr)} letture per {len(vf.numeri_portafoglio(r, f'{n1}, {n2}'))} strategie e 1 moneta")
     with ses_mod.sessioni_portafoglio(vf.esito_cassaforte(r), [ids[n1], ids[n2]]) as gg:
         condiviso = gg[ids[n1]][SPOT].df_is is gg[ids[n2]][SPOT].df_is
+    # 11/12: grafici della cella 8 senza le regole delle strategie, drawdown da sola dal picco, linea della cassaforte
+    with ses_mod.sessioni_portafoglio(vf.esito_cassaforte(r), [ids[n1], ids[n2]]) as gg2:
+        regole = [s.filtro for g in gg2.values() for s in g.values()]
+        inizio_cas = gg2[ids[n1]][SPOT].df_oos.index[0]
+    plt.close("all")
+    _zitto(vf.mm_e_stress, r, "tutte", simulazioni=100, simulazioni_stress=200)
+    figure_tre = [plt.figure(n) for n in plt.get_fignums()]
+
+    def testi(fig):
+        return [x.get_text() for x in ([fig._suptitle] if fig._suptitle else []) + [a.title for a in fig.axes]]
+
+    def pulite(figure):
+        tutti = [x for f in figure for x in testi(f) if x]
+        return (len(figure) > 0 and tutti and not any(rg in x for rg in regole for x in tutti)
+                and all(f.get_size_inches()[0] <= 18 for f in figure))
+    conto = [f for f in figure_due if any(x.startswith("Il conto sui dati mai visti") for x in testi(f))]
+    check("T1. i titoli dei grafici della cella 8 (scelta della percentuale, conto, stress test): la descrizione e le "
+          "monete, nessuna regola di strategia, figure della stessa larghezza (al massimo quella dello stress test, 18 pollici); con due strategie e con tre",
+          pulite(figure_due) and pulite(figure_tre) and len(conto) == 1
+          and [tuple(f.get_size_inches()) for f in figure_due] == [tuple(f.get_size_inches()) for f in figure_tre]
+          and "ETH" in testi(conto[0])[0] and not any(x in testi(conto[0])[0] for x in ("+", "BYBIT")),
+          f"{len(figure_due)} + {len(figure_tre)} figure, titolo «{testi(conto[0])[0] if conto else ''}»; "
+          f"larghezze {[round(float(f.get_size_inches()[0]), 1) for f in figure_due + figure_tre]}; regole {regole}; "
+          f"testi {[testi(f) for f in figure_due]}")
+    senza_g = np.asarray(mm["senza_mm"]["guadagni"], dtype=float)
+    con_g = p_oos["guadagno"].to_numpy(dtype=float)
+    def dal_picco(g):
+        c = 10_000.0 + np.cumsum(g)
+        pic = np.maximum.accumulate(np.r_[10_000.0, c])[1:]
+        return float(np.max((pic - c) / pic) * 100.0)
+    check("T2. «drawdown da sola»: il calo massimo dal picco in % del picco, come il «Drawdown massimo» del conto "
+          "(la stessa formula sulla curva con MM dà il suo numero); la riga «portafoglio» è quella della curva senza MM",
+          abs(vf._drawdown_pct(con_g, 10_000.0) - float(p_oos["drawdown_pct"].max())) < 1e-9
+          and abs(float(riga_p["drawdown da sola (%)"]) - dal_picco(senza_g)) < 1e-9
+          and all(abs(float(con.iloc[i]["drawdown da sola (%)"]) - dal_picco(senza_g[chi == ids[n]])) < 1e-9
+                  for i, n in enumerate((n1, n2))),
+          f"portafoglio {float(riga_p['drawdown da sola (%)']):.2f} %, conto con MM {float(p_oos['drawdown_pct'].max()):.2f} %")
+    entra = pd.DatetimeIndex(t12["entrata"]) > inizio_cas
+    x_atteso = int(np.argmax(entra)) if entra.any() else None
+    verticali = []
+    for ax in (conto[0].axes if conto else []):
+        verticali += [ln for ln in ax.lines if ln.get_linestyle() == "--" and len(set(ln.get_xdata())) == 1]
+    etichette = [x.get_text() for ax in (conto[0].axes if conto else []) for x in ax.texts]
+    check("T3. il grafico del conto ha una linea verticale tratteggiata «inizio cassaforte» al primo trade fuori campione "
+          "che entra dopo l'inizio della cassaforte (prima ci sono i trade della selezione); senza la data niente linea",
+          x_atteso is not None and 0 < x_atteso < len(t12) and len(verticali) == 1
+          and float(verticali[0].get_xdata()[0]) == x_atteso and any("inizio cassaforte" in x for x in etichette)
+          and bool((pd.DatetimeIndex(t12["entrata"])[:x_atteso] <= inizio_cas).all()),
+          f"linea al trade {x_atteso} di {len(t12)}")
     check("P7b. sessioni_portafoglio: le Sessioni delle strategie hanno lo stesso oggetto df_is", condiviso)
     check("V5b. (docs/92 §3.7) la cella 9 dopo un portafoglio: le stesse schede di prima, byte per byte; il file "
           "portafoglio_… non diventa una scheda",

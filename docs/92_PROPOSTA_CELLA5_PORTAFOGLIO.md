@@ -97,7 +97,7 @@ sotto il lotto minimo, il trade si salta. È la regola di oggi, senza un control
    | EV selezione (ATR), EV cassaforte (ATR) | i numeri delle celle 5 e 7, ripresi tali e quali |
    | dollari con MM | la somma dei suoi guadagni nella curva con MM |
    | dollari senza MM | la stessa somma nella curva senza MM |
-   | drawdown da sola (%) | il calo massimo della curva senza MM fatta con i soli suoi trade, sul capitale iniziale |
+   | drawdown da sola (%) | il calo massimo della curva senza MM fatta con i soli suoi trade, dal picco e in % del picco, come il «Drawdown massimo» del conto (11/12; prima era sul capitale iniziale) |
    | toccati dalla leva | i suoi trade ridotti o saltati per il tetto della leva |
 
    Le colonne in dollari sommano al risultato del portafoglio, al centesimo.

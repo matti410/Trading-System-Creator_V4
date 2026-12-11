@@ -4970,7 +4970,7 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
                            anni: float = 1.0, simulazioni: int = SIMULAZIONI_MM,
                            titolo: str = "", modello: str = "volatilità",
                            storia: pd.DataFrame | None = None, leva: float | None = None,
-                           buy_hold=None) -> dict:
+                           buy_hold=None, inizio_cassaforte=None) -> dict:
     """
     La sezione «Money management» con gli argomenti espliciti: la usa il
     notebook di ricerca (Sessione 5); il Lab passa da `money_management(s)`.
@@ -4994,6 +4994,9 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
     buy_hold 10/12/2026 (fabbrica, cella 8): una funzione (tabella dei trade out-of-sample) -> il valore in dollari del
              buy & hold all'uscita di ogni trade; la linea va sul grafico del conto, solo da leggere, e in
              out["buy_hold"] (il capitale, poi un valore per trade). None = nessuna linea (il Lab).
+    inizio_cassaforte 11/12/2026 (fabbrica, cella 8): la data in cui comincia la cassaforte; sul grafico del conto una
+             linea verticale tratteggiata «inizio cassaforte» al primo trade out-of-sample che entra dopo quella data
+             (prima ci sono i trade della selezione). Solo grafico. None = nessuna linea (il Lab).
 
     Ritorna un dict: modello, confronto, f, calibrazione, rischio, sintesi,
     percorso_is, percorso_oos, banda, tabella_is, tabella_oos, kelly,
@@ -5268,6 +5271,13 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
             out["buy_hold"] = np.r_[float(capitale), np.asarray(buy_hold(tab_oos), dtype=float)]
             ax.plot(n, out["buy_hold"], lw=1.2, color="#2e8b57", label="buy & hold, parti uguali")
         ax.axhline(capitale, color="black", lw=.8)
+        if inizio_cassaforte is not None:
+            dopo = (pd.DatetimeIndex(tab_oos["entrata"]) > pd.Timestamp(inizio_cassaforte))
+            if dopo.any():
+                x_cassaforte = int(np.argmax(dopo))        # la curva prima di quel trade
+                ax.axvline(x_cassaforte, color="black", ls="--", lw=1)
+                ax.text(x_cassaforte, 0.02, " inizio cassaforte", transform=ax.get_xaxis_transform(), fontsize=8,
+                        va="bottom", ha="left")
         ax.set_xlabel("trade out-of-sample")
         ax.set_ylabel("capitale ($)")
         ax.set_title(f"Il conto sui dati mai visti{suff}")
