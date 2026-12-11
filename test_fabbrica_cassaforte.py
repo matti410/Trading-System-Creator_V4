@@ -319,17 +319,55 @@ def _giro(radice):
     sintetici.scrivi_storico(W, SPOT, "M15", velenoso)
     C = os.path.join(radice, "C")
     sintetici.scrivi_storico(C, SPOT, "M15", df_v)
-    ec = lancia(cfg, C, verbose=False, data=DATA)
-    ew = lancia(cfg, W, verbose=False, data=DATA)
+    # docs/91 §2 (F1): la ricerca pulita C va fino alla cassaforte, così il file «tutto» degli indicatori è già sul
+    # disco (calcolato con la cassaforte pulita) quando parte la ricerca avvelenata W, che trova salvati anche ricerca
+    # e ricerca + selezione (stesse barre). Le letture e le scritture dei file degli indicatori si annotano.
+    operazioni, vera_lettura, vera_scrittura = [], dati_mod.leggi_indicatori, dati_mod.scrivi_indicatori
+
+    def lettura(percorso, impronta):
+        df = vera_lettura(percorso, impronta)
+        operazioni.append((os.path.basename(percorso), "letto" if df is not None else "non valido"))
+        return df
+
+    def scrittura(percorso, impronta, df):
+        operazioni.append((os.path.basename(percorso), "scritto"))
+        return vera_scrittura(percorso, impronta, df)
+
+    dati_mod.leggi_indicatori, dati_mod.scrivi_indicatori = lettura, scrittura
+    try:
+        ec = lancia(cfg, C, verbose=False, data=DATA)
+        foto_c = _fotografia(C, solo="fabbrica")
+        op_c = list(operazioni)
+        cc = entra(C, ec.id_ricerca, scelte)
+        tutto = dati_mod.percorso_indicatori(SPOT, "M15", "tutto")
+        c_tutto = os.path.exists(tutto)
+        operazioni.clear()
+        ew = lancia(cfg, W, verbose=False, data=DATA)
+        foto_w = _fotografia(W, solo="fabbrica")
+        op_w = list(operazioni)
+        operazioni.clear()
+        cw = entra(W, ew.id_ricerca, scelte)
+        op_entra = list(operazioni)
+    finally:
+        dati_mod.leggi_indicatori, dati_mod.scrivi_indicatori = vera_lettura, vera_scrittura
     check("21. passi 1–7 con la cassaforte avvelenata (prezzi × 3, volume 1): ogni file della fabbrica identico al bit, "
           "registro compreso", ew.id_ricerca == ec.id_ricerca
-          and _fotografia(W, solo="fabbrica") == _fotografia(C, solo="fabbrica"), f"{len(_fotografia(C, solo='fabbrica'))} file")
-    cc = entra(C, ec.id_ricerca, scelte)
-    cw = entra(W, ew.id_ricerca, scelte)
+          and foto_w == foto_c, f"{len(foto_c)} file")
+    nomi_w = {n for n, _ in op_w}
+    check("21b. (docs/91 §2) con i file degli indicatori salvati, compreso «tutto» della cassaforte pulita: la ricerca "
+          "avvelenata rilegge ricerca e ricerca + selezione senza scriverli, e nessun file «tutto» è letto o scritto "
+          "prima del permesso (anche la ricerca pulita: mai «tutto» prima della cella 7)",
+          c_tutto and not any("tutto" in n for n, _ in op_c + op_w)
+          and nomi_w == {f"{SPOT}_M15_ricerca.pkl", f"{SPOT}_M15_ricerca_selezione.pkl"}
+          and all(o == "letto" for _, o in op_w), f"ricerca avvelenata: {sorted(set(op_w))}")
     r_c = _leggi(registro.percorso_registro(cartella_asset(C, [SPOT], "M15"))).splitlines()
     r_w = _leggi(registro.percorso_registro(cartella_asset(W, [SPOT], "M15"))).splitlines()
     check("22. anche l'elenco congelato è identico al bit; solo la valutazione della cassaforte cambia",
           r_c[:3] == r_w[:3] and r_c[3] != r_w[3] and not cc.tabella["t"].equals(cw.tabella["t"]))
+    check("22b. (docs/91 §2) dopo il permesso il file «tutto» salvato con la cassaforte pulita non vale per quella "
+          "avvelenata (impronta diversa): si ricalcola e si sovrascrive",
+          (f"{SPOT}_M15_tutto.pkl", "non valido") in op_entra and (f"{SPOT}_M15_tutto.pkl", "scritto") in op_entra,
+          str(sorted(set(op_entra))))
 
     _sessione(radice, A, e, c, cfg)
 

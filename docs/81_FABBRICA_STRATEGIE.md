@@ -104,7 +104,9 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
    date per tutte le monete e vanno dall'inizio (il 02/01/2020, o la prima mezzanotte UTC con i dati se il symbol parte
    dopo) all'ultima mezzanotte UTC chiusa, circa 51% / 29% / 20%. Gli indicatori di ricerca, selezione, cassaforte e
    in-sample vengono da una sola funzione, `dati.indicatori_fabbrica`: quelli di sempre più le colonne di flusso,
-   agganciate per data e ora.
+   agganciate per data e ora. Dall'11/12 (`docs/91` §2) si calcolano una volta e si salvano in `dati_indicatori/` del
+   progetto, un file per moneta, timeframe e pezzo (ricerca; ricerca + selezione; tutto, solo dopo il permesso della
+   cassaforte), e si rileggono finché barre e codice sono gli stessi: stesso risultato, al bit.
 2. **Classifica** (cella 1): sul solo pezzo di ricerca escono i valori degeneri, poi ogni trigger e lato si misura a H
    teorico barre (guadagno medio prima dei costi, almeno 200 eventi sommando le monete); classifica e valori degeneri si
    salvano in `dati/fabbrica/<LISTA>_<TF>/studio_<impronta>/` con le loro prove, e la cella rieseguita li rilegge. I

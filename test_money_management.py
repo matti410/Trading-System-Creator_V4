@@ -16,7 +16,9 @@ Suite di validazione del money management (16/10/2026, fase 1 di docs/61).
      pips_per_dataset, stop del motore = soglia adattiva, stop di calcolo
   G  adattatore sui symbol di dati/ (saltato se manca): valore del pip
      trade per trade uguale a valore_pip_lotto (USDJPY, DE40, XAUUSD, BTCUSD)
-  H  il modulo puro non importa niente da engine/ (si copia nel repo crypto)
+  H  il modulo puro importa solo numpy, pandas e numba (e montecarlo per i giorni)
+  J  (11/12/2026, docs/91 F2) il Monte Carlo a giorni con il nucleo numba e' quello
+     di prima AL BIT: una copia di prima resta qui (montecarlo_giorni_di_prima)
 
 Si lancia da terminale, dalla cartella del progetto:
 
@@ -356,9 +358,9 @@ def esegui() -> int:
          "m=u.module_from_spec(s); s.loader.exec_module(m); "
          "print(sorted(k for k in sys.modules if k.startswith('engine')))"],
         cwd=QUI, capture_output=True, text=True).stdout.strip() == "[]"
-    check("46. money_management.py importa solo numpy e pandas e gira da solo, senza engine/",
-          all(r.split()[1].split(".")[0] in ("__future__", "numpy", "pandas") for r in import_righe) and pulito,
-          " · ".join(import_righe))
+    check("46. money_management.py importa solo numpy, pandas e numba (docs/91 D4) e gira da solo, senza engine/",
+          all(r.split()[1].split(".")[0] in ("__future__", "numpy", "pandas", "numba") for r in import_righe)
+          and pulito, " · ".join(import_righe))
 
     # ----------------------------------------------------------- fase 2 --
     print("\nI · Fase 2: z-score e tabella di controllo (docs/61 §13)")
@@ -463,12 +465,233 @@ def esegui() -> int:
         fermo = True
     check("61. misura sconosciuta -> errore", fermo)
 
+    _giorni_al_bit(check)
+
     ok, tot = sum(ESITI), len(ESITI)
     print("\n" + "=" * 70)
     print(f"RISULTATO: {ok}/{tot} test superati  (pandas {pd.__version__})")
     print("=" * 70)
     return 0 if ok == tot else 1
 
+
+
+# ------------------------------------------------------------------ J · il nucleo numba, al bit (docs/91 F2)
+def montecarlo_giorni_di_prima(tabella, capitale, frazioni, n_trade, n_sim, limiti, seed, percorsi, indici) -> dict:
+    """La copia di mm._montecarlo_giorni com'era fino al 10/12/2026 (numpy, tutte le simulazioni insieme): il
+    riferimento del nucleo numba. Non si tocca."""
+    pips = tabella["pips_netti"].to_numpy(dtype=float)
+    rischio = tabella["rischio_pips"].to_numpy(dtype=float)
+    v_in = tabella["valore_entrata"].to_numpy(dtype=float)
+    v_out = tabella["valore_uscita"].to_numpy(dtype=float)
+    noz = tabella["nozionale_lotto"].to_numpy(dtype=float) if "nozionale_lotto" in tabella else None
+    if len(tabella) == 0:
+        raise ValueError("tabella dei trade vuota.")
+    G = mm._Giorni(tabella)
+    if indici is None:
+        rng = np.random.default_rng(seed)
+        indici = rng.integers(0, G.n, size=(int(n_sim), int(n_trade)))
+    indici = np.where(np.asarray(indici) < 0, G.n, np.asarray(indici))
+    m, k = indici.shape
+    n_trade = int(n_trade)
+    ok = np.isfinite(rischio) & (rischio > 0)
+    minimo = mm._limite(limiti, "minimo")
+    if isinstance(minimo, np.ndarray):
+        soglia_blocco = float(np.median((minimo * rischio * v_in)[ok])) if ok.any() else np.nan
+    else:
+        rischio_med = float(np.median(rischio[ok] * v_in[ok])) if ok.any() else np.nan
+    risultati = {}
+    righe = np.arange(m)
+    for f in np.atleast_1d(frazioni):
+        f = float(f)
+        c = np.full(m, float(capitale))
+        picco = c.copy()
+        dd = np.zeros(m)
+        saltati = np.zeros(m, dtype=int)
+        leva = np.zeros(m, dtype=int)
+        chiusi = np.zeros(m, dtype=np.int64)
+        g_aperto = np.zeros((m, max(G.posti, 1)))
+        n_aperto = np.zeros((m, max(G.posti, 1)))
+        aperto = np.zeros(m)
+        storia = np.full((m, n_trade + 1), np.nan) if percorsi else None
+        if percorsi:
+            storia[:, 0] = c
+        for t in range(k):
+            attivi = chiusi < n_trade
+            if not attivi.any():
+                break
+            d = indici[:, t]
+            fino = int(G.eventi[d[attivi]].max())
+            for e in range(fino):
+                tipo = G.tipo[d, e]
+                ap = attivi & (tipo == 1)
+                if ap.any():
+                    s_, r_, p_ = righe[ap], G.riga[d[ap], e], G.posto[d[ap], e]
+                    lt, cod = mm._lotti(c[s_], f, rischio[r_], v_in[r_], None if noz is None else noz[r_],
+                                        mm._limiti_di(limiti, r_), aperto=aperto[s_])
+                    g_aperto[s_, p_] = lt * pips[r_] * v_out[r_]
+                    n_aperto[s_, p_] = lt * noz[r_] if noz is not None else 0.0
+                    aperto[s_] = aperto[s_] + n_aperto[s_, p_]
+                    saltati[s_] += np.isin(cod, mm._SALTATI)
+                    leva[s_] += np.isin(cod, mm._LEVA)
+                ch = attivi & (tipo == 2)
+                if ch.any():
+                    s_, p_ = righe[ch], G.posto[d[ch], e]
+                    c[s_] = np.maximum(c[s_] + g_aperto[s_, p_], 0.0)
+                    aperto[s_] = aperto[s_] - n_aperto[s_, p_]
+                    picco[s_] = np.maximum(picco[s_], c[s_])
+                    with np.errstate(divide="ignore", invalid="ignore"):
+                        dd[s_] = np.maximum(dd[s_], np.where(picco[s_] > 0, (picco[s_] - c[s_]) / picco[s_], 0.0))
+                    chiusi[s_] += 1
+                    if percorsi:
+                        storia[s_, chiusi[s_]] = c[s_]
+                    attivi = chiusi < n_trade
+        if isinstance(minimo, np.ndarray):
+            bloccato = c * f < soglia_blocco - 1e-12 if np.isfinite(soglia_blocco) else c <= 0
+        elif minimo is not None and np.isfinite(rischio_med):
+            bloccato = c * f / rischio_med < minimo - 1e-12
+        else:
+            bloccato = c <= 0
+        risultati[f] = {"finale": c, "drawdown_pct": dd * 100.0, "saltati": saltati,
+                        "leva": leva, "bloccato": bloccato}
+        if percorsi:
+            risultati[f]["percorsi"] = pd.DataFrame(storia.T).ffill().to_numpy().T
+    return risultati
+
+
+def uguali_al_bit(a, b) -> bool:
+    """Due risultati di montecarlo_mm uguali al bit: stesse frazioni, stesse chiavi, stessi tipi e forme, ogni numero
+    decimale con gli stessi 64 bit (compresi NaN e segno dello zero)."""
+    if list(a) != list(b):
+        return False
+    for f in a:
+        if list(a[f]) != list(b[f]):
+            return False
+        for chiave in a[f]:
+            x, y = np.asarray(a[f][chiave]), np.asarray(b[f][chiave])
+            if x.dtype != y.dtype or x.shape != y.shape:
+                return False
+            if x.dtype.kind == "f":
+                if not np.array_equal(np.ascontiguousarray(x).view(np.uint64), np.ascontiguousarray(y).view(np.uint64)):
+                    return False
+            elif not np.array_equal(x, y):
+                return False
+    return True
+
+
+def _tabella_giorni(n, seme, per_giorno, perdite=False, ignoti=False, limiti_colonne=False, accavallati=True):
+    """Trade inventati in ordine d'ingresso, `per_giorno` in media in un giorno, con uscite anche nei giorni dopo."""
+    r = np.random.default_rng(seme)
+    giorni = np.sort(r.integers(0, max(1, int(np.ceil(n / per_giorno))), n))
+    secondi = giorni * 86_400 + np.sort(r.integers(0, 86_000, n))
+    ingresso = pd.DatetimeIndex(pd.Timestamp("2025-01-01", tz="UTC") + pd.to_timedelta(np.sort(secondi), unit="s"))
+    durata = r.integers(60, 3 * 86_400 if accavallati else 600, n)
+    t = pd.DataFrame({"pips_netti": r.normal(-60.0 if perdite else 4.0, 90.0, n),
+                      "rischio_pips": r.uniform(10.0, 200.0, n), "valore_entrata": r.uniform(0.5, 2.0, n),
+                      "valore_uscita": r.uniform(0.5, 2.0, n), "nozionale_lotto": r.uniform(1_000.0, 80_000.0, n),
+                      "ingresso": ingresso, "uscita": ingresso + pd.to_timedelta(durata, unit="s"),
+                      "giorno": ingresso.floor("D")})
+    if ignoti:
+        t.loc[r.random(n) < 0.05, "rischio_pips"] = np.nan
+        t.loc[r.random(n) < 0.03, "rischio_pips"] = 0.0
+    if limiti_colonne:
+        t = t.assign(lotto_minimo=r.choice([0.001, 0.01, 0.1], n), lotto_passo=r.choice([0.001, 0.01, 0.1], n),
+                     lotto_massimo=r.choice([5.0, 50.0, 500.0], n))
+    return t
+
+
+def _giorni_al_bit(check):
+    print("\nJ · (docs/91 F2) il Monte Carlo a giorni con numba: gli stessi numeri di prima, al bit")
+    limiti_tutti = {"minimo": 0.001, "passo": 0.001, "massimo": 40.0, "leva": 2}
+    casi = []
+    for per_giorno in (1, 2, 5):
+        for seme, (perdite, ignoti, col) in enumerate([(False, False, False), (True, True, False),
+                                                       (False, True, True), (True, False, True)]):
+            t = _tabella_giorni(240, 10 * per_giorno + seme, per_giorno, perdite, ignoti, col)
+            for limiti in (None, {}, limiti_tutti, {"leva": 2}, {"minimo": 0.5, "passo": 0.1, "leva": 0.5},
+                           {"massimo": 0.3}):
+                casi.append((f"{per_giorno}/giorno, caso {seme}, limiti {limiti}", t, limiti))
+    t1 = _tabella_giorni(150, 7, 1, accavallati=False)
+    casi.append(("un trade al giorno, nessuno accavallato", t1, limiti_tutti))
+    casi.append(("senza la colonna del nozionale (la leva non c'è)", t1.drop(columns="nozionale_lotto"), limiti_tutti))
+    diversi, a_zero, tagliati, saltati = [], 0, 0, 0
+    for nome, t, limiti in casi:
+        for percorsi in (False, True):
+            kw = dict(n_sim=120, limiti=mm._limiti_tabella(t, limiti), seed=3, percorsi=percorsi, indici=None)
+            a = montecarlo_giorni_di_prima(t, 10_000.0, [0.0025, 0.02, 0.1], 90, **kw)
+            b = mm._montecarlo_giorni(t, 10_000.0, [0.0025, 0.02, 0.1], 90, **kw)
+            if not uguali_al_bit(a, b):
+                diversi.append((nome, percorsi))
+            a_zero += sum(int((r["finale"] == 0).sum()) for r in b.values())
+            tagliati += sum(int((r["leva"] > 0).sum()) for r in b.values())
+            saltati += sum(int((r["saltati"] > 0).sum()) for r in b.values())
+    check("J1. nucleo numba = Monte Carlo di prima, al bit: 1, 2 e 5 trade al giorno, trade che durano più giorni, "
+          "limiti per trade (colonne) e no, senza limiti, leva che taglia, trade saltati (rischio ignoto o zero), "
+          "capitale che va a zero, con e senza percorsi", not diversi and a_zero > 0 and tagliati > 0 and saltati > 0,
+          f"{2 * len(casi)} confronti; storie a zero {a_zero}, con la leva che taglia {tagliati}, con trade saltati "
+          f"{saltati}; diversi: {diversi[:3]}")
+
+    # la storia vera: indici scritti a mano con il -1 in fondo (controlla_storia)
+    t = _tabella_giorni(300, 21, 3, limiti_colonne=True)
+    indici, lung = mm._Giorni(t).tratti(80)
+    kw = dict(n_sim=0, limiti=mm._limiti_tabella(t, {"leva": 2}), seed=0, percorsi=True, indici=indici)
+    a = montecarlo_giorni_di_prima(t, 10_000.0, [0.01, 0.05], lung, **kw)
+    b = mm._montecarlo_giorni(t, 10_000.0, [0.01, 0.05], lung, **kw)
+    corti = int((indici < 0).any(axis=1).sum())
+    check("J2. storia vera con gli indici scritti a mano e il -1 dei tratti che finiscono: identica, percorsi compresi",
+          uguali_al_bit(a, b) and corti > 0, f"{len(indici)} tratti, {corti} con il -1")
+
+    # stesso seme = stesse estrazioni: il nucleo riceve la matrice degli indici estratti come prima, in Python
+    t = _tabella_giorni(200, 5, 2)
+    G = mm._Giorni(t)
+    estratti = np.random.default_rng(11).integers(0, G.n, size=(150, 70))
+    da_seme = mm.montecarlo_mm(t, 10_000.0, [0.01], 70, n_sim=150, limiti=limiti_tutti, seed=11, percorsi=True)
+    da_mano = mm.montecarlo_mm(t, 10_000.0, [0.01], 70, n_sim=150, limiti=limiti_tutti, indici=estratti,
+                               percorsi=True)
+    check("J3. stesso seme = stesse estrazioni: il Monte Carlo con il seme 11 = quello con la matrice degli indici di "
+          "default_rng(11).integers(0, giorni, (simulazioni, trade))", uguali_al_bit(da_seme, da_mano))
+
+    # chi lo usa: calibra, controlla_storia, banda, tabella_controllo, percentile_drawdown
+    t = _tabella_giorni(260, 8, 3, limiti_colonne=True)
+    vero = mm._montecarlo_giorni
+    uscite = []
+    for funzione in (montecarlo_giorni_di_prima, vero):
+        mm._montecarlo_giorni = funzione
+        try:
+            uscite.append((
+                mm.calibra(t, 10_000.0, 20.0, 120, n_sim=300, limiti={"leva": 2}),
+                mm.controlla_storia(t, 10_000.0, 20.0, 120, 0.01, limiti={"leva": 2}),
+                mm.banda(t, 10_000.0, 0.01, 90, n_sim=300, limiti={"leva": 2}),
+                mm.tabella_controllo(t, 10_000.0, 0.01, {"breve": 30, "lungo": 120}, n_sim=300, limiti={"leva": 2}),
+                mm.percentile_drawdown(t, 10_000.0, 0.01, 90, 12.5, n_sim=300, limiti={"leva": 2})))
+        finally:
+            mm._montecarlo_giorni = vero
+    prima, dopo = uscite
+    check("J4. calibra, controlla_storia, banda, tabella_controllo e percentile_drawdown: stesse tabelle, stessa "
+          "percentuale, stesso percentile, al bit", uguali_profondo(prima, dopo), f"percentuale scelta {dopo[0][1]}")
+
+
+def uguali_profondo(a, b) -> bool:
+    """Uguali al bit dentro dizionari, liste, tuple, DataFrame, Series, array e numeri (i decimali per i loro 64 bit)."""
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        return list(a) == list(b) and all(uguali_profondo(a[k], b[k]) for k in a)
+    if isinstance(a, (list, tuple)):
+        return len(a) == len(b) and all(uguali_profondo(x, y) for x, y in zip(a, b))
+    if isinstance(a, pd.DataFrame):
+        return (list(a.columns) == list(b.columns) and a.index.equals(b.index) and list(a.dtypes) == list(b.dtypes)
+                and all(uguali_profondo(a[c].to_numpy(), b[c].to_numpy()) for c in a.columns))
+    if isinstance(a, pd.Series):
+        return a.index.equals(b.index) and uguali_profondo(a.to_numpy(), b.to_numpy())
+    if isinstance(a, (np.ndarray, float, np.floating)):
+        x, y = np.asarray(a), np.asarray(b)
+        if x.dtype != y.dtype or x.shape != y.shape:
+            return False
+        if x.dtype.kind == "f":
+            return np.array_equal(np.ascontiguousarray(x).view(np.uint64), np.ascontiguousarray(y).view(np.uint64))
+        return bool(np.array_equal(x, y)) if x.dtype.kind != "O" else all(
+            uguali_profondo(p, q) for p, q in zip(x.ravel(), y.ravel()))
+    return a == b or (a != a and b != b)
 
 if __name__ == "__main__":
     sys.exit(esegui())

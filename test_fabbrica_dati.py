@@ -70,6 +70,183 @@ def _dataframe_dentro(oggetto, visti=None):
     return out
 
 
+
+def uguali_al_bit(a: pd.DataFrame, b: pd.DataFrame) -> bool:
+    """Due DataFrame uguali al bit: stesse colonne nello stesso ordine, stessi tipi, stesso indice (fuso e frequenza
+    compresi), ogni colonna decimale con gli stessi 64 bit (NaN e segno dello zero compresi)."""
+    if list(a.columns) != list(b.columns) or list(a.dtypes) != list(b.dtypes):
+        return False
+    ia, ib = pd.DatetimeIndex(a.index), pd.DatetimeIndex(b.index)
+    if ia.dtype != ib.dtype or ia.freq != ib.freq or not np.array_equal(ia.asi8, ib.asi8) or a.index.name != b.index.name:
+        return False
+    for c in a.columns:
+        x, y = a[c].to_numpy(), b[c].to_numpy()
+        if x.dtype.kind == "f":
+            if not np.array_equal(np.ascontiguousarray(x).view(np.uint64), np.ascontiguousarray(y).view(np.uint64)):
+                return False
+        elif not np.array_equal(x, y):
+            return False
+    return True
+
+
+def _indicatori_su_disco(check, errore, base):
+    """docs/91 §2, F1: gli indicatori salvati su disco e riletti."""
+    from types import SimpleNamespace
+
+    from engine.fabbrica import dati as dati_mod
+    from engine.livelli import GIORNATA_FX, imposta_giornata
+    from engine.quarantena import imposta_rollover
+    print("\nGli indicatori salvati su disco (docs/91 §2, F1)")
+    cartella = os.path.join(base, "indicatori")
+    prima_env = os.environ.get(dati_mod.VARIABILE_CARTELLA)
+    os.environ[dati_mod.VARIABILE_CARTELLA] = cartella
+    vero_calcolo, vera_impronta = dati_mod.indicatori_fabbrica, dati_mod.impronta_codice
+    calcoli = []
+
+    def contato(grezzo):
+        calcoli.append(len(grezzo))
+        return vero_calcolo(grezzo)
+
+    dati_mod.indicatori_fabbrica = contato
+    try:
+        cart = os.path.join(base, "f1")
+        d = sintetici.mercato(2400, seme=8, minuti=15, inizio="2024-01-01", prezzo=30_000)
+        sintetici.scrivi_storico(cart, PERP, "M15", d)
+        sintetici.scrivi_funding(cart, PERP, d)
+        conf = Confini.da_config(PICCOLI)
+        p = _uno(PERP, "M15", conf, cart)
+        dati_mod.imposta_mercato_crypto()
+        cas = p.apri_cassaforte(PermessoCassaforte(PERP, "M15", conf.tratto_cassaforte))["df"]
+        grezzi = {"ricerca": p.ricerca, "ricerca+selezione": pd.concat([p.ricerca, p.selezione]),
+                  "tutto": pd.concat([p.ricerca, p.selezione, cas])}
+        attesi = {t: vero_calcolo(g) for t, g in grezzi.items()}
+        primi = {t: dati_mod.indicatori_pezzo(p, t, cassaforte=cas if t == "tutto" else None) for t in grezzi}
+        n_primi = len(calcoli)
+        riletti = {t: dati_mod.indicatori_pezzo(p, t, cassaforte=cas if t == "tutto" else None) for t in grezzi}
+        file_attesi = sorted(f"{PERP}_M15_{n}.pkl" for n in ("ricerca", "ricerca_selezione", "tutto"))
+        check("54. F1: la prima volta si calcola e si scrive (un file per tipo), la seconda si rilegge senza calcolare; "
+              "il DataFrame riletto è uguale al bit a indicatori_fabbrica (colonne, tipi, ordine, indice in UTC) per "
+              "ricerca, ricerca + selezione e tutto",
+              n_primi == 3 and len(calcoli) == 3 and sorted(os.listdir(cartella)) == file_attesi
+              and all(uguali_al_bit(primi[t], attesi[t]) and uguali_al_bit(riletti[t], attesi[t]) for t in grezzi),
+              f"{len(attesi['ricerca'].columns)} colonne, {len(attesi['tutto'])} barre in «tutto»")
+
+        def con(df_ricerca):
+            return SimpleNamespace(symbol=PERP, timeframe="M15", ricerca=df_ricerca, selezione=p.selezione)
+
+        def ricalcola(df_ricerca) -> bool:
+            n = len(calcoli)
+            out = dati_mod.indicatori_pezzo(con(df_ricerca), "ricerca")
+            dopo = dati_mod.indicatori_pezzo(con(df_ricerca), "ricerca")      # ora si rilegge
+            return len(calcoli) == n + 1 and uguali_al_bit(out, vero_calcolo(df_ricerca)) and uguali_al_bit(dopo, out)
+
+        prezzo = p.ricerca.copy()
+        prezzo.iloc[700, prezzo.columns.get_loc("Close")] += 0.5
+        comprato = p.ricerca.copy()
+        comprato.iloc[900, comprato.columns.get_loc("TakerBuyVolume")] += 1.0
+        data = p.ricerca.drop(p.ricerca.index[1000])
+        casi = [ricalcola(prezzo), ricalcola(comprato), ricalcola(data), ricalcola(p.ricerca)]
+        check("55. una barra cambiata (un prezzo, un volume comprato, una data che manca): si ricalcola, il file si "
+              "sovrascrive e il giro dopo si rilegge; tornando ai dati di prima si ricalcola di nuovo", all(casi), str(casi))
+
+        dati_mod.impronta_codice = lambda: vera_impronta() + "-codice cambiato"
+        try:
+            n = len(calcoli)
+            cambiato = dati_mod.indicatori_pezzo(p, "ricerca")
+            n_cambiato = len(calcoli) - n
+        finally:
+            dati_mod.impronta_codice = vera_impronta
+        n = len(calcoli)
+        dati_mod.indicatori_pezzo(p, "ricerca")
+        check("56. il codice cambiato (impronta del codice diversa): si ricalcola; tornato il codice di prima, si "
+              "ricalcola ancora (il file era dell'altro codice)", n_cambiato == 1 and len(calcoli) == n + 1
+              and uguali_al_bit(cambiato, attesi["ricerca"]))
+
+        imposta_giornata(GIORNATA_FX)
+        try:
+            impronta_fx = dati_mod.impronta_codice()
+            n = len(calcoli)
+            fx = dati_mod.indicatori_pezzo(p, "ricerca")
+            n_fx = len(calcoli) - n
+            atteso_fx = vero_calcolo(p.ricerca)
+        finally:
+            dati_mod.imposta_mercato_crypto()
+        imposta_rollover()                      # il rollover del broker (quello di prima della fabbrica)
+        try:
+            impronta_rollover = dati_mod.impronta_codice()
+            n = len(calcoli)
+            dati_mod.indicatori_pezzo(p, "ricerca")
+            n_rollover = len(calcoli) - n
+        finally:
+            dati_mod.imposta_mercato_crypto()
+        n = len(calcoli)
+        crypto = dati_mod.indicatori_pezzo(p, "ricerca")
+        check("57. le impostazioni globali del motore entrano nell'impronta del codice: con la giornata FX o con il "
+              "rollover attivo l'impronta cambia e si ricalcola (con quelle impostazioni); tornate quelle crypto, "
+              "si ricalcola ancora: un file calcolato con altre impostazioni non si rilegge mai",
+              len({impronta_fx, impronta_rollover, dati_mod.impronta_codice()}) == 3 and n_fx == 1 and n_rollover == 1
+              and uguali_al_bit(fx, atteso_fx) and len(calcoli) == n + 1 and uguali_al_bit(crypto, attesi["ricerca"]))
+
+        percorso = dati_mod.percorso_indicatori(PERP, "M15", "ricerca")
+        rotti = []
+        for guasto in ("troncato", "spazzatura", "non un dizionario"):
+            with open(percorso, "rb") as f:
+                byte = f.read()
+            with open(percorso, "wb") as f:
+                if guasto == "troncato":
+                    f.write(byte[: len(byte) // 2])
+                elif guasto == "spazzatura":
+                    f.write(b"non sono un pickle")
+                else:
+                    import pickle
+                    pickle.dump([1, 2, 3], f)
+            n = len(calcoli)
+            out = dati_mod.indicatori_pezzo(p, "ricerca")
+            rotti.append(len(calcoli) == n + 1 and uguali_al_bit(out, attesi["ricerca"])
+                         and dati_mod.leggi_indicatori(percorso, dati_mod.impronta_indicatori(p, "ricerca")) is not None)
+        check("58. file troncato, illeggibile o con dentro altro: si ricalcola senza errore e il file torna buono",
+              all(rotti), str(rotti))
+
+        n = len(calcoli)
+        prima = sorted(os.listdir(cartella))
+        os.remove(dati_mod.percorso_indicatori(PERP, "M15", "tutto"))
+        fermo = errore(lambda: dati_mod.indicatori_pezzo(p, "tutto"), PermissionError)
+        check("59. «tutto» senza le barre della cassaforte: si ferma prima di ogni lettura, calcolo o scrittura",
+              fermo and len(calcoli) == n and sorted(os.listdir(cartella)) == [x for x in prima if "tutto" not in x])
+
+        d2 = d.copy()
+        d2[["Open", "High", "Low", "Close"]] *= 1.01
+        cart2 = os.path.join(base, "f1_altri")
+        sintetici.scrivi_storico(cart2, PERP, "M15", d2)
+        sintetici.scrivi_funding(cart2, PERP, d2)
+        p2 = _uno(PERP, "M15", conf, cart2)
+        cas2 = p2.apri_cassaforte(PermessoCassaforte(PERP, "M15", conf.tratto_cassaforte))["df"]
+        for t in grezzi:
+            dati_mod.indicatori_pezzo(p2, t, cassaforte=cas2 if t == "tutto" else None)
+            dati_mod.indicatori_pezzo(p, t, cassaforte=cas if t == "tutto" else None)
+        check("60. due giri con dati diversi: resta un file solo per moneta, timeframe e tipo (sovrascritto), nessun .tmp",
+              sorted(os.listdir(cartella)) == file_attesi, str(sorted(os.listdir(cartella))))
+
+        del os.environ[dati_mod.VARIABILE_CARTELLA]
+        predefinita = dati_mod.cartella_indicatori()
+        os.environ[dati_mod.VARIABILE_CARTELLA] = cartella
+        progetto = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(progetto, ".gitignore"), encoding="utf-8") as f:
+            ignorati = f.read().split()
+        check("61. la cartella: dati_indicatori/ nella cartella del progetto (fuori da Drive), fuori da GitHub "
+              "(.gitignore); i collaudi ne usano una loro (TSC_INDICATORI)",
+              predefinita == os.path.join(progetto, "dati_indicatori") and "dati_indicatori/" in ignorati
+              and dati_mod.cartella_indicatori() == cartella and errore(
+                  lambda: dati_mod.percorso_indicatori(PERP, "M15", "cassaforte")))
+    finally:
+        dati_mod.indicatori_fabbrica, dati_mod.impronta_codice = vero_calcolo, vera_impronta
+        dati_mod.imposta_mercato_crypto()
+        if prima_env is None:
+            os.environ.pop(dati_mod.VARIABILE_CARTELLA, None)
+        else:
+            os.environ[dati_mod.VARIABILE_CARTELLA] = prima_env
+
+
 def esegui() -> int:
     ESITI = []
     t0 = time.perf_counter()
@@ -480,6 +657,8 @@ def esegui() -> int:
                      impronta_studio({**cfg_f, "blocchi": {**b, "FLUSSO_SBIL_BASSO": {"sotto": [0.0]}}})]
         check("53. l'impronta della classifica non cambia con portafoglio, durata, budget, processi e seme; cambia con l'H "
               "teorico e con un confine", all(x == base_s for x in uguali_s) and all(x != base_s for x in diverse_s))
+
+        _indicatori_su_disco(check, errore, base)
     finally:
         shutil.rmtree(base, ignore_errors=True)
 

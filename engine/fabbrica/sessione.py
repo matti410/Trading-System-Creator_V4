@@ -11,7 +11,7 @@ cambiarle.
         vetrina_verifica.lente(ss[symbol], mostra_trigger=False)    # 8b, su una moneta
     # all'uscita (anche dopo un errore) le condizioni temporanee escono dal catalogo: chiudi(s)
 
-- In-sample = ricerca + selezione (gli indicatori su quei due pezzi, dati.indicatori_fabbrica, i trade finiscono
+- In-sample = ricerca + selezione (gli indicatori su quei due pezzi, dati.indicatori_pezzo, i trade finiscono
   all'ultima barra della selezione); out-of-sample = la cassaforte, con i trade della cassaforte
   (cassaforte.EsitoCassaforte.trade) e le barre del pezzo di cassaforte, che ha gli indicatori calcolati su tutti e tre
   i pezzi. Così per la verifica e per lo stress test.
@@ -49,13 +49,13 @@ from engine import registry as reg
 from engine.exchange import solo_long
 
 from .blocchi import MINUTI_TIMEFRAME, blocchi_da_config
-from .cache import BARRE_FINESTRA_SOGLIE, LAG_SOGLIE, Cache
-from .dati import Confini, imposta_mercato_crypto, indicatori_fabbrica
+from .cache import BARRE_FINESTRA_SOGLIE, LAG_SOGLIE, Cache, MemoriaComune
+from .dati import Confini, imposta_mercato_crypto, indicatori_pezzo
 from .selezione import strategia_da_riga
 from .valutatore import Costi, Valutatore, trade_completi
 
 PREFISSO = "FAB_SES_"
-LIMITE_CACHE_MB = 800
+LIMITE_CACHE_MB = 800           # docs/91 §3, D5: il tetto di TUTTE le cache delle sessioni aperte insieme (sessioni)
 _CONTATORE = itertools.count(1)
 
 
@@ -96,13 +96,14 @@ def chiudi(s) -> None:
 
 
 def in_sample(config: dict, pezzi, strategia, blocchi: dict | None = None,
-              segnali_ml: pd.Series | None = None) -> SimpleNamespace:
+              segnali_ml: pd.Series | None = None, comune: MemoriaComune | None = None) -> SimpleNamespace:
     """
     L'in-sample di una strategia su una moneta (`pezzi` = i Pezzi di quella moneta): ricerca + selezione attaccate, con
     i loro indicatori e i loro costi; i trade del motore completo finiscono all'ultima barra della selezione. Ritorna
     df, cache, costi, trades. La usano la Sessione e la scheda (schede.trade_da_scheda), così i trade sono gli stessi
     al bit. `segnali_ml` (docs/89 §3 passo 16): per una strategia ML, i sì/no del blocco ML di questa moneta per data,
-    calcolati su tutte le monete insieme (cassaforte.EsitoCassaforte.segnali_ml); si agganciano per data.
+    calcolati su tutte le monete insieme (cassaforte.EsitoCassaforte.segnali_ml); si agganciano per data. `comune`
+    (docs/91 D5): la memoria con il tetto delle sessioni aperte insieme; senza, la cache ha la sua.
     """
     from engine.vetrina import costi_storico
     symbol = pezzi.symbol
@@ -112,8 +113,8 @@ def in_sample(config: dict, pezzi, strategia, blocchi: dict | None = None,
     funding_is = [f for f in (pezzi.funding["ricerca"], pezzi.funding["selezione"]) if f is not None]
     costi_is = dict(costi_storico(symbol, grezzo_is, funding=pd.concat(funding_is) if funding_is else None,
                                   df_prezzo=grezzo_is)[0])
-    df_is = indicatori_fabbrica(grezzo_is)
-    cache_is = Cache(df_is, LIMITE_CACHE_MB)
+    df_is = indicatori_pezzo(pezzi, "ricerca+selezione")       # le barre di grezzo_is, dal file se c'è
+    cache_is = Cache(df_is, LIMITE_CACHE_MB, comune)
     if segnali_ml is not None:
         from .ml import metti_maschera
         metti_maschera(cache_is, strategia, segnali_ml)
@@ -121,13 +122,15 @@ def in_sample(config: dict, pezzi, strategia, blocchi: dict | None = None,
     return SimpleNamespace(df=df_is, cache=cache_is, costi=costi_is, trades=trade_completi(strategia, v_is, costi_is))
 
 
-def apri_sessione(esito, id_strategia: str, moneta: str):
+def apri_sessione(esito, id_strategia: str, moneta: str, comune: MemoriaComune | None = None):
     """
     Una vetrina.Sessione per una strategia entrata in cassaforte, su una moneta della lista (`esito` di cassaforte.entra
     o esito_cassaforte). Campi riempiti: symbol, timeframe, cartella, df, df_is, df_oos, trades_is, trades_oos, pip,
     spread_pips, costi, uscite, fs (pip_size, commission, risultati), filtro, filtri_scelti, trigger_long/short,
     entry_long/short, da_exchange, solo_long, unita, oos, H. In più `s.fabbrica`: prefisso, finestra, lag, strategia,
-    id_ricerca, moneta.
+    id_ricerca, moneta. `comune` (docs/91 D5): la memoria con un tetto solo, LIMITE_CACHE_MB, per le cache di tutte le
+    sessioni aperte insieme (sessioni); senza, le due cache di questa sessione ne hanno una loro, con lo stesso tetto.
+    Una cache piena butta i valori usati meno di recente e li ricalcola se servono: i risultati non cambiano.
     """
     from engine.vetrina import Sessione, impostazioni_uscite
 
@@ -148,7 +151,8 @@ def apri_sessione(esito, id_strategia: str, moneta: str):
     blocchi = {b.nome: b for b in blocchi_da_config(config)}
 
     # l'in-sample: ricerca + selezione, i trade finiscono all'ultima barra della selezione
-    ins = in_sample(config, pezzi, st, blocchi, segnali)
+    comune = comune if comune is not None else MemoriaComune(LIMITE_CACHE_MB)
+    ins = in_sample(config, pezzi, st, blocchi, segnali, comune)
     df_is, cache_is, trades_is = ins.df, ins.cache, ins.trades
 
     # l'out-of-sample: la cassaforte, con i suoi trade riportati alle barre del suo pezzo
@@ -159,7 +163,7 @@ def apri_sessione(esito, id_strategia: str, moneta: str):
     if len(trades_oos) and not (pd.DatetimeIndex(df_oos.index[trades_oos["EntryBar"].to_numpy()])
                                 .equals(pd.DatetimeIndex(trades_oos["EntryTime"]))):
         raise ValueError("i trade della cassaforte non tornano con le sue barre.")
-    cache_tutto = Cache(pezzo.df, LIMITE_CACHE_MB)
+    cache_tutto = Cache(pezzo.df, LIMITE_CACHE_MB, comune)
     if segnali is not None:
         from .ml import metti_maschera
         metti_maschera(cache_tutto, st, segnali)
@@ -203,11 +207,13 @@ def apri_sessione(esito, id_strategia: str, moneta: str):
 @contextlib.contextmanager
 def sessioni(esito, id_strategia: str):
     """{symbol: Sessione} per tutte le monete della lista, dentro un blocco `with`: all'uscita, anche dopo un errore,
-    chiudi(s) per ognuna."""
+    chiudi(s) per ognuna. Le cache di tutte le sessioni (in-sample e tutto, per moneta) hanno un tetto solo,
+    LIMITE_CACHE_MB in tutto (docs/91 D5)."""
     aperte = {}
+    comune = MemoriaComune(LIMITE_CACHE_MB)
     try:
         for m in esito.config["monete"]:
-            aperte[m] = apri_sessione(esito, id_strategia, m)
+            aperte[m] = apri_sessione(esito, id_strategia, m, comune)
         yield aperte
     finally:
         for s in aperte.values():

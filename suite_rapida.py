@@ -35,13 +35,19 @@ Come si lancia (dalla cartella del progetto; non serve PYTHONIOENCODING)
 
 Alla fine stampa «SUITE RAPIDA: n/n suite superate» (o «SUITE COMPLETA»).
 Una suite e' superata se la sua ultima riga RISULTATO e' «n/n».
+
+Gli indicatori salvati della fabbrica (11/12/2026, docs/91 §2): ogni suite ha
+la sua cartella temporanea (variabile TSC_INDICATORI), cancellata alla fine,
+cosi' le suite non condividono file e non toccano dati_indicatori/ del progetto.
 """
 from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -163,8 +169,12 @@ def scegli(cambiati: set[str], secondi: float) -> tuple[list[str], list[str], st
 
 def lancia(nome: str, ambiente: dict) -> tuple[str, bool, str, float]:
     t0 = time.perf_counter()
-    r = subprocess.run([sys.executable, f"{nome}.py"], cwd=QUI, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", env=ambiente)
+    indicatori = tempfile.mkdtemp(prefix=f"indicatori_{nome}_")     # docs/91 §2: una cartella per suite
+    try:
+        r = subprocess.run([sys.executable, f"{nome}.py"], cwd=QUI, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", env={**ambiente, "TSC_INDICATORI": indicatori})
+    finally:
+        shutil.rmtree(indicatori, ignore_errors=True)
     dt = time.perf_counter() - t0
     righe = [m for m in RISULTATO.finditer(r.stdout)]
     if not righe:

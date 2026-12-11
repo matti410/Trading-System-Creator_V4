@@ -188,6 +188,7 @@ def esegui() -> int:
             _volume_comprato(radice)
             _c2(radice, r, st)
             _s3(radice)
+            _velocita(radice)
     finally:
         registro.adesso = registro_adesso
         vf._scarica = scarica_vero
@@ -738,6 +739,117 @@ def _s3(radice):
           and isinstance(e, ValueError) and "portafoglio è vuoto" in str(e) and prove == len(st.classifica) > 0
           and _prove_studio(st) == prove, repr(e)[:200])
 
+
+
+# ------------------------------------------------------------------ docs/91 §2–§3 (F1, F2): il flusso prima e dopo
+def _dati_confrontabili(x):
+    """Solo i dati (tabelle, numeri, testi) di un'uscita di cella: niente figure o altri oggetti."""
+    if isinstance(x, dict):
+        return {k: _dati_confrontabili(v) for k, v in x.items() if _e_dato(v)}
+    if isinstance(x, (list, tuple)):
+        return type(x)(_dati_confrontabili(v) for v in x if _e_dato(v))
+    return x
+
+
+def _e_dato(v) -> bool:
+    return v is None or isinstance(v, (dict, list, tuple, pd.DataFrame, pd.Series, np.ndarray, str, bool, int, float,
+                                       np.integer, np.floating, np.bool_))
+
+
+def _giro(radice, nome, processi):
+    """Le celle 1, 2, 3, 5, 7, 8 e 9 su una cartella nuova con gli stessi dati: tabelle, trade, file della fabbrica."""
+    d = os.path.join(radice, nome)
+    sintetici.scrivi_storico(d, SPOT, "M15", _mercato())
+    with _cella_1():
+        st = _zitto(vf.classifica, d, "BYBIT", "SPOT", "ETH", "M15", orizzonte=16, processi=processi)
+    pf = _zitto(vf.curva, st, quanti_long=2, quanti_short=0)
+    r = _zitto(vf.ricerca, pf, orizzonte_long=16, orizzonte_short=8, data=DATA)
+    tab = _zitto(vf.strategie_rimaste, r)
+    c = _zitto(vf.cassaforte, r, "tutte le scelte")
+    numero = int(tab[tab["esito"] == "scelta"]["numero"].iloc[0])
+    out = _zitto(vf.mm_e_stress, r, numero, simulazioni=200, simulazioni_stress=500)
+    with open(out["percorso"], "rb") as f:
+        mm_json = f.read()
+    fatte = _zitto(vf.schede, r)
+    schede = {}
+    for m, j in fatte:
+        for x in (m, j):
+            with open(x, "rb") as f:
+                schede[os.path.basename(x)] = f.read()
+    foto = {}
+    for cartella, _, nomi in os.walk(os.path.join(d, "fabbrica")):
+        for n in nomi:
+            with open(os.path.join(cartella, n), "rb") as f:
+                byte = f.read()
+            if n == vf.FILE_RIEPILOGO:      # la durata della ricerca in secondi cambia a ogni lancio: fuori dal confronto
+                byte = json.dumps({k: v for k, v in json.loads(byte).items() if k != "durata_s"}).encode("utf-8")
+            foto[os.path.relpath(os.path.join(cartella, n), d)] = byte
+    return {"tabelle": (st.classifica, pf.curva, r.passo_1, r.passo_2, r.sopravvissute, r.selezione.tabella, tab,
+                        c.tabella, c.per_moneta), "trade": c.trade, "conto": r.conto, "imbuto": r.imbuto,
+            "mm_json": mm_json, "mm": _dati_confrontabili({k: out[k] for k in ("mm", "stress")}), "schede": schede,
+            "foto": foto, "r": r, "numero": numero}
+
+
+def _velocita(radice):
+    print("\nIndicatori salvati e Monte Carlo con numba (docs/91 §2–§3): il flusso intero, prima e dopo")
+    import engine.money_management as mm_mod
+    from engine.fabbrica import dati as dati_mod
+    from test_money_management import montecarlo_giorni_di_prima, uguali_profondo
+    prima_env = os.environ.get(dati_mod.VARIABILE_CARTELLA)
+    os.environ[dati_mod.VARIABILE_CARTELLA] = os.path.join(radice, "indicatori_velocita")   # vuota: si parte da zero
+    vero_calcolo, calcoli = dati_mod.indicatori_fabbrica, []
+
+    def contato(grezzo):
+        calcoli.append(len(grezzo))
+        return vero_calcolo(grezzo)
+
+    dati_mod.indicatori_fabbrica = contato
+    giri = {}
+    try:
+        for nome, processi in (("calcolati", 1), ("riletti", 1), ("riletti_3_processi", 3)):
+            n = len(calcoli)
+            giri[nome] = _giro(radice, nome, processi)
+            giri[nome]["calcoli"] = len(calcoli) - n
+        # la cella 8 del primo giro con il Monte Carlo di prima (numpy): stesso riassunto, stesse tabelle
+        g = giri["calcolati"]
+        vero_mc = mm_mod._montecarlo_giorni
+        mm_mod._montecarlo_giorni = montecarlo_giorni_di_prima
+        try:
+            out = _zitto(vf.mm_e_stress, g["r"], g["numero"], simulazioni=200, simulazioni_stress=500)
+        finally:
+            mm_mod._montecarlo_giorni = vero_mc
+        with open(out["percorso"], "rb") as f:
+            mm_prima = f.read()
+        mm_tab_prima = _dati_confrontabili({k: out[k] for k in ("mm", "stress")})
+    finally:
+        dati_mod.indicatori_fabbrica = vero_calcolo
+        if prima_env is None:
+            os.environ.pop(dati_mod.VARIABILE_CARTELLA, None)
+        else:
+            os.environ[dati_mod.VARIABILE_CARTELLA] = prima_env
+    a, b, c3 = giri["calcolati"], giri["riletti"], giri["riletti_3_processi"]
+
+    def uguali(x, y, foto=True):
+        return (uguali_profondo(x["tabelle"], y["tabelle"]) and uguali_profondo(x["trade"], y["trade"])
+                and uguali_profondo(x["conto"], y["conto"]) and x["imbuto"] == y["imbuto"]
+                and x["mm_json"] == y["mm_json"] and uguali_profondo(x["mm"], y["mm"]) and x["schede"] == y["schede"]
+                and (not foto or x["foto"] == y["foto"]))
+
+    diversi_3 = sorted(k for k in set(a["foto"]) | set(c3["foto"]) if a["foto"].get(k) != c3["foto"].get(k))
+    check("V1. (docs/91 §2, F1) il flusso intero, celle 1→9: la prima volta gli indicatori si calcolano e si salvano, "
+          "la seconda (cartella dei dati nuova, stessi dati) si rileggono tutti: stesse tabelle, stessi trade, stesse "
+          "prove nel conto, stesso riassunto della 8, stesse schede, ogni file della fabbrica identico al bit (in "
+          "riepilogo.json tranne la durata in secondi)",
+          a["calcoli"] > 0 and b["calcoli"] == 0 and uguali(a, b),
+          f"calcoli: {a['calcoli']} la prima volta, {b['calcoli']} la seconda; {len(a['foto'])} file")
+    check("V2. lo stesso con 3 processi (ogni processo legge da sé il file degli indicatori): stessi risultati; fra i "
+          "file della fabbrica cambiano solo quelli che scrivono il numero dei processi",
+          c3["calcoli"] == 0 and uguali(a, c3, foto=False) and all(k.endswith("config.json") for k in diversi_3),
+          f"diversi: {diversi_3}")
+    check("V3. (docs/91 §3, F2) la cella 8 con il Monte Carlo di prima (numpy) e con il nucleo numba: lo stesso "
+          "riassunto mm/<strategia>.json byte per byte e le stesse tabelle (percentuale, calibrazione, storia vera, "
+          "banda, controllo, stress test), al bit", mm_prima == a["mm_json"] and uguali_profondo(mm_tab_prima, a["mm"]),
+          f"{len(a['mm_json'])} byte")
 
 if __name__ == "__main__":
     sys.exit(esegui())

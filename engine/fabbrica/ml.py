@@ -308,10 +308,10 @@ def metti_segnali(vl, config: dict, strategie, inizio=None) -> dict:
 def _valutatore_ricerca(config: dict, pezzi):
     from types import SimpleNamespace
 
-    from .dati import imposta_mercato_crypto, indicatori_fabbrica
+    from .dati import imposta_mercato_crypto, indicatori_pezzo
     from .selezione import valutatore_lista
     imposta_mercato_crypto()
-    p = {m: SimpleNamespace(df=indicatori_fabbrica(pezzi[m].ricerca), inizio=0, costi=pezzi[m].costi("ricerca"))
+    p = {m: SimpleNamespace(df=indicatori_pezzo(pezzi[m], "ricerca"), inizio=0, costi=pezzi[m].costi("ricerca"))
          for m in config["monete"]}
     return valutatore_lista(config, p)
 

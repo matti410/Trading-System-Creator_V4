@@ -13,8 +13,8 @@ Kelly (cap. 2-3) e optimal f (cap. 4.2) sono solo numeri di riferimento.
 
 QUESTO MODULO NON SA NIENTE DI FOREX
 ------------------------------------
-Usa solo numpy e pandas e non importa niente da engine/: si copia identico nel
-repo crypto. Lavora su una TABELLA DI TRADE, una riga per trade in ordine di
+Usa solo numpy, pandas e numba (dal 11/12/2026, docs/91 F2: il nucleo del
+Monte Carlo a giorni) e da engine/ solo montecarlo.gruppi_giorni. Lavora su una TABELLA DI TRADE, una riga per trade in ordine di
 uscita, con queste colonne (le costruisce l'adattatore del repo, nel V4
 engine/mm_adattatore.py):
 
@@ -70,6 +70,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from numba import njit
 
 # esito di ogni trade
 OK = "ok"
@@ -522,7 +523,7 @@ def _montecarlo_giorni(tabella, capitale, frazioni, n_trade, n_sim, limiti, seed
     if indici is None:
         rng = np.random.default_rng(seed)
         indici = rng.integers(0, G.n, size=(int(n_sim), int(n_trade)))
-    indici = np.where(np.asarray(indici) < 0, G.n, np.asarray(indici))
+    indici = np.ascontiguousarray(np.where(np.asarray(indici) < 0, G.n, np.asarray(indici)), dtype=np.int64)
     m, k = indici.shape
     n_trade = int(n_trade)
     ok = np.isfinite(rischio) & (rischio > 0)
@@ -531,52 +532,23 @@ def _montecarlo_giorni(tabella, capitale, frazioni, n_trade, n_sim, limiti, seed
         soglia_blocco = float(np.median((minimo * rischio * v_in)[ok])) if ok.any() else np.nan
     else:
         rischio_med = float(np.median(rischio[ok] * v_in[ok])) if ok.any() else np.nan
+    n = len(tabella)
+    lim = [x for nome in ("minimo", "passo", "massimo", "leva") for x in _per_riga(limiti, nome, n)]
+    colonne = [np.ascontiguousarray(x, dtype=np.float64) for x in (pips, rischio, v_in, v_out)]
+    ha_noz = noz is not None
+    noz_c = np.ascontiguousarray(noz if ha_noz else np.zeros(n), dtype=np.float64)
     risultati = {}
-    righe = np.arange(m)
     for f in np.atleast_1d(frazioni):
         f = float(f)
-        c = np.full(m, float(capitale))
-        picco = c.copy()
-        dd = np.zeros(m)
+        c = np.empty(m)
+        dd = np.empty(m)
         saltati = np.zeros(m, dtype=int)
         leva = np.zeros(m, dtype=int)
-        chiusi = np.zeros(m, dtype=np.int64)
-        g_aperto = np.zeros((m, max(G.posti, 1)))
-        n_aperto = np.zeros((m, max(G.posti, 1)))
-        aperto = np.zeros(m)
-        storia = np.full((m, n_trade + 1), np.nan) if percorsi else None
-        if percorsi:
-            storia[:, 0] = c
-        for t in range(k):
-            attivi = chiusi < n_trade
-            if not attivi.any():
-                break
-            d = indici[:, t]
-            fino = int(G.eventi[d[attivi]].max())
-            for e in range(fino):
-                tipo = G.tipo[d, e]
-                ap = attivi & (tipo == 1)
-                if ap.any():
-                    s_, r_, p_ = righe[ap], G.riga[d[ap], e], G.posto[d[ap], e]
-                    lt, cod = _lotti(c[s_], f, rischio[r_], v_in[r_], None if noz is None else noz[r_],
-                                     _limiti_di(limiti, r_), aperto=aperto[s_])
-                    g_aperto[s_, p_] = lt * pips[r_] * v_out[r_]
-                    n_aperto[s_, p_] = lt * noz[r_] if noz is not None else 0.0
-                    aperto[s_] = aperto[s_] + n_aperto[s_, p_]
-                    saltati[s_] += np.isin(cod, _SALTATI)
-                    leva[s_] += np.isin(cod, _LEVA)
-                ch = attivi & (tipo == 2)
-                if ch.any():
-                    s_, p_ = righe[ch], G.posto[d[ch], e]
-                    c[s_] = np.maximum(c[s_] + g_aperto[s_, p_], 0.0)
-                    aperto[s_] = aperto[s_] - n_aperto[s_, p_]
-                    picco[s_] = np.maximum(picco[s_], c[s_])
-                    with np.errstate(divide="ignore", invalid="ignore"):
-                        dd[s_] = np.maximum(dd[s_], np.where(picco[s_] > 0, (picco[s_] - c[s_]) / picco[s_], 0.0))
-                    chiusi[s_] += 1
-                    if percorsi:
-                        storia[s_, chiusi[s_]] = c[s_]
-                    attivi = chiusi < n_trade
+        # una sequenza che finisce prima (un tratto di storia vera corto) tiene l'ultimo capitale: lo fa il nucleo
+        storia = np.full((m, n_trade + 1), np.nan) if percorsi else np.empty((0, 0))
+        _mc_giorni_nb(indici, n_trade, float(capitale), f, *colonne, ha_noz, noz_c, *lim,
+                      G.tipo, G.riga, G.posto, G.eventi, max(G.posti, 1),
+                      c, dd, saltati, leva, bool(percorsi), storia)
         if isinstance(minimo, np.ndarray):
             bloccato = c * f < soglia_blocco - 1e-12 if np.isfinite(soglia_blocco) else c <= 0
         elif minimo is not None and np.isfinite(rischio_med):
@@ -586,9 +558,132 @@ def _montecarlo_giorni(tabella, capitale, frazioni, n_trade, n_sim, limiti, seed
         risultati[f] = {"finale": c, "drawdown_pct": dd * 100.0, "saltati": saltati,
                         "leva": leva, "bloccato": bloccato}
         if percorsi:
-            # una sequenza che finisce prima (un tratto di storia vera corto) tiene l'ultimo capitale
-            risultati[f]["percorsi"] = pd.DataFrame(storia.T).ffill().to_numpy().T
+            risultati[f]["percorsi"] = storia
     return risultati
+
+
+def _per_riga(limiti, nome: str, n: int) -> tuple:
+    """(c'è, valori per riga) di un limite dei lotti, per il nucleo: un numero solo diventa lo stesso numero su ogni
+    riga (stesso valore, stessi conti); None = assente."""
+    v = _limite(limiti, nome)
+    if v is None:
+        return False, np.zeros(n)
+    if isinstance(v, np.ndarray):
+        return True, np.ascontiguousarray(v, dtype=np.float64)
+    return True, np.full(n, v)
+
+
+# ------------------------------------------------------------------ il nucleo compilato (docs/91 §3, F2)
+# Le operazioni di _lotti e del ciclo di _montecarlo_giorni di prima, una simulazione alla volta, nello stesso ordine:
+# niente fastmath, niente somme riordinate. np.maximum come numpy (tiene il NaN), np.round(x, 10) come numpy
+# (moltiplica per 10^10, arrotonda all'intero pari, divide), divisioni per zero come numpy (error_model="numpy").
+@njit(cache=True, error_model="numpy")
+def _massimo_nb(a, b):
+    if a >= b or a != a:
+        return a
+    return b
+
+
+@njit(cache=True, error_model="numpy")
+def _giu_nb(x, ha_passo, passo):
+    if not ha_passo:
+        return x
+    return np.rint(np.floor(x / passo + 1e-9) * passo * 1e10) / 1e10
+
+
+@njit(cache=True, error_model="numpy")
+def _lotti_nb(capitale, f, rischio_unita, valore, ha_noz, nozionale, ha_min, minimo, ha_passo, passo,
+              ha_max, massimo, ha_leva, leva, aperto):
+    rischio_usd = rischio_unita * valore
+    ignoto = (not np.isfinite(rischio_usd)) or rischio_usd <= 0
+    if ignoto:
+        grezzi = 0.0
+    else:
+        grezzi = _massimo_nb(capitale, 0.0) * f / rischio_usd
+    lotti = _giu_nb(grezzi, ha_passo, passo)
+    codice = 0
+    if ha_min and lotti < minimo - 1e-12:
+        codice = 3
+    if ha_max and codice == 0 and lotti > massimo:
+        lotti = _giu_nb(massimo, ha_passo, passo)
+        codice = 2
+    if ha_leva and ha_noz:
+        disponibile = _massimo_nb(capitale, 0.0) * leva
+        disponibile = _massimo_nb(disponibile - aperto, 0.0)
+        if nozionale > 0:
+            tetto = _giu_nb(disponibile / nozionale, ha_passo, passo)
+        else:
+            tetto = _giu_nb(np.inf, ha_passo, passo)
+        if codice != 3 and lotti > tetto + 1e-12:
+            lotti = tetto
+            if ha_min and lotti < minimo - 1e-12:
+                codice = 4
+            else:
+                codice = 1
+    if ignoto:
+        codice = 5
+    if codice == 3 or codice == 4 or codice == 5:
+        lotti = 0.0
+    return lotti, codice
+
+
+@njit(cache=True, error_model="numpy")
+def _mc_giorni_nb(indici, n_trade, capitale, f, pips, rischio, v_in, v_out, ha_noz, noz,
+                  ha_min, minimo, ha_passo, passo, ha_max, massimo, ha_leva, leva,
+                  tipo, riga, posto, eventi, posti, finale, dd_out, saltati, leva_out, percorsi, storia):
+    m, k = indici.shape
+    g_aperto = np.zeros(posti)
+    n_aperto = np.zeros(posti)
+    for s in range(m):
+        c = capitale
+        picco = c
+        dd = 0.0
+        chiusi = 0
+        aperto = 0.0
+        sa = 0
+        le = 0
+        g_aperto[:] = 0.0
+        n_aperto[:] = 0.0
+        if percorsi:
+            storia[s, 0] = c
+        for t in range(k):
+            if chiusi >= n_trade:
+                break
+            d = indici[s, t]
+            for e in range(eventi[d]):
+                if chiusi >= n_trade:
+                    break
+                ti = tipo[d, e]
+                if ti == 1:
+                    r = riga[d, e]
+                    p = posto[d, e]
+                    lt, cod = _lotti_nb(c, f, rischio[r], v_in[r], ha_noz, noz[r], ha_min, minimo[r],
+                                        ha_passo, passo[r], ha_max, massimo[r], ha_leva, leva[r], aperto)
+                    g_aperto[p] = lt * pips[r] * v_out[r]
+                    n_aperto[p] = lt * noz[r] if ha_noz else 0.0
+                    aperto = aperto + n_aperto[p]
+                    if cod == 3 or cod == 4 or cod == 5:
+                        sa += 1
+                    if cod == 1 or cod == 4:
+                        le += 1
+                elif ti == 2:
+                    p = posto[d, e]
+                    c = _massimo_nb(c + g_aperto[p], 0.0)
+                    aperto = aperto - n_aperto[p]
+                    picco = _massimo_nb(picco, c)
+                    x = (picco - c) / picco if picco > 0 else 0.0
+                    dd = _massimo_nb(dd, x)
+                    chiusi += 1
+                    if percorsi:
+                        storia[s, chiusi] = c
+        finale[s] = c
+        dd_out[s] = dd
+        saltati[s] = sa
+        leva_out[s] = le
+        if percorsi:                      # come pandas ffill: un vuoto prende l'ultimo capitale scritto
+            for j in range(1, storia.shape[1]):
+                if storia[s, j] != storia[s, j]:
+                    storia[s, j] = storia[s, j - 1]
 
 
 def calibra(tabella: pd.DataFrame, capitale: float, drawdown_max_pct: float, n_trade: int,
