@@ -259,6 +259,23 @@ Con un numero solo il tempo è quello di oggi.
 **Picco stimato: circa 5 GB** (sta su Colab, 12 GB). Cresce con il numero di trade del portafoglio, non con il numero
 di strategie in sé.
 
+**Misure (11/12, sul PC, codice di questa PR).** Dati veri: la ricerca `20261211_afc072988289` di Mattia (Binance
+perpetual BTC, ETH, XRP, SOL, ADA, M30), su una copia, senza toccare il suo conto e il suo registro. Parametri della
+cella: 10.000 $, drawdown 20 %, 1 anno, rischio fisso, leva 0, simulazioni piene. Ogni misura gira in un processo nuovo,
+con la cassaforte già aperta; il picco è la memoria del processo durante la sola cella 8.
+
+| cella 8 | strategie | trade in selezione | trade fuori campione | tempo | picco di memoria |
+|---|---|---|---|---|---|
+| main di oggi, «1» | 1 | 274 | 464 | 48 s | 1,41 GB |
+| questa PR, «1» | 1 | 274 | 464 | 46 s | 1,42 GB |
+| questa PR, «tutte» | 10 | 2.908 | 4.990 | 2 min 13 s | 4,26 GB |
+
+- Con «1» il riassunto `mm/<strategia>.json` è **identico byte per byte** a quello del codice di main, a parte la riga
+  `quando`, l'ora del lancio.
+- Con 10 strategie il tempo è 2 min 13 s, meno della stima (7–8 min): la parte che costa di più non cresce di 10
+  volte. Il picco, 4,26 GB, è sotto la stima (circa 5 GB).
+- Riaprire la cassaforte, prima della cella 8, costa 24–62 s: è il tempo della cella 7, che non cambia.
+
 ## §8 · Le domande per Mattia e le decisioni (11/12)
 
 | # | Domanda | Consiglio | Decisione di Mattia |
