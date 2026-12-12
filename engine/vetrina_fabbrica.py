@@ -1032,13 +1032,13 @@ def ml(r, soglia_long=None, soglia_short=None) -> dict:
         ml_mod.metti_segnali(vl, cfg, nuove, inizio)
         gia = {x["id_strategia"] for x in dati["strategie"]}
         for s in nuove:
-            riga = ml_mod.riga_strategia(s, vl.valuta(s), config)
-            if riga["id_strategia"] not in gia:
-                dati["strategie"].append(riga)
-                gia.add(riga["id_strategia"])
+            strat = ml_mod.riga_strategia(s, vl.valuta(s), config)
+            if strat["id_strategia"] not in gia:
+                dati["strategie"].append(strat)
+                gia.add(strat["id_strategia"])
             prove.aggiungi([{"id_ricerca": r.id_ricerca, "pezzo": "selezione", "fase": ml_mod.FASE,
-                             "teoria": riga["teoria"], "id_strategia": riga["id_strategia"], "trade": riga["trade"],
-                             "ev_atr": riga["ev_atr"], "t": riga["t"]}])
+                             "teoria": strat["teoria"], "id_strategia": strat["id_strategia"], "trade": strat["trade"],
+                             "ev_atr": strat["ev_atr"], "t": strat["t"]}])
         ml_mod.scrivi(r.cartella, dati)
     riga.chiudi()
     num = numerate(r)
