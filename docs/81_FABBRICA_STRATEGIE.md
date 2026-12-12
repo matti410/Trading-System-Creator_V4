@@ -49,7 +49,7 @@ e indicatore TradingView sono fuori da questo incarico.
 - **Strategia:** una teoria con tutti i valori.
 - **H teorico (08/12, `docs/89`):** il numero di barre a cui la cella 1 misura ogni trigger nella classifica (di base 21).
 - **Classifica (08/12):** per ogni trigger (del catalogo e generato) e lato, sul solo pezzo di ricerca di tutte le monete
-  insieme: gli eventi e il guadagno medio prima dei costi a H teorico barre, in ATR con i bp accanto; il costo medio
+  insieme: gli eventi e il guadagno medio prima dei costi a H teorico barre, in ATR con la % accanto (i bp nei file); il costo medio
   (commissione e un passo di prezzo) accanto, solo da leggere. Per lato, dal più alto. Ogni trigger e lato misurato è una
   prova nel conto. Accanto a ogni riga, da leggere: quante barre ha in comune con il trigger più simile fra quelli sopra.
 - **Portafoglio (08/12):** i primi trigger sopra zero della classifica, per lato; Mattia scrive quanti (0 = il lato non
@@ -87,7 +87,8 @@ e indicatore TradingView sono fuori da questo incarico.
 - **Lista di monete (20/11, `docs/82` §14):** le monete su cui si prova ogni strategia, insieme, con le stesse date; i
   trade di tutte vanno in un solo elenco. Una moneta più giovane ha solo meno barre.
 - **ATR (20/11):** quanto si muove di solito la moneta in un giorno (l'ATR giornaliero a 5 giornate chiuse noto al
-  segnale): nella fabbrica ogni trade e ogni evento della classifica si contano in ATR; i bp accanto, da leggere.
+  segnale): nella fabbrica ogni trade e ogni evento della classifica si contano in ATR; la % accanto, da leggere
+  (dal 12/12, `docs/93` D1: nel notebook e nelle schede `.md` la % = i bp ÷ 100; nei `.json` restano i bp).
 - **Trade sovrapposti (20/11):** due trade di qualunque moneta a meno di H barre sull'orologio comune contano per intero
   nell'incertezza del t.
 
@@ -135,12 +136,18 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
     alla curva fuori campione, dall'inizio della selezione alla fine della cassaforte; «senza MM» = la stessa cifra in
     dollari a ogni trade, su tutte le monete. Sul grafico del conto, solo da leggere, la linea «buy & hold, parti
     uguali» (10/12): il capitale diviso a parti uguali fra le monete, comprate alla chiusura della barra del primo
-    trade fuori campione e tenute, letto alla data di uscita di ogni trade (senza costi né funding).
+    trade fuori campione e tenute, letto alla data di uscita di ogni trade (senza costi né funding). Dal 12/12
+    (`docs/93` §9) si mostra meno, con gli stessi numeri: nel MM il rischio dei trade, la tabella di controllo e la
+    formula dei lotti in sezioni chiuse, senza «rischio contro stessa esposizione»; lo stress test in una riga, in
+    dollari (bp × la cifra a trade della linea «senza MM» ÷ 10.000), con sintesi, tabella di controllo e figure in
+    sezioni chiuse, senza esposizione, lotti consigliati e figura «Yardstick» (restano nel riassunto); la verifica in
+    una riga se ogni regola è OK, il dettaglio della moneta solo se una regola non lo è.
 12. **Scheda:** un `.md` e un `.json` per strategia: blocchi, regole in parole, valori, dati usati, prove contate, esito
     di ogni passo, la classifica e il portafoglio da cui viene. Dalla sola scheda si rifanno gli stessi trade.
 
 13. **Il ML** (cella 6, dal 09/12, `docs/89` §3 passi 12–16): un modello per lato impara sul pezzo di ricerca e dà una
-    probabilità a ogni evento del portafoglio in selezione; la tabella dei 10 decili per percentile è solo da leggere.
+    probabilità a ogni evento del portafoglio in selezione; la tabella per percentile («0–10» … «90–100», con «da qui
+    in su» = il netto medio con quella soglia, `docs/93` D5) è solo da leggere.
     Mattia scrive la soglia di percentile per lato: la strategia ML (trigger «ML», nessun filtro, uscita X0 a H del
     lato) entra quando il percentile è alla soglia o sopra, con i trade veri del motore e i costi veri, e prende il
     numero dopo quelli della 5; nessuna condizione di qualità, nessun altopiano. È una prova in selezione e una a ogni
@@ -175,10 +182,15 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
   · 3 La ricerca (H long, H short) · 4 L'imbuto · 5 Le strategie rimaste · 6 Il ML (soglia long, soglia short) ·
   7 La cassaforte · 8 MM, stress test e verifica dei trade · 9 Le schede.
 - **1 Dati e classifica:** timeframe da M1 a D1; i blocchi tolti su quel timeframe (e su Bybit i filtri di flusso) si
-  mostrano con il motivo e la cella prosegue; si ferma solo se mancano i dati o se non resta un trigger o un'uscita.
-- **5 Le strategie rimaste** (docs/92 §2, 11/12): nella tabella principale solo le «scelta», con la colonna «simili»
-  (quante altre strategie della sua famiglia passano la selezione; 0 = nessuna parente). Le «stessa famiglia», con il
-  numero della scelta che le rappresenta, e le scartate stanno in sezioni chiuse. I numeri sono quelli di sempre.
+  mostrano con il motivo, in una sezione chiusa, e la cella prosegue; si ferma solo se mancano i dati o se non resta un
+  trigger o un'uscita. Dal 12/12 (`docs/93` §2, §10): una riga che cambia mentre lavora e alla fine «Dati aggiornati al
+  … UTC, n monete»; i primi 20 per lato senza la regola (le regole dei trigger in una sezione chiusa); due grafici, long
+  e short, con il guadagno medio lordo dei primi 10 trigger a 1 … 2 × H barre e la tratteggiata del costo medio (non
+  sono prove).
+- **5 Le strategie rimaste** (docs/92 §2, 11/12; `docs/93` §6, 12/12): una tabella sola, con le «scelta», la regola
+  intera, i numeri della selezione (EV in ATR e in %) e la colonna «simili» (quante altre strategie della sua famiglia
+  passano la selezione; 0 = nessuna parente). Le «stessa famiglia» e le scartate non si mostrano più (i motivi di
+  scarto sono nell'imbuto); la tabella ritornata dalla funzione ha ancora tutte le righe. I numeri sono quelli di sempre.
 - **8 MM, stress test e verifica dei trade** (docs/92 §3, 11/12): il campo `numeri` («1», «1, 3, 5», «tutte» = le
   entrate in cassaforte). Un numero = una strategia, come prima, al bit. Più numeri = un portafoglio: i trade di tutte
   le strategie in un elenco solo, con la regola di più monete (due strategie sulla stessa moneta aprono tutte e due e il
@@ -188,11 +200,15 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
   cassaforte. Il riassunto: `mm/<id_strategia>.json` per una strategia (la scheda lo legge),
   `mm/portafoglio_1-3-5.json` per un portafoglio (la cella 9 non lo legge).
 - **L'imbuto è la figura principale:** trigger misurati → portafoglio → teorie del turno 1 → tenute → teorie del turno 2
-  → tenute → altopiano (teorie → reggono) → selezione → scelte → cassaforte, con il numero a ogni passo.
+  → tenute → altopiano (teorie → reggono) → selezione → scelte → cassaforte, con il numero a ogni passo. Dal 12/12
+  (`docs/93` §5) è un imbuto a trapezi a gradini uguali, con a ogni livello il numero grande e una frase semplice, il
+  colore del pezzo di dati (ricerca, selezione, cassaforte); la tabella dei passi non si mostra (la funzione la ritorna).
 - **Testi per un novizio del trading:**
-  - in testa un glossario (§2, più long/short, bp, costo, funding, drawdown, t, MM);
-  - ogni cella di codice è preceduta da una cella di massimo 6 righe: **Cosa fa** (una frase), **Come leggere**
-    (cosa guardare, con un esempio numerico), **Poi** (cosa fare);
+  - in testa un glossario (§2, più long/short, costo, funding, drawdown, t, MM; dal 12/12 senza bp, trade
+    sovrapposti, modello, teoria e budget, `docs/93` §1);
+  - ogni cella da 1 a 9 è preceduta da una cella di massimo 6 righe: **Cosa fa** (una frase), **Come leggere**
+    (cosa guardare, con un esempio numerico), **Poi** (cosa fare); sopra l'Avvio una riga sola;
+  - % al posto dei bp (`docs/93` D1);
   - nessuna sigla senza spiegarla la prima volta;
   - avvisi evidenti solo per ciò che non si può annullare.
 

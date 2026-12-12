@@ -13,7 +13,7 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 > collaudo, non come verdetto. Non si commenta se un sistema «tiene», non si propone di cambiare asset o approccio. La
 > decisione di ricerca è di Mattia.
 
-## Stato al 11/12/2026
+## Stato al 12/12/2026
 
 - **La fabbrica di strategie** (`81_FABBRICA_STRATEGIE.md`, notebook `Fabbrica_Strategie_Crypto.ipynb`) è il lavoro
   vivo: lavora su 5 monete insieme (Binance perp BTC, ETH, XRP, SOL, ADA) e decide l'ATR.
@@ -45,6 +45,12 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
   strategie in un conto solo, una percentuale sola, la tabella dei contributi, il riassunto in
   `mm/portafoglio_<numeri>.json`. Con un numero solo tutto come prima, al bit (foto in `foto_test/`). D1–D5 come i
   consigli (11/12).
+- **Pulizia del notebook, lavoro I** (`93_PULIZIA_NOTEBOOK.md`, decisioni di Mattia del 12/12; PR in bozza): si
+  cambia solo cosa si mostra, i numeri restano identici al bit (foto in `foto_test/`, con il testo del MM del Lab di
+  prima). % al posto dei bp nel notebook e nelle schede `.md` (i `.json` restano in bp); cella 1 con due grafici dei
+  primi 10 trigger per lato e le regole in una sezione chiusa; imbuto a trapezi; ML in percentili con «da qui in su»;
+  stress test in dollari; verifica in una riga quando tutto è OK; testi e glossario più corti. Il Lab cambia solo con
+  parametri facoltativi (`vista_corta`, `testo`).
 - **Notebook sospesi**, in `archivio/`: Lab Crypto, Grid Search, Mappa delle anomalie, Collaudo del catalogo, Lab
   broker. Non si mantengono e non si fanno prove di identità. I moduli di `engine/` restano tutti.
 - Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`, `lightgbm==4.7.0` (la cella Avvio li installa se mancano).
@@ -54,7 +60,8 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 - `docs/`: `00` (questo) e `00_ARCHIVIO` (riferimenti e storia), `02` criteri di giudizio, `10` e `11` dati, `20`
   condizioni di tempo, `21` collaudo del catalogo, `50` e `GUIDA_ANALISI_FONTI` fonti, `51` indicatori TradingView, `60`
   money management, `74` registro delle ipotesi, `81` la fabbrica, `86` flusso intraday, `88` e `89` flusso nuovo,
-  `91` velocità, `92` portafoglio nella cella 8, `93` quarantena e costi.
+  `91` velocità, `92` portafoglio nella cella 8, `93` quarantena e costi e, con lo stesso numero, `93` pulizia del
+  notebook.
 - `docs/archivio/`: le proposte e gli incarichi delle fasi chiuse (`61`–`73`, `75`–`80`, `81` confidenza, `82`, `83`,
   `87`). Ogni rimando a quei numeri, anche nel codice, vale per quella cartella.
 
