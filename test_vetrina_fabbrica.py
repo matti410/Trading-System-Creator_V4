@@ -192,6 +192,9 @@ def esegui() -> int:
             _velocita(radice)
             _foto_celle(radice)
             _portafoglio(radice, r)
+            _pulizia_cella_1(radice)
+            _pulizia_percentili()
+            _pulizia_cella_8(r)
     finally:
         registro.adesso = registro_adesso
         vf._scarica = scarica_vero
@@ -386,6 +389,10 @@ def _celle(radice):
           and not any(k.startswith("Le scartate") for k in chiuse) and len(di_quale) == len(tab[tab["esito"] == "stessa famiglia"])
           and list(tab["numero"]) == list(vf.numerate(r)["numero"]) and "simili" in tab.columns,
           f"simili {list(principale.get('simili', []))}, colonne {list(principale.columns)}")
+    sc = tab[tab["esito"] == "scelta"]
+    check("PU11. (D1) la cella 5: «EV selezione (%)» = l'EV in bp della tabella ritornata diviso 100, al bit",
+          len(principale) and np.array_equal(principale["EV selezione (%)"].to_numpy(),
+                                             sc["EV selezione (bp)"].to_numpy(dtype=float) / 100.0))
 
     print("\n7 · La cassaforte")
     prima = _registro_bytes(d)
@@ -399,7 +406,16 @@ def _celle(radice):
                   if len(fam) else True)
     check("15. numeri sbagliati (lettere, fuori tabella) o una strategia non «scelta»: errore; il registro non cambia",
           errore(lambda: vf.cassaforte(r, "uno")) and errore(lambda: vf.cassaforte(r, "99")) and non_scelta and _registro_bytes(d) == prima)
-    c = _zitto(vf.cassaforte, r, "tutte le scelte")
+    c, m7, c7, _, _ = _spia(vf.cassaforte, r, "tutte le scelte")
+    v7 = next((t for _, t in m7 if "EV cassaforte (%)" in t.columns), pd.DataFrame())
+    pm7 = next(iter(c7.get("Moneta per moneta (solo da leggere: la strategia vale per tutta la lista)", ())), ("", None))[1]
+    ordine = c.tabella.assign(n=c.tabella["id_strategia"].map(dict(zip(tab["id_strategia"], tab["numero"])))) \
+        .sort_values("n")
+    check("PU12. (D1, docs/93 voce 50) la cella 7: «La cassaforte · dal … al …»; «EV cassaforte (%)» e l'EV per moneta "
+          "in % = i bp ÷ 100, al bit", len(v7) and np.array_equal(v7["EV cassaforte (%)"].to_numpy(),
+                                                                 ordine["ev_bp"].to_numpy(dtype=float) / 100.0)
+          and pm7 is not None and np.array_equal(np.sort(pm7["EV cassaforte (%)"].to_numpy()),
+                                                 np.sort(c.per_moneta["ev_bp"].to_numpy(dtype=float) / 100.0)))
     scelte = list(tab[tab["esito"] == "scelta"]["id_strategia"])
     n_ingressi = len(_eventi(d, INGRESSO))
     check("16. «tutte le scelte»: entrano le scelte, un ingresso e un esito nel registro; niente gemello (docs/88 §2)",
@@ -879,6 +895,197 @@ def _velocita(radice):
           "banda, controllo, stress test), al bit", mm_prima == a["mm_json"] and uguali_profondo(mm_tab_prima, a["mm"]),
           f"{len(a['mm_json'])} byte")
 
+# ------------------------------------------------------------------ docs/93: la pulizia del notebook
+def _spia(funzione, *a, **k):
+    """(risultato, tabelle mostrate [(titolo, df)], sezioni chiuse {titolo: ((titolo, df), …)}, figure, testo stampato)
+    di una cella della fabbrica: _mostra, _dettaglio e plt.show presi al volo, il resto stampato."""
+    mostrate, chiuse, figure = [], {}, []
+    vero_m, vero_d, vero_show = vf._mostra, vf._dettaglio, plt.show
+    vf._mostra = lambda *t, **kk: mostrate.extend(t)
+    vf._dettaglio = lambda titolo, *t, **kk: chiuse.update({titolo: t})
+    plt.show = lambda *aa, **kk: figure.append(plt.gcf())
+    try:
+        out, testo = _parlato(funzione, *a, **k)
+    finally:
+        vf._mostra, vf._dettaglio, plt.show = vero_m, vero_d, vero_show
+    return out, mostrate, chiuse, figure, testo
+
+
+def _pulizia_cella_1(radice):
+    """(docs/93 §2, §3, §10) I grafici della cella 1, le tabelle senza «Regola» e in %, su un perpetual (long e short)
+    con la config standard intera."""
+    print("\n1 e 2 · I grafici della classifica, niente colonna «Regola», % al posto dei bp (docs/93)")
+    from engine.fabbrica.generatore import NOME_LATO
+    from engine.fabbrica.ricerca import curve_trigger
+    perp = "BINANCE_PERP_BTCUSDT"
+    d = os.path.join(radice, "pulizia_1")
+    df = _mercato(minuti=60)
+    sintetici.scrivi_storico(d, perp, "H1", df)
+    sintetici.scrivi_funding(d, perp, df)
+    H = 8
+    with _cella_1(blocchi=None):
+        st, m1, c1, fig1, testo = _spia(vf.classifica, d, "BINANCE", "PERP", "BTC", "H1", orizzonte=H, processi=1)
+    if isinstance(st, Exception):
+        check("PU0. la cella 1 su un perpetual sintetico gira", False, f"{st!r} {testo[-300:]}")
+        return
+    sopra = {lato: st.classifica[(st.classifica["lato"] == NOME_LATO[lato]) & (st.classifica["posto"] > 0)]
+             for lato in (1, -1)}
+    primi = {lato: list(sopra[lato].sort_values("posto")["blocco"].head(vf.NEI_GRAFICI)) for lato in (1, -1)}
+    linee = []
+    for f in fig1:
+        ax = f.axes[0]
+        curve = [l for l in ax.get_lines() if l.get_linestyle() == "-" and not l.get_label().startswith("_")]
+        linee.append({"titolo": ax.get_title(), "trigger": [l.get_label() for l in curve],
+                      "tratteggiate": sum(l.get_linestyle() == "--" for l in ax.get_lines()),
+                      "x": [list(l.get_xdata()) for l in curve]})
+    check("PU1. (docs/93 §10) la cella 1 ha due figure, long e short, ognuna con una linea per ciascuno dei primi 10 "
+          "trigger della classifica (nell'ordine, con la sigla in legenda) a 1 … 2 × H barre, e la tratteggiata del "
+          "costo medio", len(fig1) == 2 and [x["titolo"].split(" ·")[0] for x in linee] == ["long", "short"]
+          and all(len(x["trigger"]) == 10 for x in linee) and [x["trigger"] for x in linee] == [primi[1], primi[-1]]
+          and all(x["tratteggiate"] == 1 for x in linee)
+          and all(list(map(int, xs)) == list(range(1, 2 * H + 1)) for x in linee for xs in x["x"]),
+          f"{len(fig1)} figure, linee {[len(x['trigger']) for x in linee]}, sopra zero "
+          f"{[len(sopra[l]) for l in (1, -1)]}")
+    c = curve_trigger(st, primi)
+    a_h = []
+    for lato in (1, -1):
+        for n in primi[lato]:
+            riga = sopra[lato][sopra[lato]["blocco"] == n].iloc[0]
+            x = c[(c["lato"] == NOME_LATO[lato]) & (c["trigger"] == n) & (c["H"] == H)].iloc[0]
+            a_h.append(int(x["eventi"]) == int(riga["eventi"]) and np.isclose(x["lordo_atr"], riga["lordo_atr"],
+                                                                                  rtol=1e-9, atol=1e-12))
+    check("PU2. ogni linea all'H teorico vale quanto la riga della classifica (stessi eventi, stesso lordo in ATR); i "
+          "grafici non sono prove: nel conto solo i trigger misurati", a_h and all(a_h)
+          and _prove_studio(st) == len(st.classifica), f"{sum(a_h)}/{len(a_h)} all'H; prove {_prove_studio(st)}")
+    t0 = time.perf_counter()
+    with contextlib.redirect_stdout(io.StringIO()):
+        vf._grafici_classifica(st, primi)
+    plt.close("all")
+    secondi = time.perf_counter() - t0
+    intera = next((v for k, v in c1.items() if k.startswith("La classifica intera")), ())
+    tabelle_1 = [t for _, t in [*m1, *intera] if "posto" in t.columns]
+    regole = c1.get("Le regole dei trigger", ())
+    check("PU3. (docs/93 voce 17) le tabelle della classifica non hanno la colonna «Regola»; sotto, chiusa, «Le regole "
+          "dei trigger» con sigla e frase per i primi 20 di ogni lato",
+          tabelle_1 and not any("regola" in col.lower() for t in tabelle_1 for col in t.columns)
+          and len(intera) == 2 and len(regole) == 2
+          and all(list(t.columns) == ["trigger", "regola"] and len(t) == vf.MOSTRATI
+                  and all(isinstance(x, str) and len(x) > len(n) for n, x in zip(t["trigger"], t["regola"]))
+                  for _, t in regole),
+          f"{len(tabelle_1)} tabelle; i grafici costano {secondi:.1f} s")
+    lordo = st.classifica.set_index(["lato", "blocco"])["lordo_bp"]
+    pct = []
+    for titolo, t in m1:
+        if "lordo (%)" in t.columns:
+            lato = "long" if " long" in titolo else "short"
+            pct.append(np.array_equal(t["lordo (%)"].to_numpy(),
+                                      np.array([lordo[lato, n] for n in t["trigger"]], dtype=float) / 100.0))
+    check("PU4. (D1) nelle tabelle della cella 1 «lordo (%)» è il lordo in bp della classifica diviso 100, al bit",
+          pct and all(pct), f"{len(pct)} tabelle")
+    pf, m2, c2, fig2, _ = _spia(vf.curva, st, quanti_long=2, quanti_short=2)
+    tabelle_2 = [t for _, t in m2 if "posto" in t.columns]
+    numeri = dict(c2.get("La curva in numeri", ()))
+    netto = []
+    for lato in ("long", "short"):
+        x, t = pf.curva[pf.curva["lato"] == lato], numeri.get(lato)
+        netto.append(t is not None and list(t.columns) == ["barre", "netto (ATR)", "netto (%)"]
+                     and np.array_equal(t["netto (%)"].to_numpy(),
+                                        (x["lordo_bp"] - x["costo_bp"] - x["funding_bp"]).to_numpy() / 100.0)
+                     and np.array_equal(t["netto (ATR)"].to_numpy(),
+                                        (x["lordo_atr"] - x["costo_atr"] - x["funding_atr"]).to_numpy()))
+    tutti = c[c["trigger"] == "tutti"]
+    pf_2 = curve_trigger(st, {1: pf.portafoglio[1], -1: pf.portafoglio[-1]})
+    pf_2 = pf_2[pf_2["trigger"] == "tutti"].drop(columns="trigger").reset_index(drop=True)
+    check("PU5. (docs/93 §3) la cella 2: il portafoglio senza «Regola»; «La curva in numeri» chiusa con barre, netto "
+          "(ATR) e netto (%) = (lordo − costo − funding) in bp ÷ 100, al bit; la curva della 2 è il gruppo «tutti» dei "
+          "grafici della 1 con gli stessi trigger", len(tabelle_2) == 2 and len(fig2) == 1
+          and not any("regola" in col.lower() for t in tabelle_2 for col in t.columns) and all(netto)
+          and len(tutti) == 2 * 2 * H and pf_2.equals(pf.curva.reset_index(drop=True)),
+          f"{len(tabelle_2)} tabelle, netto {netto}")
+    plt.close("all")
+
+
+def _pulizia_percentili():
+    print("\n6 · Il ML in percentili con «da qui in su» (docs/93 D5)")
+    from engine.fabbrica import ml as ml_mod
+    g = np.random.default_rng(3)
+    p = g.uniform(0, 100, 600)
+    p[:5], p[5:9] = np.nan, [0.0, 10.0, 90.0, 100.0]
+    a = g.normal(0.01, 0.2, 600)
+    a[30] = np.nan
+    b = a * 97.0
+    t = ml_mod.tabella_percentili(p, a, b)
+    a_mano, netto = [], []
+    for k in range(10):
+        su = [a[i] for i in range(len(p)) if p[i] == p[i] and a[i] == a[i] and p[i] >= 10 * k]
+        a_mano.append(sum(su) / len(su))
+    dec = ml_mod.tabella_decili(p, a, b)
+    check("PU6. (D5) righe «0–10» … «90–100»; «da qui in su» = la media fatta a mano del netto in ATR dei casi con "
+          "percentile ≥ il limite basso della riga; netto (%) = netto in bp ÷ 100; casi e netto come i decili",
+          list(t["percentile"]) == [f"{10 * k}–{10 * k + 10}" for k in range(10)]
+          and np.allclose(t["da qui in su (ATR)"].to_numpy(), a_mano, rtol=1e-12, atol=0)
+          and np.array_equal(t["netto (%)"].to_numpy(), dec["netto_bp"].to_numpy() / 100.0)
+          and list(t["casi"]) == list(dec["casi"]) and np.array_equal(t["netto (ATR)"], dec["netto_atr"]),
+          f"da qui in su {np.round(a_mano, 4).tolist()[:3]} …")
+
+
+def _pulizia_cella_8(r):
+    """(docs/93 §9) Stress test in dollari e verifica in una riga, sulla ricerca del flusso principale."""
+    print("\n8 · Stress test in dollari e verifica in una riga (docs/93 §9)")
+    from engine import vetrina_verifica
+    from engine.fabbrica import sessione as ses_mod
+    numero = vf.numeri_portafoglio(r, "tutte")[0][0]
+    chiuse = {}
+    vero_d = vetrina._dettaglio
+    vetrina._dettaglio = lambda titolo, *t, **k: chiuse.update({titolo: dict(t)})
+    try:
+        out, testo = _parlato(vf.mm_e_stress, r, str(numero), simulazioni=200, simulazioni_stress=500)
+    finally:
+        vetrina._dettaglio = vero_d
+        plt.close("all")
+    if isinstance(out, Exception):
+        check("PU7. la cella 8 gira", False, repr(out))
+        return
+    cifra = ses_mod.cifra_stress(out["mm"])
+    mostrata = chiuse.get("Stress test in numeri", {}).get("Tabella di controllo per il live")
+    bp = pd.DataFrame(out["stress"]["controllo"])
+    ok = cifra is not None and mostrata is not None
+    if ok:
+        for nome in ("Risultato tipico", "Drawdown tipico", "Drawdown da allarme"):
+            ok = ok and np.allclose(mostrata[f"{nome} ($)"].to_numpy(), bp[f"{nome} (bp)"].to_numpy() * cifra / 10_000,
+                                    rtol=1e-12, atol=0)
+        ok = ok and "Esposizione" not in "".join(mostrata.columns) and "otti" not in "".join(mostrata.columns)
+    check("PU7. (docs/93 voce 65) lo stress test in dollari: ogni importo della tabella di controllo = bp × la cifra a "
+          "trade del conto senza MM ÷ 10.000; niente esposizione né lotti; la riga aperta dice il caso sfortunato in $",
+          ok and "nel caso sfortunato, 1 su 20, il calo arriva a " in testo and "Yardstick" not in testo,
+          f"cifra {cifra}, colonne {list(mostrata.columns) if mostrata is not None else None}")
+    monete = len({m for m in out["verifica"]["regole"]["moneta"]})
+    trade = sum(len(c["registro"]) for s in out["sessioni"].values() for c in (getattr(s, "controlli", None) or {}).values()) \
+        if "sessioni" in out else None
+    righe = [x for x in testo.splitlines() if x.startswith("Verifica")]
+    check("PU8. (docs/93 voce 67) la verifica con tutte le regole OK è una riga sola, senza il dettaglio della moneta",
+          (out["verifica"]["regole"]["Esito"] == "OK").all() and len(righe) == 1
+          and righe[0].startswith(f"Verifica: tutte le regole OK, {monete} moneta, ")
+          and "controllo automatico" not in testo, f"{righe} {trade}")
+    vero_lab = vetrina_verifica.verifica_trade
+
+    def forzata(*a, **k):
+        x = vero_lab(*a, **k)
+        x["regole"] = x["regole"].copy()
+        x["regole"].loc[x["regole"].index[0], "Esito"] = "DA GUARDARE"
+        return x
+
+    vetrina_verifica.verifica_trade = forzata
+    try:
+        out2, testo2 = _parlato(vf.mm_e_stress, r, str(numero), simulazioni=200, simulazioni_stress=500)
+    finally:
+        vetrina_verifica.verifica_trade = vero_lab
+        plt.close("all")
+    check("PU9. con una regola forzata a non OK la verifica mostra il dettaglio della moneta (controllo automatico) e "
+          "non dice «tutte le regole OK»", not isinstance(out2, Exception) and "ETH · controllo automatico" in testo2
+          and "tutte le regole OK" not in testo2, testo2[testo2.find("Verifica"):][:200])
+
+
 # ------------------------------------------------------------------ docs/92 §6: la foto delle celle 5, 8 e 9
 FOTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "foto_test", "celle_5_8_9.pkl")
 
@@ -897,6 +1104,36 @@ def _senza_commit(schede: dict) -> dict:
     schema = rb'(Software: commit |"software": ")[0-9a-f]{40}'
     return {k: re.sub(schema, rb"\g<1><commit>", v) for k, v in schede.items()}
 
+
+LAB_MM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "foto_test", "lab_mm_testo.txt")
+
+
+def _testo_mm_lab(r, numero) -> str:
+    """
+    (docs/93 §11) Il testo del money management del Lab, vetrina.money_management_trade con i suoi valori di default
+    (vista_corta=False), sulla strategia `numero` della ricerca `r`: la fabbrica passa vista_corta=True, qui si toglie.
+    La foto (foto_test/lab_mm_testo.txt) è stata scritta con il codice di main 291d12f, prima del parametro.
+    """
+    from engine.fabbrica import sessione as ses
+    vero = vetrina.money_management_trade
+
+    def lab(*a, **k):
+        k.pop("vista_corta", None)
+        return vero(*a, **k)
+
+    membri = vf.numeri_portafoglio(r, str(numero))
+    buf = io.StringIO()
+    vetrina.money_management_trade = lab
+    try:
+        with ses.sessioni_portafoglio(vf.esito_cassaforte(r), [i for _, i in membri]) as gg:
+            tutte = {(i, m): s for i, g in gg.items() for m, s in g.items()}
+            with contextlib.redirect_stdout(buf):
+                ses.money_management(tutte, capitale=10_000.0, drawdown_max_pct=20.0, anni=1.0,
+                                     modello="rischio fisso", leva=0, simulazioni=200)
+    finally:
+        vetrina.money_management_trade = vero
+        plt.close("all")
+    return buf.getvalue()
 
 
 def _foto_celle(radice):
@@ -925,12 +1162,31 @@ def _foto_celle(radice):
           oggi["mm_json"] == foto["mm_json"] and _come_la_foto(foto["mm"], oggi["mm"])
           and uguali_profondo(oggi["verifica"], foto["verifica"]) and nuove == ["senza_mm", "strategia_oos"],
           f"{len(oggi['mm_json'])} byte; voci nuove {nuove}")
+    from engine.fabbrica.schede import _f as f_md
+    md = next(v.decode("utf-8") for k, v in oggi["schede"].items() if k.endswith(".md"))
+    js = json.loads(next(v for k, v in oggi["schede"].items() if k.endswith(".json")))
+    celle = [[x.strip() for x in riga.strip("|").split("|")] for riga in md.splitlines() if riga.startswith("| ")]
+    attese = ([[e["passo"], e["pezzo"], f_md(e["ev_bp"] / 100)] for e in js["esiti"] if e.get("ev_bp") is not None]
+              + [[str(x["Dopo quanti trade"]), *(f_md(x[f"{n} (bp)"] / 100) for n in
+                  ("Risultato tipico", "Drawdown tipico", "Drawdown da allarme"))] for x in js["stress"]["controllo"]]
+              + [[x["lato"], str(x["posto"]), x["blocco"], f_md(x["lordo_bp"] / 100)] for x in js["classifica"]["righe"]])
+    trovate = [any(all(a in riga for a in att) for riga in celle) for att in attese]
+    check("PU13. (D1) la scheda .md: EV del cammino, stress test e lordo della classifica in % = i bp del .json ÷ 100; "
+          "nessun «bp» nelle tabelle; il .json ha ancora i campi in bp", trovate and all(trovate)
+          and "_bp |" not in md and "(bp)" not in md and "ev_bp" in js["esiti"][0],
+          f"{sum(trovate)}/{len(trovate)} righe")
     check("V5. la cella 9 dopo la 8 con un numero solo: le stesse schede (.md e .json) della foto, byte per byte "
           "(tranne il commit del software, che cambia a ogni commit)",
           _senza_commit(oggi["schede"]) == _senza_commit(foto["schede"]), f"{len(oggi['schede'])} file")
     cella_5 = oggi["cella_5"].drop(columns=["simili"], errors="ignore")
     check("V6. la tabella della cella 5: le stesse righe, gli stessi numeri e gli stessi valori della foto",
           uguali_profondo(cella_5, foto["cella_5"]), f"{len(cella_5)} righe")
+    with open(LAB_MM, encoding="utf-8") as f:
+        lab_foto = f.read()
+    lab_oggi = _testo_mm_lab(g["r"], g["numero"])
+    check("PU10. (docs/93 §11) il Lab con i valori di default (senza vista_corta) scrive il money management di prima, "
+          "carattere per carattere (la foto è di main 291d12f)", lab_oggi == lab_foto,
+          f"{len(lab_oggi)} caratteri contro {len(lab_foto)}")
 
 
 # ------------------------------------------------------------------ docs/92 §3: il portafoglio nella cella 8

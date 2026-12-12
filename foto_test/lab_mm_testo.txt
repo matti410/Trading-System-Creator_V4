@@ -1,0 +1,88 @@
+Capitale iniziale 10.000 $ · drawdown accettato 20,0 % su 1,0 anni = circa 605 trade (dalla frequenza in-sample) · caso sfortunato al 95° percentile · 200 storie simulate · lotti da 0,00001 a passi di 0,00001, massimo 8.118, leva massima 1 · in uso il rischio fisso: rischio = distanza dallo stop + costi.
+
+I due modelli a confronto (Monte Carlo sull'in-sample, stessa regola sul drawdown)
+                Modello Percentuale scelta (%)   Ha deciso Drawdown tipico (%) Drawdown nel caso sfortunato, 1 su 20 (%) Rendimento tipico (%) Probabilità di chiudere in perdita (%) Trade saltati (%)
+             volatilità                  10,00 Monte Carlo                 2,9                                       3,8           1.009.059,0                                    0,0               0,0
+rischio fisso  ◀ in uso                  10,00 Monte Carlo                 2,9                                       3,8           1.066.329,5                                    0,0               0,0
+Il confronto usa solo l'in-sample. Scegli il modello qui, prima di guardare l'out-of-sample qui sotto: cambiarlo dopo averlo visto smette di essere una prova. Scegliere guardando questa tabella conta come una prova in più.
+
+Il rischio dei tuoi trade (in-sample, rischio fisso)
+                                                                                                                                    
+                               Trade in-sample                                                                                   138
+Rischio mediano per trade (pips, stop + costi)                                                                                 781,9
+                Rischio medio per trade (pips)                                                                                 814,3
+               Rischio mediano con 1 lotto ($)                                                                               78,19 $
+          Trade che hanno perso più di 1 R (%)                                                                                   0,0
+                       Perdita peggiore (in R)                                                                                 -1,00
+                  Trade senza misura (saltati)                                                                                     0
+                           Kelly (riferimento)                                                                               89,77 %
+                       Optimal f (riferimento)                                                                               97,90 %
+                   Trade a grappoli? (z-score) -1,33 · nessuna dipendenza fra trade consecutivi (poco affidabile: meno di 300 trade)
+
+La scelta della percentuale (Monte Carlo e storia vera sull'in-sample, rischio fisso)
+Scelta Rischio per trade (%) Drawdown tipico (%) Drawdown nel caso sfortunato, 1 su 20 (%) Drawdown della storia vera, tratto peggiore (%) Rendimento tipico (%) Probabilità di chiudere in perdita (%) Probabilità di restare bloccati (%) Trade saltati (%) Lotti ridotti dalla leva (%)
+                        0,25                 0,2                                       0,3                                             0,3                 155,5                                    0,0                                 0,0               0,0                          0,0
+                        0,50                 0,5                                       0,7                                             0,6                 551,4                                    0,0                                 0,0               0,0                          0,0
+                        0,75                 0,7                                       1,0                                             1,0               1.557,5                                    0,0                                 0,0               0,0                          0,0
+                        1,00                 1,0                                       1,3                                             1,3               4.109,4                                    0,0                                 0,0               0,0                          0,0
+                        1,25                 1,2                                       1,6                                             1,6              10.569,0                                    0,0                                 0,0               0,0                          0,0
+                        1,50                 1,5                                       2,0                                             1,9              26.887,7                                    0,0                                 0,0               0,0                          0,0
+                        1,75                 1,7                                       2,3                                             2,3              68.033,0                                    0,0                                 0,0               0,0                          0,0
+                        2,00                 2,0                                       2,6                                             2,6             171.572,7                                    0,0                                 0,0               0,0                          0,0
+                        2,25                 2,2                                       2,9                                             2,9             403.143,7                                    0,0                                 0,0               0,0                          0,0
+                        2,50                 2,5                                       3,3                                             3,2             625.774,8                                    0,0                                 0,0               0,0                          3,7
+                        2,75                 2,7                                       3,6                                             3,5             788.538,1                                    0,0                                 0,0               0,0                         14,0
+                        3,00                 2,9                                       3,8                                             3,6             898.793,0                                    0,0                                 0,0               0,0                         25,5
+                        3,25                 2,9                                       3,8                                             3,6             970.881,1                                    0,0                                 0,0               0,0                         41,5
+                        3,50                 2,9                                       3,8                                             3,6           1.013.934,5                                    0,0                                 0,0               0,0                         46,1
+                        3,75                 2,9                                       3,8                                             3,6           1.044.476,5                                    0,0                                 0,0               0,0                         52,4
+                        4,00                 2,9                                       3,8                                             3,6           1.060.679,7                                    0,0                                 0,0               0,0                         58,3
+                        4,25                 2,9                                       3,8                                             3,6           1.066.329,5                                    0,0                                 0,0               0,0                         64,5
+                        4,50                 2,9                                       3,8                                             3,6           1.066.329,5                                    0,0                                 0,0               0,0                         64,5
+                        4,75                 2,9                                       3,8                                             3,6           1.066.329,5                                    0,0                                 0,0               0,0                         64,5
+                        5,00                 2,9                                       3,8                                             3,6           1.066.329,5                                    0,0                                 0,0               0,0                         64,5
+                        5,50                 2,9                                       3,8                                             3,6           1.066.329,5                                    0,0                                 0,0               0,0                         64,5
+                        6,00                 2,9                                       3,8                                             3,6           1.066.329,5                                    0,0                                 0,0               0,0                         64,5
+                        6,50                 2,9                                       3,8                                             3,6           1.066.329,5                                    0,0                                 0,0               0,0                         64,5
+                        7,00                 2,9                                       3,8                                             3,6           1.066.329,5                                    0,0                                 0,0               0,0                         64,5
+                        7,50                 2,9                                       3,8                                             3,6           1.066.329,5                                    0,0                                 0,0               0,0                         64,5
+                        8,00                 2,9                                       3,8                                             3,6           1.066.329,5                                    0,0                                 0,0               0,0                         64,5
+                        8,50                 2,9                                       3,8                                             3,6           1.066.329,5                                    0,0                                 0,0               0,0                         64,5
+                        9,00                 2,9                                       3,8                                             3,6           1.066.329,5                                    0,0                                 0,0               0,0                         64,5
+                        9,50                 2,9                                       3,8                                             3,6           1.066.329,5                                    0,0                                 0,0               0,0                         64,5
+     ◀                 10,00                 2,9                                       3,8                                             3,6           1.066.329,5                                    0,0                                 0,0               0,0                         64,5
+Ha deciso: il Monte Carlo. Con il 10,00 % anche la storia vera resta entro il limite: il tratto peggiore di 138 trade dell'in-sample (dal 06/05/2024 al 26/07/2024) arriva al 3,6 % di drawdown, limite 20,0 %.
+
+Rischio in percentuale contro stessa esposizione a ogni trade, a parità di drawdown sfortunato (in-sample, 605 trade)
+                           Modo                        Esposizione Rendimento tipico (%) Drawdown tipico (%) Drawdown nel caso sfortunato, 1 su 20 (%)
+         Rischio in percentuale     10,00 % del conto a ogni trade           1.066.329,5                 2,9                                       3,8
+Stessa esposizione a ogni trade 16.075 $ di nozionale a ogni trade               1.925,6                 1,3                                       3,8
+Solo da leggere, non decide niente. Le due righe sono tarate sullo stesso drawdown sfortunato, sulle stesse storie simulate. «Stessa esposizione» vuol dire lo stesso valore in dollari a ogni trade, come nello stress test in bp. L'esposizione fissa è continua: niente passo, lotto minimo o leva.
+
+Con il 10,00 % di rischio per trade
+                                           In-sample (storia vera) Out-of-sample
+                                     Trade                     138           170
+                               Trade fatti                     138           170
+                             Trade saltati                       0             0
+           Volte in cui interviene la leva                     138           170
+                     Capitale iniziale ($)                  10.000        10.000
+                       Capitale finale ($)                 147.681       286.141
+                            Rendimento (%)                 1.376,8       2.761,4
+                      Drawdown massimo (%)                     3,6           3,6
+Perdita peggiore su un trade (% del conto)                    2,88          2,88
+                              Lotti minimi                 3,53081       3,53081
+                                Lotti medi                20,90095      33,61242
+                             Lotti massimi                56,76653     118,04446
+
+Tabella di controllo per il live, con il 10,00 % per trade
+   Dopo Trade (circa) Drawdown tipico (%) Drawdown da allarme, 1 su 20 (%) Drawdown da fermarsi, 1 su 100 (%) Rendimento sfortunato, 1 su 20 (%) Rendimento tipico (%) Probabilità di essere in perdita (%)
+ 3 mesi           151                 2,9                              3,8                                3,8                            1.459,7               1.851,8                                  0,0
+ 6 mesi           302                 2,9                              3,8                                3,9                           26.066,8              37.013,4                                  0,0
+12 mesi           605                 2,9                              3,8                                4,1                          971.461,6           1.066.329,5                                  0,0
+Dove cade l'out-of-sample: 170 trade in circa 3 mesi, drawdown massimo 3,6 %. Nelle storie simulate della stessa lunghezza un drawdown uguale o più basso capita nel 92,0 % dei casi: dentro il normale (allarme oltre il 95 %, fermarsi oltre il 99 %).
+Per il live: lotti = capitale × 10,00 % ÷ (rischio del trade in pips × valore di 1 pip con 1 lotto), arrotondati per difetto al passo di 0,00001. Esempio: con 286.141 $ e un rischio di 781,9 pips (0,10 $ per pip) sono 365,93769 lotti. Sotto 0,00001 lotti il trade si salta; il nozionale non supera 1 volte il capitale.
+
+  Cosa stai guardando: Quanto rischiare su ogni trade, in percentuale del conto. Due modi di misurare il rischio: «rischio fisso» guarda dove sta lo stop, «volatilità» guarda quanto si è mosso il mercato negli ultimi 5 giorni (ATR) e si ferma da solo quando è troppo agitato per il capitale. Per ciascuno lo strumento prova ogni percentuale su migliaia di storie costruite con i soli trade in-sample, con il conto che cresce e cala e i lotti ricalcolati a ogni trade, e sceglie la più alta che resta sotto il drawdown che hai detto di accettare. Poi, con il modello in uso e la sua percentuale già fissata, mostra cosa avrebbe fatto il conto sui dati mai visti.
+  Come capire se è buono: Kelly e optimal f sono il bordo del precipizio: la percentuale che col senno di poi avrebbe reso di più, e oltre la quale il drawdown esplode. Stare molto sotto è normale. Nel grafico del conto guarda se la linea blu resta dentro la banda prevista: fuori dal basso vuol dire che i dati mai visti sono andati peggio del piano. La linea tratteggiata mostra lo stesso periodo senza money management: la stessa cifra in dollari a ogni trade, quella del primo trade.
+  Cosa fare adesso: Annota la percentuale scelta e non cambiarla dopo aver visto l'out-of-sample: se la ritocchi finché il conto ti piace, smette di essere una prova. Dal vivo tieni accanto la tabella di controllo: se dopo 3, 6 o 12 mesi il drawdown supera la colonna «da allarme» riduci o metti in pausa, oltre «da fermarsi» fermati e ristudia la strategia. Poi vai alla schermata 8 (verifica dei trade) e alla 9 (stress test). Lo stress test prende capitale e drawdown da qui; i suoi lotti consigliati sono fissi e rispondono a un'altra domanda: quanti lotti, sempre uguali, per non superare quel drawdown su tutto lo storico.
+Limiti da conoscere: le storie simulate trattano i trade come indipendenti; con lo stop spento il rischio è quello tipico, non il massimo; un trade può perdere più di 1 R (gap, stop non attivo sulla barra d'ingresso); sullo spot non ci sono né funding né swap.
