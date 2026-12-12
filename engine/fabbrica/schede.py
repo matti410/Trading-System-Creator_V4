@@ -28,6 +28,8 @@ Le schede della fabbrica (docs/82 P10 e §6, lavoro L5a): un .json e un .md per 
 - Dal 20/11 (docs/82 §14, versione 2 della scheda): la strategia vale per la lista di monete della config; EV,
   drawdown e totale in ATR (decide l'ATR), i bp accanto; sotto il cammino la tabella per moneta (selezione e
   cassaforte: trade, EV, t), solo da leggere. I trade si rifanno moneta per moneta.
+- Dal 12/12 (docs/93 D1) nel .md i bp diventano % (il valore ÷ 100, 2 decimali): EV, lordo della classifica, buy & hold
+  e stress test (in % della cifra di ogni trade). Il .json resta com'è.
 """
 from __future__ import annotations
 
@@ -674,6 +676,21 @@ def _tabella_md(righe: list[dict], colonne: list[str] | None = None) -> list[str
     return out
 
 
+def _in_pct(righe: list[dict]) -> list[dict]:
+    """(12/12, docs/93 D1) Solo nel .md: ogni campo in bp («ev_bp», «lordo_bp», «rendimento_bp», «… (bp)») diventa lo
+    stesso in % (il valore ÷ 100), con il nome cambiato («ev_%», «… (%)»). Il .json resta com'è."""
+    out = []
+    for r in righe:
+        nuova = {}
+        for k, v in r.items():
+            if k.endswith("_bp") or k.endswith(" (bp)"):
+                k = k[:-2] + "%" if k.endswith("_bp") else k[:-5] + " (%)"
+                v = v / 100.0 if isinstance(v, (int, float)) and not isinstance(v, bool) else v
+            nuova[k] = v
+        out.append(nuova)
+    return out
+
+
 def _quando(iso) -> str:
     """Una data ISO del registro o della scheda in «27/07/2024 08:00 UTC»."""
     if not iso:
@@ -726,16 +743,16 @@ def testo_md(sc: dict) -> str:
              f"al {_quando(a)}.",
              f"- Software: commit {sc['software']}.", "",
              "## Il cammino",
-             *_tabella_md([{**e, "motivo": _virgola(e.get("motivo"))} for e in sc["esiti"]],
-                          ["passo", "pezzo", "trade", "ev_atr", "ev_bp", "t", "dd_atr", "esito", "motivo"]),
+             *_tabella_md(_in_pct([{**e, "motivo": _virgola(e.get("motivo"))} for e in sc["esiti"]]),
+                          ["passo", "pezzo", "trade", "ev_atr", "ev_%", "t", "dd_atr", "esito", "motivo"]),
              "",
              "Decide l'EV netto in ATR sopra zero (in selezione con la condizione di qualità 2). Il t, solo da "
              f"leggere: in selezione {_f(t['selezione'])}, in cassaforte {_f(t['cassaforte'])}. EV, drawdown e totale "
-             "in ATR (quanto si muove di solito la moneta in un giorno); i bp accanto, da leggere.", "",
+             "in ATR (quanto si muove di solito la moneta in un giorno); la % accanto, da leggere.", "",
              "Moneta per moneta, solo da leggere (la strategia vale per tutta la lista):", "",
-             *_tabella_md([{**r, "moneta": r["moneta"].rsplit("_", 1)[1].removesuffix("USDT")}
-                           for r in sc.get("per_moneta") or []],
-                          ["pezzo", "moneta", "trade", "ev_atr", "ev_bp", "t"]), "",
+             *_tabella_md(_in_pct([{**r, "moneta": r["moneta"].rsplit("_", 1)[1].removesuffix("USDT")}
+                                   for r in sc.get("per_moneta") or []]),
+                          ["pezzo", "moneta", "trade", "ev_atr", "ev_%", "t"]), "",
              "## Da leggere",
              f"- Prove di questa ricerca: {_f(pr['questa_ricerca'])}; su questo asset: {_f(pr['asset'])}; soglia "
              f"corrispondente: {_f(pr['soglia_da_leggere'])}.",
@@ -743,10 +760,10 @@ def testo_md(sc: dict) -> str:
              f"{_quando(cas['data'])}).", ""]
     if sc.get("ml"):
         righe += ["## Accanto: il buy & hold in cassaforte",
-                  "La moneta comprata alla prima chiusura della cassaforte e tenuta fino all'ultima, in bp; in fondo la "
+                  "La moneta comprata alla prima chiusura della cassaforte e tenuta fino all'ultima, in %; in fondo la "
                   "media a parti uguali. Solo da leggere.", ""]
-        righe += _tabella_md([{**r, "moneta": r["moneta"].rsplit("_", 1)[-1].removesuffix("USDT")}
-                              for r in sc["ml"]["buy_hold_cassaforte"]], ["moneta", "rendimento_bp"])
+        righe += _tabella_md(_in_pct([{**r, "moneta": r["moneta"].rsplit("_", 1)[-1].removesuffix("USDT")}
+                                      for r in sc["ml"]["buy_hold_cassaforte"]]), ["moneta", "rendimento_%"])
         righe.append("")
     righe.append("## Verifica dei trade")
     if sc.get("verifica"):
@@ -764,9 +781,9 @@ def testo_md(sc: dict) -> str:
                   f"{sc['mm'].get('deciso') or ''}", ""]
         righe += _tabella_md(sc["mm"].get("sintesi") or [])
         if sc.get("stress"):
-            righe += ["", f"Stress test (drawdown massimo {_f(sc['stress'].get('drawdown_max_usd'))} $, in "
-                          f"{sc['stress'].get('unita')}):", ""]
-            righe += _tabella_md(sc["stress"].get("controllo") or [])
+            righe += ["", f"Stress test (drawdown massimo {_f(sc['stress'].get('drawdown_max_usd'))} $; risultati e "
+                          "drawdown in % della cifra di ogni trade, la stessa a ogni trade):", ""]
+            righe += _tabella_md(_in_pct(sc["stress"].get("controllo") or []))
     else:
         righe.append("Non calcolati: esegui la 8 per questa strategia.")
     righe += ["", "## Blocchi tolti su questo timeframe"]
@@ -783,8 +800,8 @@ def testo_md(sc: dict) -> str:
         righe.append(f"- Portafoglio scelto dalla classifica: {_f(len(port.get('long', [])))} long, "
                      f"{_f(len(port.get('short', [])))} short; durata dell'uscita {_f(c['durata']['long'])} barre "
                      f"long, {_f(c['durata']['short'])} barre short.")
-        righe += _tabella_md(c["righe"], ["lato", "posto", "blocco", "eventi", "lordo_atr", "lordo_bp", "costo_atr",
-                                          "in_comune", "simile"])
+        righe += _tabella_md(_in_pct(c["righe"]), ["lato", "posto", "blocco", "eventi", "lordo_atr", "lordo_%",
+                                                   "costo_atr", "in_comune", "simile"])
     else:
         righe.append("Non registrata in questa scheda.")
     righe += ["", FRASE_FINALE, ""]

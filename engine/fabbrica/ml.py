@@ -243,6 +243,24 @@ def tabella_decili(percentile, netto_atr, netto_bp) -> pd.DataFrame:
     return pd.DataFrame(righe, columns=["decile", "casi", "netto_atr", "netto_bp"])
 
 
+def tabella_percentili(percentile, netto_atr, netto_bp) -> pd.DataFrame:
+    """
+    (12/12, docs/93 §7, D5) La tabella dei decili della cella 6 come si mostra: righe «percentile 0–10» … «90–100»,
+    i casi, il netto medio in ATR e in % (i bp ÷ 100), e «da qui in su» = il netto medio in ATR di tutti i casi con il
+    percentile uguale o sopra il limite basso della riga (il risultato con quella soglia). Solo da leggere.
+    """
+    t = tabella_decili(percentile, netto_atr, netto_bp)
+    p, a = np.asarray(percentile, dtype=float), np.asarray(netto_atr, dtype=float)
+    ok = np.isfinite(p) & np.isfinite(a)
+    su = []
+    for k in t["decile"]:
+        x = ok & (p >= 10.0 * (int(k) - 1))
+        su.append(float(a[x].mean()) if x.any() else math.nan)
+    return pd.DataFrame({"percentile": [f"{10 * (int(k) - 1)}–{10 * int(k)}" for k in t["decile"]],
+                         "casi": t["casi"].to_numpy(), "netto (ATR)": t["netto_atr"].to_numpy(),
+                         "netto (%)": t["netto_bp"].to_numpy() / 100.0, "da qui in su (ATR)": su})
+
+
 def valuta_casi(vl, modello: dict, inizio) -> pd.DataFrame:
     """I casi del lato del modello dalla data `inizio`, con «probabilita» e «percentile» accanto."""
     c = casi(vl, modello["trigger"], int(modello["lato"]), int(modello["durata"]), da=inizio)

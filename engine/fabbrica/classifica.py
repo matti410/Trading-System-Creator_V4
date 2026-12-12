@@ -180,20 +180,38 @@ def curva_orizzonte(dfs: dict, pips: dict, eventi: dict, h_max: int, costi: dict
     valutatore.Costi}: commissione, passo e funding (Costi.funding_pips, liquidazioni fra l'ingresso alla barra i+1 e
     l'uscita alla barra i+H+1, l'ultima barra del pezzo al più). Un calcolo per ogni H, una moneta alla volta.
     """
+    righe = _curve(dfs, pips, {lato: (lato, eventi[lato]) for lato in eventi}, h_max, costi)
+    return pd.DataFrame([{"lato": "long" if lato == 1 else "short", **x} for lato, x in righe],
+                        columns=COLONNE_CURVA)
+
+
+def curve_gruppi(dfs: dict, pips: dict, gruppi: dict, h_max: int, costi: dict) -> pd.DataFrame:
+    """
+    (12/12, docs/93 §10) Come curva_orizzonte, ma un gruppo di eventi per chiave: `gruppi` = {chiave: (lato, {symbol:
+    barre dei segnali})}, per esempio un gruppo per trigger. Colonne: «gruppo» (la chiave) e COLONNE_CURVA senza «lato».
+    Solo da leggere, nessuna prova.
+    """
+    righe = _curve(dfs, pips, gruppi, h_max, costi)
+    return pd.DataFrame([{"gruppo": g, **x} for g, x in righe], columns=["gruppo", *COLONNE_CURVA[1:]])
+
+
+def _curve(dfs: dict, pips: dict, gruppi: dict, h_max: int, costi: dict) -> list:
+    """Il calcolo di curva_orizzonte per i `gruppi` ({chiave: (lato, {symbol: barre})}): [(chiave, riga)] per ogni H,
+    nell'ordine dei gruppi. Un calcolo per ogni H, una moneta alla volta."""
     prezzi = {m: _prezzi(df) for m, df in dfs.items()}
     righe = []
     for H in range(1, int(h_max) + 1):
-        somme = {lato: dict.fromkeys(("n", "f", "f_bp", "k", "k_bp", "u", "u_bp"), 0.0) for lato in eventi}
+        somme = {g: dict.fromkeys(("n", "f", "f_bp", "k", "k_bp", "u", "u_bp"), 0.0) for g in gruppi}
         for m, df in dfs.items():
             c = costi[m]
             ingresso, close, atr, pulito = prezzi[m]
             C = _a_orizzonte(ingresso, close, atr, pulito, float(pips[m]), H, c.commission, c.spread_passo_pips or 0.0)
             n = len(df)
-            for lato in eventi:
-                e = np.asarray(eventi[lato].get(m, ()), dtype=np.int64)
+            for g, (lato, barre) in gruppi.items():
+                e = np.asarray(barre.get(m, ()), dtype=np.int64)
                 e = e[C["ok"][e]]
                 u = c.funding_pips(np.full(len(e), lato), e + 1, np.minimum(e + H + 1, n - 1))
-                x = somme[lato]
+                x = somme[g]
                 x["n"] += e.size
                 x["f"] += lato * float(C["f"][e].sum())
                 x["f_bp"] += lato * float(C["f_bp"][e].sum())
@@ -201,13 +219,13 @@ def curva_orizzonte(dfs: dict, pips: dict, eventi: dict, h_max: int, costi: dict
                 x["k_bp"] += float(C["k_bp"][e].sum())
                 x["u"] += float(in_unita(u, "atr", float(pips[m]), atr=atr[e]).sum())
                 x["u_bp"] += float(in_unita(u, "bp", float(pips[m]), prezzo=ingresso[e]).sum())
-        for lato, x in somme.items():
+        for g, x in somme.items():
             q = x["n"]
             media = (lambda v: v / q if q else np.nan)        # noqa: E731
-            righe.append({"lato": "long" if lato == 1 else "short", "H": H, "eventi": int(q),
-                          "lordo_atr": media(x["f"]), "lordo_bp": media(x["f_bp"]), "costo_atr": media(x["k"]),
-                          "costo_bp": media(x["k_bp"]), "funding_atr": media(x["u"]), "funding_bp": media(x["u_bp"])})
-    return pd.DataFrame(righe, columns=COLONNE_CURVA)
+            righe.append((g, {"H": H, "eventi": int(q), "lordo_atr": media(x["f"]), "lordo_bp": media(x["f_bp"]),
+                              "costo_atr": media(x["k"]), "costo_bp": media(x["k_bp"]), "funding_atr": media(x["u"]),
+                              "funding_bp": media(x["u_bp"])}))
+    return righe
 
 
 # ------------------------------------------------------------------ le monete in fila

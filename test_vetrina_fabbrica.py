@@ -255,10 +255,10 @@ def _celle(radice):
     file_curva = os.path.join(st.cartella, f"curva_L{len(pf.portafoglio[1])}_S0.csv")
     letta = pd.read_csv(file_curva) if os.path.exists(file_curva) else pd.DataFrame()
     check("6b. il portafoglio = i primi 2 long sopra zero della classifica; la curva da 1 a 2 × H barre, salvata nella "
-          "cartella dello studio; il testo dice di scegliere le durate e andare alla 3",
+          "cartella dello studio; sotto, chiusa, la curva in numeri (docs/93 voce 25)",
           pf.portafoglio[1] == list(sopra["blocco"].head(2)) and not pf.portafoglio.get(-1)
           and list(pf.curva["H"]) == list(range(1, 2 * H + 1)) and len(letta) == len(pf.curva)
-          and "vai alla 3" in testo_2, str(pf.portafoglio))
+          and "[dettaglio] La curva in numeri" in testo_2, str(pf.portafoglio))
     check("6c. un portafoglio vuoto (0 long e 0 short): la cella 2 si ferma e dice perché",
           errore(lambda: _zitto(vf.curva, st, quanti_long=0, quanti_short=0), ValueError, "il portafoglio è vuoto"))
 
@@ -296,7 +296,7 @@ def _celle(radice):
           and riep["finita"] and riep["classifica"] == {"orizzonte": 16, "misurati": len(st.classifica)}
           and riep["portafoglio"] == {"long": pf.portafoglio[1], "short": []}
           and riep["durata"] == {"long": 16, "short": 8}
-          and "Durata dell'uscita: 16 barre long, 8 barre short." in testo_3 and "Turno 1: " in testo_3)
+          and "Durata 16 barre long, 8 short · " in testo_3 and "Ricerca finita: " in testo_3)
     righe.clear()
     r2 = _zitto(vf.ricerca, pf, orizzonte_long=16, orizzonte_short=8, data="20270101")
     check("9. rieseguita (anche un altro giorno): riprende da dove era, nessuna prova in più, stesso imbuto; le prove "
@@ -377,13 +377,15 @@ def _celle(radice):
     stessa = next((v for k, v in chiuse.items() if k.startswith("Stessa famiglia")), pd.DataFrame())
     num_di = dict(zip(tab["id_strategia"], tab["numero"]))
     di_quale = [num_di[fam_sel[i]] for i in tab.loc[tab["esito"] == "stessa famiglia", "id_strategia"]]
-    check("V6b. (docs/92 §2) la cella 5 mostra nella tabella principale solo le «scelta», con «simili» = quante altre "
-          "strategie della sua famiglia passano la selezione (D1); le «stessa famiglia» in una sezione chiusa con il "
-          "numero della scelta che le rappresenta; i numeri sono quelli di numerate",
-          len(principale) and set(principale["esito"]) == {"scelta"} and list(principale["simili"]) == attesi
-          and list(stessa.get("di quale", [])) == di_quale and len(stessa) == int((tab["esito"] == "stessa famiglia").sum())
+    check("V6b. (docs/92 §2, docs/93 §6) la cella 5 mostra solo le «scelta», con «simili» = quante altre strategie "
+          "della sua famiglia passano la selezione (D1), senza «esito» e senza i numeri della ricerca; niente sezioni "
+          "«stessa famiglia» e scartate; i numeri sono quelli di numerate; la tabella ritornata ha ancora tutte le righe",
+          len(principale) and list(principale["numero"]) == list(tab.loc[tab["esito"] == "scelta", "numero"])
+          and list(principale["simili"]) == attesi and "esito" not in principale
+          and not any("ricerca" in col for col in principale.columns) and not stessa.columns.size
+          and not any(k.startswith("Le scartate") for k in chiuse) and len(di_quale) == len(tab[tab["esito"] == "stessa famiglia"])
           and list(tab["numero"]) == list(vf.numerate(r)["numero"]) and "simili" in tab.columns,
-          f"simili {list(principale.get('simili', []))}, stessa famiglia di {di_quale}")
+          f"simili {list(principale.get('simili', []))}, colonne {list(principale.columns)}")
 
     print("\n7 · La cassaforte")
     prima = _registro_bytes(d)
@@ -437,7 +439,7 @@ def _celle(radice):
           f"{len(out['verifica']['regole'])} regole")
     check("21. nella 8 nessun rimando alle schermate del Lab e nessun nome FAB_SES_…: la lente dice il nome del blocco",
           "schermat" not in visto.lower() and "FAB_SES" not in visto and "Trigger scattato" in visto
-          and any(x in visto for x in ("Donchian", "RSI ", "E5 ·")) and "poi vai alla 9" in visto.lower())
+          and any(x in visto for x in ("Donchian", "RSI ", "E5 ·")))
     from engine.fabbrica import sessione as ses_mod
     vero_stress = ses_mod.stress_test
 
@@ -605,7 +607,7 @@ def _dati_e_confini(radice):
     check("29. dati aggiornati: «dati aggiornati fino a …» con la chiusura dell'ultima barra nuova; i confini della "
           "config sono quelli calcolati su quella barra, con le ore nella config; la cella mostra le date dei tre pezzi",
           ok and st.config["confini"] == attesi and lim["cassaforte"][1] == ultima + pd.Timedelta(days=1)
-          and f"Dati aggiornati fino a {vf._data(ultima + pd.Timedelta(days=1))} UTC (6 barre nuove)" in testo
+          and f"Dati aggiornati al {vf._data(ultima + pd.Timedelta(days=1))} UTC, 1 moneta." in testo
           and all(vf._data(lim[x][0]) in testo for x in ("ricerca", "selezione", "cassaforte")),
           f"{attesi}" if ok else repr(st)[:300])
 
@@ -626,7 +628,8 @@ def _dati_e_confini(radice):
     ok = isinstance(primo, Studio) and isinstance(secondo, Studio)
     check("31. stesso giorno UTC, barre nuove fra i due lanci: stessi confini (fine alla mezzanotte del 05/11), stessa "
           "impronta, stesso studio: il secondo lancio lo rilegge",
-          ok and "(3 barre nuove)" in t2 and impronta_config(primo.config) == impronta_config(secondo.config)
+          ok and "Dati aggiornati al 05/11/2026 20:00 UTC, 1 moneta." in t2
+          and impronta_config(primo.config) == impronta_config(secondo.config)
           and primo.cartella == secondo.cartella and not primo.letto and secondo.letto
           and Confini.da_config(secondo.config["confini"]).limiti()["cassaforte"][1]
           == pd.Timestamp("2026-11-05", tz="UTC"),
@@ -649,12 +652,12 @@ def _volume_comprato(radice):
     r2, t2 = _parlato(vf.aggiorna_dati, d, perp, "H1")
     _, t3 = _parlato(vf._volume_comprato, {perp: r2})
     ok = isinstance(r1, dict) and isinstance(r2, dict)
-    check("VC1. CSV di prima su Binance: la cella 1 dice, sotto «Aggiorno …», che riscarica la storia per il volume "
-          "comprato, con il tempo; al lancio dopo non lo dice più; poi «Volume comprato a mercato: BTC completo»",
-          ok and "Riscarico la storia per il volume comprato a mercato: meno di un minuto" in t1
-          and t1.index("Aggiorno") < t1.index("Riscarico") and "Riscarico" not in t2
+    check("VC1. CSV di prima su Binance: la cella 1 dice, dopo «Aggiorno …», che riscarica la storia per il volume "
+          "comprato, con il tempo; al lancio dopo non lo dice più; completo, nessuna riga (docs/93 voce 13)",
+          ok and "riscarico la storia per il volume comprato a mercato, meno di un minuto" in t1
+          and t1.index("Aggiorno") < t1.index("riscarico") and "riscarico" not in t2
           and r1["volume_comprato"]["senza_valore"] == 0 and r1["ohlcv_diversi"] == 0
-          and "Volume comprato a mercato: BTC completo (0 barre senza valore)." in t3, (t1 + t3)[-400:])
+          and "Volume comprato" not in t3, (t1 + t3)[-400:])
     altre = {perp: {"volume_comprato": {"senza_valore": 12, "sopra_volume": 1, "negativi": 0}, "ohlcv_diversi": 2},
              "BINANCE_PERP_ETHUSDT": {"volume_comprato": {"senza_valore": 0, "sopra_volume": 0, "negativi": 0},
                                       "ohlcv_diversi": 0}}
@@ -685,13 +688,14 @@ def _c2(radice, r, st):
     _, testo_3 = _parlato(vf.ricerca, pf, orizzonte_long=16, orizzonte_short=8, data=DATA)
     sopra = int((st.classifica["posto"] > 0).sum())
     check("33. la cella 1 mostra la classifica in una riga (misurati, sopra zero per lato, prove nel conto), i filtri di "
-          "flusso che non ci sono su Bybit e le prime righe; la 3 le teorie dei due turni, le prove massime e la stima",
+          "flusso che non ci sono su Bybit e le prime righe; la 3 una riga con durata e stima, senza teorie e prove massime "
+          "(docs/93 voce 28)",
           f"Classifica a 16 barre, pezzo di ricerca, prima dei costi: {len(st.classifica)} trigger e lati misurati "
           f"(almeno {st.config['classifica']['min_eventi']} eventi sommando le monete; una prova ciascuno, scritta nel "
           f"conto); sopra zero {sopra} long." in testo
           and "Filtri di flusso: non ci sono (" in testo and f"I primi {min(vf.MOSTRATI, sopra)} long" in testo
-          and "(riletta)" in testo and "Turno 1: " in testo_3 and "turno 2: al massimo" in testo_3
-          and "minut" in testo_3 and "già esiste: riprende" in testo_3, testo[testo.find("Classifica"):][:300])
+          and "(riletta)" in testo and "Turno 1: " not in testo_3 and "turno 2: al massimo" not in testo_3
+          and "minut" in testo_3 and "Durata 16 barre long, 8 short · " in testo_3, testo[testo.find("Classifica"):][:300])
     import dataclasses
     from engine.fabbrica.config import VERSIONE
     with open(os.path.join(r.cartella, "config.json"), encoding="utf-8") as f:
@@ -732,14 +736,14 @@ def _c2(radice, r, st):
           "perché, e prosegue", ok and conf_t.config["confini"]["inizio"] == "2020-01-07 00:00"
           and lim["ricerca"][0] == pd.Timestamp("2020-01-07", tz="UTC")
           and abs(ore[0] / sum(ore) - 30624 / 59581.25) < 0.001 and abs(ore[2] / sum(ore) - 11779.5 / 59581.25) < 0.001
-          and "Inizio della ricerca: 07/01/2020 00:00 UTC, lo stesso per tutte le monete. I dati partono dal 06/01/2020 "
-              "08:00 UTC: la ricerca parte dal 07/01/2020" in testo_t,
-          testo_t[testo_t.find("Inizio"):][:200] if ok else repr(conf_t)[:300])
+          and "I tre pezzi (UTC), le stesse date per tutte le monete; i dati partono dal 06/01/2020 08:00 UTC: la "
+              "ricerca parte dal 07/01/2020" in testo_t,
+          testo_t[testo_t.find("I tre pezzi"):][:200] if ok else repr(conf_t)[:300])
     d1 = os.path.join(radice, "D1_standard")
     _, testo_d1 = _parlato(_classifica, d1, "D1")
-    check("37. dati dal 02/01/2020: la cella scrive «Inizio della ricerca: 02/01/2020 00:00 UTC, lo stesso per tutte le "
-          "monete.» e nient'altro", "Inizio della ricerca: 02/01/2020 00:00 UTC, lo stesso per tutte le monete.\n"
-          in testo_d1 and "la prima mezzanotte" not in testo_d1)
+    check("37. dati dal 02/01/2020: il titolo della tabella dei tre pezzi è «I tre pezzi (UTC), le stesse date per tutte "
+          "le monete» e nient'altro (docs/93 voce 15)", "I tre pezzi (UTC), le stesse date per tutte le monete\n"
+          in testo_d1 and "la prima mezzanotte" not in testo_d1 and "Inizio della ricerca" not in testo_d1)
 
 
 def _s3(radice):
@@ -894,6 +898,7 @@ def _senza_commit(schede: dict) -> dict:
     return {k: re.sub(schema, rb"\g<1><commit>", v) for k, v in schede.items()}
 
 
+
 def _foto_celle(radice):
     """
     (docs/92 §6) La foto delle celle 5, 8 e 9 fatta con il codice di prima del portafoglio (commit 1 della PR), sul
@@ -1046,7 +1051,7 @@ def _portafoglio(radice, r_foto):
           and vf.trade_da_vedere_in(f"in-sample {n1} 4", [SPOT], [n1, n2]) == (n1, SPOT, "in-sample", 4)
           and errore(lambda: vf.trade_da_vedere_in("ETH 1", [SPOT], [n1, n2]), ValueError, "numero della strategia")
           and vf.trade_da_vedere_in("ETH 1", [SPOT], [n1]) == (n1, SPOT, "out-of-sample", 1)
-          and "Trigger scattato" in visto and f"Strategia {n2} · verifica dei trade" in visto)
+          and "Trigger scattato" in visto and f"Strategia {n2} · verifica: tutte le regole OK" in visto)
     rr = [x for x in letti]
     check("P7. le sessioni di tutte le strategie usano un solo DataFrame dell'in-sample per moneta, e la cella 8 intera "
           "non lo modifica mai", len(rr) == 1 and all(uguali_profondo(df, copia) for df, copia in rr),

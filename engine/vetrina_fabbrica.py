@@ -115,6 +115,61 @@ def _data(t) -> str:
         pd.Timestamp(t).strftime("%d/%m/%Y %H:%M")
 
 
+def _pct(bp):
+    """(docs/93 D1) bp → % (il valore ÷ 100); il formato a 2 decimali lo fa la tabella."""
+    return np.asarray(bp, dtype=float) / 100.0
+
+
+def _corta(symbol: str) -> str:
+    """BINANCE_PERP_BTCUSDT → BTC."""
+    return symbol.rsplit("_", 1)[1].removesuffix("USDT")
+
+
+def _durata_testo(da, a) -> str:
+    """Quanto dura un pezzo di dati, in parole: «2 anni», «1 anno», «8 mesi», «12 giorni»."""
+    giorni = (pd.Timestamp(a) - pd.Timestamp(da)).total_seconds() / 86400.0
+    if giorni >= 0.95 * 365.25:
+        anni = round(giorni / 365.25, 1)
+        return "1 anno" if anni == 1 else f"{_f(anni, 1).removesuffix(',0')} anni"
+    if giorni >= 60:
+        return f"{int(round(giorni / 30.44))} mesi"
+    return "1 giorno" if round(giorni) == 1 else f"{int(round(giorni))} giorni"
+
+
+class _RigaCheCambia:
+    """
+    (docs/93 §2) Una riga che dice cosa sta facendo la cella mentre lavora: nel notebook si aggiorna al suo posto e alla
+    fine resta il testo di chiudi (o niente); fuori dal notebook ogni testo si stampa.
+    """
+
+    def __init__(self):
+        self.maniglia = None
+
+    def _vista(self, testo: str):
+        import html
+        from IPython.display import HTML
+        return HTML(_v()._CSS + f"<div class='vt-nota'>{html.escape(testo)}</div>" if testo else "")
+
+    def scrivi(self, testo: str) -> None:
+        if not _v()._in_notebook():
+            print(testo, flush=True)
+            return
+        from IPython.display import display
+        if self.maniglia is None:
+            self.maniglia = display(self._vista(testo), display_id=True)
+        else:
+            self.maniglia.update(self._vista(testo))
+
+    def chiudi(self, testo: str = "") -> None:
+        if not _v()._in_notebook():
+            if testo:
+                print(testo, flush=True)
+        elif self.maniglia is not None:
+            self.maniglia.update(self._vista(testo))
+        elif testo:
+            _nota(testo)
+
+
 # ------------------------------------------------------------------ Avvio
 def _prima_data_csv(percorso: str) -> pd.Timestamp | None:
     """(14/11) La data della prima barra di un CSV di scarica_dati_crypto.py, leggendo solo l'inizio del file."""
@@ -184,18 +239,15 @@ def avvio(cartella_dati, macchina: str = "pc") -> dict:
                              "entrate in cassaforte": len(entrate),
                              "ultima cassaforte usata fino al": _data(tratti[-1][1]) if tratti else "nessuna"})
     ric = pd.DataFrame(ricerche)
-    _titolo(f"Fabbrica pronta · macchina «{nome}» · dati da {cartella}")
+    # docs/93 §2 (voci 8–10): niente riga «Fabbrica pronta», i dati trovati in una sezione chiusa, le ricerche fatte
+    # solo nel risultato (ogni run è l'ultima)
     if len(dati):
         vista = dati.copy()
         vista["ultima barra (UTC)"] = [_data(t) if t is not None else "—" for t in vista["ultima barra (UTC)"]]
-        _mostra((f"Dati trovati: {len(dati)} file", vista))
+        _dettaglio(f"Dati trovati: {len(dati)} file", ("", vista))
     else:
         _avviso(f"Nella cartella {cartella} non ci sono ancora CSV dei symbol da exchange: la cella 1 scarica quelli "
                 "delle monete e del timeframe scelti.")
-    if len(ric):
-        _mostra(("Ricerche già fatte dalla fabbrica", ric))
-    else:
-        _nota("Nessuna ricerca della fabbrica in questa cartella.")
     return {"macchina": nome, "dati": dati, "ricerche": ric}
 
 
@@ -212,13 +264,6 @@ def stima_minuti(budget: int, barre_ricerca: int, processi: int) -> tuple[float,
     return min(minuti), max(minuti)
 
 
-def _gia_salvata(config: dict, cartella_dati) -> bool:
-    from engine.fabbrica.config import cartella_asset, impronta_config
-    base = cartella_asset(cartella_dati, config["monete"], config["timeframe"])
-    fine = "_" + impronta_config(config)[:12]
-    return os.path.isdir(base) and any(n.endswith(fine) for n in os.listdir(base))
-
-
 ATTESA_TENTATIVI = 1.0      # secondi fra i tentativi del download (1, 2, 4, 8, 16): senza rete la cella aspetta poco
 
 
@@ -231,7 +276,7 @@ def _scarica(symbol: str, timeframe: str, cartella: str) -> dict:
     return aggiorna_per_lab(symbol, timeframe, cartella, verbose=False, attesa=ATTESA_TENTATIVI)
 
 
-def aggiorna_dati(cartella_dati, symbol: str, timeframe: str) -> dict:
+def aggiorna_dati(cartella_dati, symbol: str, timeframe: str, riga: _RigaCheCambia | None = None) -> dict:
     """
     (09/11) Cella 1, prima della config: aggiorna i CSV dall'exchange e dice fin dove arrivano i dati. Nessun
     interruttore. Se l'exchange non risponde o ccxt manca: un avviso e si usano i CSV fino all'ultimo salvataggio. Si
@@ -241,19 +286,22 @@ def aggiorna_dati(cartella_dati, symbol: str, timeframe: str) -> dict:
     Ritorna {"aggiornati": bool, "ultima_barra": inizio dell'ultima barra chiusa, "fine": la sua chiusura, "esito",
     "prima_barra": inizio della prima barra del CSV (14/11), "volume_comprato": i controlli della colonna (None se il CSV
     non c'è), "ohlcv_diversi": le barre con prezzi diversi sull'exchange viste nel riscaricamento}.
+    (12/12, docs/93 §2, voce 12) Cosa sta facendo lo dice la riga che cambia (`riga`; senza, una sua); «dati aggiornati
+    fino a …» lo dice la cella 1 in una riga sola per tutte le monete. Gli avvisi restano.
     """
     from engine.aggiorna_dati import minuti_volume_comprato
     from engine.fabbrica.blocchi import MINUTI_TIMEFRAME
+    riga = riga or _RigaCheCambia()
     cartella = str(cartella_dati)
     os.makedirs(cartella, exist_ok=True)
     percorso = os.path.join(cartella, f"{symbol}_{timeframe}.csv")
-    print(f"Aggiorno {symbol} {timeframe} dall'exchange"
-          + ("" if os.path.exists(percorso) else " (il file non c'è: lo scarico tutto dal 02/01/2020, ci vuole un po')")
-          + "…", flush=True)
+    riga.scrivi(f"Aggiorno {symbol} {timeframe} dall'exchange"
+                + ("" if os.path.exists(percorso) else " (il file non c'è: lo scarico tutto dal 02/01/2020, ci vuole "
+                                                       "un po')") + "…")
     riscarico = minuti_volume_comprato(symbol, timeframe, cartella)
     if riscarico > 0:
-        print(f"  Riscarico la storia per il volume comprato a mercato: {_minuti(riscarico)} (una volta sola; prezzi "
-              "e volume del file non cambiano)…", flush=True)
+        riga.scrivi(f"Aggiorno {symbol} {timeframe}: riscarico la storia per il volume comprato a mercato, "
+                    f"{_minuti(riscarico)} (una volta sola; prezzi e volume del file non cambiano)…")
     try:
         esito = _scarica(symbol, timeframe, cartella)
     except FileNotFoundError as e:
@@ -265,7 +313,6 @@ def aggiorna_dati(cartella_dati, symbol: str, timeframe: str) -> dict:
     candele, funding = esito["candele"], esito.get("funding")
     aggiornati = candele["esito"] == "aggiornato"
     if aggiornati:
-        _nota(f"Dati aggiornati fino a {_data(fine)} UTC ({_f(candele.get('nuove', 0))} barre nuove).")
         if funding is not None and funding["esito"] != "aggiornato":
             fino = f" fino al {_data(funding['al'])} UTC" if funding.get("al") is not None else ""
             _avviso(f"Il funding non si è aggiornato: uso quello che c'è{fino}. Motivo: {funding.get('errore')}")
@@ -301,9 +348,7 @@ def _volume_comprato(dati: dict) -> None:
         if dati[m].get("ohlcv_diversi"):
             strani.append(f"{corte[m]}: {_f(dati[m]['ohlcv_diversi'])} barre hanno oggi sull'exchange prezzi o volume "
                           "diversi dal file (il file resta com'è)")
-    if all(p.endswith(" completo") for p in pezzi):
-        _nota(f"Volume comprato a mercato: {', '.join(corte[m] for m in binance)} completo (0 barre senza valore).")
-    else:
+    if not all(p.endswith(" completo") for p in pezzi):        # docs/93 voce 13: completo = nessuna riga
         _nota("Volume comprato a mercato: " + "; ".join(pezzi) + ".")
     for s_ in strani:
         _avviso(f"Volume comprato a mercato, {s_}.")
@@ -323,15 +368,16 @@ def monete_da_testo(exchange: str, mercato: str, testo: str) -> list[str]:
 
 
 def _riga_inizio(config: dict, prima_barra) -> str:
-    """(14/11) L'inizio usato; se non è il 02/01/2020, il perché in una riga (i dati partono dopo)."""
+    """(14/11) Il titolo della tabella dei tre pezzi (docs/93 voce 15: l'inizio della ricerca è il «da» della ricerca);
+    se l'inizio non è il 02/01/2020, il perché (i dati partono dopo)."""
     from engine.fabbrica.config import CONFINI_STANDARD
     inizio = pd.Timestamp(config["confini"]["inizio"], tz="UTC")
-    testo = f"Inizio della ricerca: {inizio:%d/%m/%Y %H:%M} UTC, lo stesso per tutte le monete."
+    testo = "I tre pezzi (UTC), le stesse date per tutte le monete"
     if config["confini"]["inizio"] != CONFINI_STANDARD["inizio"] and prima_barra is not None:
-        testo += (f" I dati partono dal {_data(prima_barra)} UTC: la ricerca parte dal {inizio:%d/%m/%Y}, la prima "
-                  "mezzanotte UTC con i dati.")
+        testo += (f"; i dati partono dal {_data(prima_barra)} UTC: la ricerca parte dal {inizio:%d/%m/%Y}, la prima "
+                  "mezzanotte UTC con i dati")
     if len(config["monete"]) > 1:
-        testo += " Una moneta più giovane ha solo meno barre."
+        testo += "; una moneta più giovane ha solo meno barre"
     return testo
 
 
@@ -352,8 +398,9 @@ def _minuti(m: float) -> str:
 
 
 def _blocchi_esclusi(esclusi: list, timeframe: str) -> None:
+    """I blocchi tolti sul timeframe, con il motivo, in una sezione chiusa (docs/93 voce 20)."""
     if esclusi:
-        _mostra((f"Blocchi tolti su {timeframe} ({len(esclusi)})", pd.DataFrame(esclusi)))
+        _dettaglio(f"Blocchi tolti su {timeframe} ({len(esclusi)})", ("", pd.DataFrame(esclusi)))
     else:
         _nota(f"Su {timeframe} ci sono tutti i blocchi della lista.")
 
@@ -393,8 +440,6 @@ def _studio(cartella_dati, simboli: list, timeframe: str, orizzonte: int, proces
         pezzi = carica_pezzi(simboli, timeframe, Confini.da_config(confini), cartella_dati)
     except (FileNotFoundError, ValueError) as e:
         raise ValueError(f"La cella si ferma: {e}") from e
-    print("Indicatori e colonne di flusso sul pezzo di ricerca, una moneta alla volta (salvati in dati_indicatori: "
-          "con gli stessi dati e lo stesso codice si rileggono)…", flush=True)
     dfs = {m: indicatori_pezzo(pezzi[m], "ricerca") for m in simboli}
     if ha_volume_comprato(simboli[0]):
         config = config_standard(simboli, timeframe, processi=int(processi), confini=confini, orizzonte=int(orizzonte),
@@ -421,27 +466,32 @@ def classifica(cartella_dati, exchange: str, mercato: str, monete: str, timefram
         raise ValueError(f"timeframe {timeframe!r}: usa uno di {list(MINUTI_TIMEFRAME)}.")
     if isinstance(orizzonte, bool) or int(orizzonte) != orizzonte or int(orizzonte) < 1:
         raise ValueError(f"H teorico {orizzonte!r}: un numero intero di barre, da 1 in su.")
-    dati = {m: aggiorna_dati(cartella_dati, m, timeframe) for m in simboli}
+    riga = _RigaCheCambia()
+    dati = {m: aggiorna_dati(cartella_dati, m, timeframe, riga) for m in simboli}
     _volume_comprato(dati)
     prima = min(d["prima_barra"] for d in dati.values() if d["prima_barra"] is not None)
+    riga.scrivi("Indicatori e colonne di flusso sul pezzo di ricerca, una moneta alla volta…")
     config, pezzi, dfs = _studio(cartella_dati, simboli, timeframe, orizzonte, processi, prima,
                                  min(d["ultima_barra"] for d in dati.values()))
-    print("Valori degeneri e classifica dei trigger, una moneta alla volta…", flush=True)
+    riga.scrivi("Valori degeneri e classifica dei trigger, una moneta alla volta…")
     st = studia(config, pezzi, cartella_dati, dfs)
     st.cartella_dati, st.esclusi = str(cartella_dati), blocchi_esclusi(timeframe, simboli)
     _titolo(f"{nome_monete(simboli)} · {timeframe} · classifica a {int(orizzonte)} barre "
             f"({'riletta' if st.letto else 'nuova'})")
-    _nota(_riga_inizio(config, prima))
-    _pezzi(config, pezzi)
-    _nota(f"Preparazione: {_minuti(st.durata_s / 60)}. Classifica e valori degeneri salvati in {st.cartella}.")
+    _pezzi(config, pezzi, _riga_inizio(config, prima))
+    _mostra_classifica(st, riga)
     _flusso(config)
-    _mostra_classifica(st)
     _blocchi_esclusi(st.esclusi, timeframe)
+    # docs/93 voce 12: alla fine della cella una riga sola per i dati di tutte le monete
+    fine = min(d["fine"] for d in dati.values())
+    n = f"{len(simboli)} {'moneta' if len(simboli) == 1 else 'monete'}"
+    riga.chiudi(f"Dati aggiornati al {_data(fine)} UTC, {n}." if all(d["aggiornati"] for d in dati.values())
+                else f"Dati fino al {_data(fine)} UTC, {n} (l'exchange non ha risposto: vedi sopra).")
     return st
 
 
-def _pezzi(config: dict, pezzi) -> None:
-    """La tabella dei tre pezzi, con le barre di ogni moneta."""
+def _pezzi(config: dict, pezzi, titolo: str = "I tre pezzi (UTC), le stesse date per tutte le monete") -> None:
+    """La tabella dei tre pezzi, con le barre di ogni moneta; `titolo` dice anche l'inizio usato (_riga_inizio)."""
     from engine.fabbrica.dati import Confini
     lim = Confini.da_config(config["confini"]).limiti()
     barre = {"ricerca": pezzi.barre("ricerca"), "selezione": pezzi.barre("selezione")}
@@ -452,7 +502,7 @@ def _pezzi(config: dict, pezzi) -> None:
         for m in config["monete"]:
             riga[f"barre {corte[m]}"] = _f(barre[pezzo][m]) if pezzo in barre else "—"
         righe.append(riga)
-    _mostra(("I tre pezzi (UTC), le stesse date per tutte le monete", pd.DataFrame(righe)))
+    _mostra((titolo, pd.DataFrame(righe)))
 
 
 def _flusso(config: dict) -> None:
@@ -463,31 +513,43 @@ def _flusso(config: dict) -> None:
         _nota(f"Filtri di flusso: non ci sono ({MOTIVO_SENZA_FLUSSO}).")
         return
     v = lambda x: _f(float(x), 3)          # noqa: E731
-    _nota(f"Filtri di flusso ({len(FILTRI_FLUSSO)}), confini dal pezzo di ricerca di tutte le monete, scritti nella "
-          f"config: sbilancio sotto {v(b['FLUSSO_SBIL_MEDIO']['da'][0])} / fino a {v(b['FLUSSO_SBIL_MEDIO']['a'][0])} / "
-          f"sopra; percentile sotto {v(b['FLUSSO_PCT_MEDIO']['da'][0])} / fino a {v(b['FLUSSO_PCT_MEDIO']['a'][0])} / "
-          f"sopra; accordo sì / no; assorbimento sopra / sotto {v(b['FLUSSO_ASSORB_ALTO']['da'][0])}.")
+    confini = pd.DataFrame({
+        "filtro": ["sbilancio", "percentile dello sbilancio", "accordo", "assorbimento"],
+        "confini": [f"sotto {v(b['FLUSSO_SBIL_MEDIO']['da'][0])} / fino a {v(b['FLUSSO_SBIL_MEDIO']['a'][0])} / sopra",
+                    f"sotto {v(b['FLUSSO_PCT_MEDIO']['da'][0])} / fino a {v(b['FLUSSO_PCT_MEDIO']['a'][0])} / sopra",
+                    "sì / no", f"sopra / sotto {v(b['FLUSSO_ASSORB_ALTO']['da'][0])}"]})
+    _dettaglio(f"I confini dei filtri di flusso ({len(FILTRI_FLUSSO)}), dal pezzo di ricerca di tutte le monete",
+               ("", confini))
 
 
-def _vista_classifica(tab: pd.DataFrame, config: dict) -> pd.DataFrame:
-    """Le righe della classifica in parole: posto, trigger, regola, eventi, guadagno lordo e costo, barre in comune."""
-    from engine.fabbrica.blocchi import blocchi_da_config
-    from engine.fabbrica.schede import nome_breve
-    centrali = {b.nome: b.centrali() for b in blocchi_da_config(config) if b.tipo == "trigger"}
+def _vista_classifica(tab: pd.DataFrame) -> pd.DataFrame:
+    """Le righe della classifica: posto, trigger, eventi, guadagno lordo in ATR e in % e costo, barre in comune. La
+    regola in parole sta a parte (_regole_trigger, docs/93 voce 17)."""
     return pd.DataFrame({
         "posto": tab["posto"].to_numpy(), "trigger": tab["blocco"].to_numpy(),
-        "regola": [nome_breve(n, centrali.get(n, {}), config["timeframe"]).split(" · ", 1)[-1] for n in tab["blocco"]],
         "eventi": tab["eventi"].to_numpy(), "lordo (ATR)": tab["lordo_atr"].round(4).to_numpy(),
-        "lordo (bp)": tab["lordo_bp"].round(1).to_numpy(), "costo (ATR)": tab["costo_atr"].round(4).to_numpy(),
+        "lordo (%)": _pct(tab["lordo_bp"]), "costo (ATR)": tab["costo_atr"].round(4).to_numpy(),
         "in comune (%)": (100 * tab["in_comune"].astype(float)).round(0).to_numpy(),
         "con": tab["simile"].to_numpy()})
 
 
+def _regole_trigger(tab: pd.DataFrame, config: dict) -> pd.DataFrame:
+    """(docs/93 voce 17) La sigla di ogni trigger di `tab` e la sua regola in parole (con i valori centrali)."""
+    from engine.fabbrica.blocchi import blocchi_da_config
+    from engine.fabbrica.schede import nome_breve
+    centrali = {b.nome: b.centrali() for b in blocchi_da_config(config) if b.tipo == "trigger"}
+    return pd.DataFrame({
+        "trigger": tab["blocco"].to_numpy(),
+        "regola": [nome_breve(n, centrali.get(n, {}), config["timeframe"]).split(" · ", 1)[-1] for n in tab["blocco"]]})
+
+
 MOSTRATI = 20            # le prime righe della classifica per lato, aperte; le altre nella sezione chiusa
+NEI_GRAFICI = 10         # docs/93 voci 70–71: i primi trigger per lato nei grafici della cella 1
 
 
-def _mostra_classifica(st) -> None:
-    """Cella 1: quanti trigger misurati e sopra zero per lato, le prime righe per lato, la classifica intera chiusa."""
+def _mostra_classifica(st, riga: _RigaCheCambia | None = None) -> None:
+    """Cella 1: quanti trigger misurati e sopra zero per lato, le prime righe per lato (senza la regola), le regole dei
+    trigger in una sezione chiusa, i grafici dei primi 10 per lato, la classifica intera chiusa."""
     from engine.fabbrica.generatore import NOME_LATO, lati_config
     tab, config = st.classifica, st.config
     H = config["classifica"]["orizzonte"]
@@ -498,16 +560,62 @@ def _mostra_classifica(st) -> None:
           "conto); sopra zero " + " e ".join(f"{_f(len(sopra[lato]))} {lato}" for lato in lati) + ".")
     for lato in lati:
         if len(sopra[lato]):
-            _mostra((f"I primi {min(MOSTRATI, len(sopra[lato]))} {lato}", _vista_classifica(sopra[lato].head(MOSTRATI),
-                                                                                        config)))
+            _mostra((f"I primi {min(MOSTRATI, len(sopra[lato]))} {lato}", _vista_classifica(sopra[lato].head(MOSTRATI))))
         else:
             _avviso(f"{lato}: nessun trigger sopra zero: alla cella 2 il lato {lato} resta vuoto.")
-    _nota("«Lordo» = in media quanto si muove il prezzo a favore in H barre, in ATR (0,05 = un ventesimo di una giornata "
-          "tipica della moneta) e in bp; il costo (commissione e un passo di prezzo) è solo da leggere. «In comune» = "
-          "quante delle sue barre sono anche barre del trigger più simile fra quelli sopra («con»). Pochi eventi = "
-          "media meno stabile.")
-    _dettaglio(f"La classifica intera ({len(tab)} righe)", *[(lato, _vista_classifica(tab[tab["lato"] == lato], config))
+    if any(len(sopra[lato]) for lato in lati):
+        _dettaglio("Le regole dei trigger", *[(f"I primi {min(MOSTRATI, len(sopra[lato]))} {lato}",
+                                               _regole_trigger(sopra[lato].head(MOSTRATI), config))
+                                              for lato in lati if len(sopra[lato])])
+    _nota("«Lordo» = in media quanto si muove il prezzo a favore in H barre, prima dei costi, in ATR (0,05 = un "
+          "ventesimo di una giornata tipica della moneta) e in %; il costo (commissione e un passo di prezzo) è solo da "
+          "leggere. «In comune» = quante delle sue barre sono anche barre del trigger più simile fra quelli sopra "
+          "(«con»). Pochi eventi = media meno stabile. Nei grafici, i primi 10 per lato a ogni durata.")
+    _grafici_classifica(st, {x: list(sopra[NOME_LATO[x]]["blocco"].head(NEI_GRAFICI)) for x in lati_config(config)},
+                        riga)
+    _dettaglio(f"La classifica intera ({len(tab)} righe)", *[(lato, _vista_classifica(tab[tab["lato"] == lato]))
                                                              for lato in lati])
+
+
+def _grafici_classifica(st, trigger: dict, riga: _RigaCheCambia | None = None) -> list:
+    """
+    (docs/93 voci 70–71) I grafici della cella 1, uno per lato: per ognuno dei primi trigger della classifica
+    (`trigger` = {1: [...], -1: [...]}) il guadagno medio lordo in ATR a 1, 2, … 2 × H teorico barre, sul pezzo di
+    ricerca (ricerca.curve_trigger, come la curva della cella 2 ma trigger per trigger); la tratteggiata del costo medio
+    dei trigger del lato insieme (commissione, passo e funding, come la cella 2); la riga verticale all'H teorico. Non è
+    una prova. Ritorna le figure.
+    """
+    import matplotlib.pyplot as plt
+    from engine.fabbrica.generatore import NOME_LATO
+    from engine.fabbrica.ricerca import curve_trigger
+    trigger = {lato: nomi for lato, nomi in trigger.items() if nomi}
+    if not trigger:
+        return []
+    if riga is not None:
+        riga.scrivi("I grafici dei primi trigger della classifica…")
+    c = curve_trigger(st, trigger)
+    H = st.config["classifica"]["orizzonte"]
+    figure = []
+    for lato, nomi in trigger.items():
+        x = c[c["lato"] == NOME_LATO[lato]]
+        fig, ax = plt.subplots(figsize=(11, 4.6))
+        for n in nomi:
+            t = x[x["trigger"] == n]
+            ax.plot(t["H"], t["lordo_atr"], lw=1.3, label=n)
+        tutti = x[x["trigger"] == "tutti"]
+        ax.plot(tutti["H"], tutti["costo_atr"] + tutti["funding_atr"], lw=1.6, ls="--", color="#c26a1b",
+                label="costo medio: commissione, passo e funding")
+        ax.axvline(H, color="grey", lw=1, ls=":", label=f"H teorico: {H} barre")
+        ax.axhline(0, color="black", lw=.8)
+        ax.set_title(f"{NOME_LATO[lato]} · i primi {len(nomi)} trigger della classifica, guadagno medio prima dei costi")
+        ax.set_xlabel("barre in posizione")
+        ax.set_ylabel("ATR")
+        ax.grid(alpha=.3)
+        ax.legend(fontsize=7, ncol=2, loc="best")
+        plt.tight_layout()
+        plt.show()
+        figure.append(fig)
+    return figure
 
 
 # ------------------------------------------------------------------ 2 · Portafoglio e curva
@@ -536,8 +644,10 @@ def curva(studio, quanti_long: int = 10, quanti_short: int = 10) -> Portafoglio:
     if not any(port.values()):
         raise ValueError("il portafoglio è vuoto: scrivi almeno un trigger per lato (o la classifica non ha trigger "
                          "sopra zero).")
-    print("Curva dell'orizzonte…", flush=True)
+    riga = _RigaCheCambia()
+    riga.scrivi("Curva dell'orizzonte…")
     c = curva_portafoglio(studio, port)
+    riga.chiudi()
     c.to_csv(os.path.join(studio.cartella, f"curva_L{len(port.get(1, []))}_S{len(port.get(-1, []))}.csv"),
              index=False)
     H = config["classifica"]["orizzonte"]
@@ -546,7 +656,7 @@ def curva(studio, quanti_long: int = 10, quanti_short: int = 10) -> Portafoglio:
         t = studio.classifica
         t = t[(t["lato"] == NOME_LATO[lato]) & t["blocco"].isin(port[lato])]
         if len(t):
-            _mostra((f"Il portafoglio {NOME_LATO[lato]}", _vista_classifica(t, config)))
+            _mostra((f"Il portafoglio {NOME_LATO[lato]}", _vista_classifica(t)))
         else:
             _nota(f"{NOME_LATO[lato]}: nessun trigger, il lato non si usa.")
     fig, assi = plt.subplots(1, len(lati), figsize=(6 * len(lati), 4.2), squeeze=False)
@@ -565,12 +675,13 @@ def curva(studio, quanti_long: int = 10, quanti_short: int = 10) -> Portafoglio:
         ax.legend(fontsize=8)
     plt.tight_layout()
     plt.show()
-    vista = c.copy()
-    vista["costo + funding (ATR)"] = vista["costo_atr"] + vista["funding_atr"]
-    _dettaglio("La curva in numeri", ("", vista.round(4)))
-    _nota("La linea è il guadagno medio prima dei costi di tutti gli eventi del portafoglio, a 1, 2, 3 … barre (una "
-          "barra con due trigger conta due volte); la tratteggiata è il costo medio. I trigger non cambiano: cambia "
-          "solo quanto si resta in posizione. Poi scegli una durata per il long e una per lo short e vai alla 3.")
+    # docs/93 voce 25: tre colonne, una tabella per lato; netto = lordo − costo − funding (gli stessi numeri)
+    _dettaglio("La curva in numeri", *[
+        (NOME_LATO[lato], pd.DataFrame({
+            "barre": x["H"].to_numpy(),
+            "netto (ATR)": (x["lordo_atr"] - x["costo_atr"] - x["funding_atr"]).to_numpy(),
+            "netto (%)": _pct(x["lordo_bp"] - x["costo_bp"] - x["funding_bp"])}))
+        for lato in lati if port[lato] for x in [c[c["lato"] == NOME_LATO[lato]]]])
     return Portafoglio(studio, port, c)
 
 
@@ -601,19 +712,14 @@ def ricerca(pf: Portafoglio, orizzonte_long: int, orizzonte_short: int, data: st
     <ricerca>/riepilogo.json con i blocchi tolti sul timeframe. Interrotta (■), dice di rilanciare la cella e ritorna
     None.
     """
-    from engine.fabbrica.config import impronta_config
     from engine.fabbrica.ricerca import conti_ricerca, lancia
     st = pf.studio
     config = config_ricerca(pf, orizzonte_long, orizzonte_short)
     conti = conti_ricerca(config, st.blocchi, st.rimaste)
-    nuova = not _gia_salvata(config, st.cartella_dati)
     barre = sum(st.pezzi.barre("ricerca").values())
     da, a = stima_minuti(conti["massimo"], barre, config["processi"])
-    _nota(f"Durata dell'uscita: {_f(config['durata']['long'])} barre long, {_f(config['durata']['short'])} barre short. "
-          f"Turno 1: {_f(len(conti['teorie']))} teorie; turno 2: al massimo {_f(conti['turno_2_massimo'])}; al massimo "
-          f"{_f(conti['massimo'])} prove (tetto {_f(config['budget']['totale'])}), {_minuti_da_a(da, a)} con "
-          f"{config['processi']} {'processo' if config['processi'] == 1 else 'processi'} se servono tutte. Impronta "
-          f"{impronta_config(config)[:12]} ({'ricerca nuova' if nuova else 'già esiste: riprende'}).")
+    _nota(f"Durata {_f(config['durata']['long'])} barre long, {_f(config['durata']['short'])} short · "
+          f"{_minuti_da_a(da, a)}")
     try:
         r = lancia(config, st.cartella_dati, verbose=False, data=data, avanzamento=_stampa_avanzamento())
     except KeyboardInterrupt:
@@ -629,13 +735,8 @@ def ricerca(pf: Portafoglio, orizzonte_long: int, orizzonte_short: int, data: st
     with open(os.path.join(r.cartella, FILE_RIEPILOGO + ".tmp"), "w", encoding="utf-8") as f:
         f.write(registro.json_riga(riepilogo) + "\n")
     os.replace(os.path.join(r.cartella, FILE_RIEPILOGO + ".tmp"), os.path.join(r.cartella, FILE_RIEPILOGO))
-    _titolo(f"Ricerca {r.id_ricerca}: {'finita' if r.finita else 'non finita'}")
-    _nota(f"{_f(r.prove)} prove in questa ricerca (massimo {_f(r.budget_massimo)}), {_f(r.durata_s / 60, 1)} minuti "
-          f"in questa chiamata. Valori degeneri tolti all'avvio: {_f(len(r.degeneri_avvio))}; combinazioni degeneri "
-          f"scartate dall'altopiano: {_f(len(r.degeneri_altopiano))}.")
-    if r.degeneri_avvio:
-        _dettaglio("Valori degeneri tolti all'avvio", ("", pd.DataFrame(r.degeneri_avvio).astype(str)))
-    _blocchi_esclusi(st.esclusi, config["timeframe"])
+    _nota(f"Ricerca {'finita' if r.finita else 'non finita'}: {_f(r.prove)} prove in questa ricerca, "
+          f"{_f(r.durata_s / 60, 1)} minuti.")
     r.esclusi = st.esclusi
     return r
 
@@ -654,28 +755,70 @@ def _cassaforte_dal_registro(r) -> dict:
                      and e.get("id_ricerca") == r.id_ricerca for s in e["strategie"]}}
 
 
-def imbuto(r) -> pd.DataFrame:
-    """Cella 4. Quante strategie restano a ogni passo, con la figura; i motivi di scarto in una sezione chiusa."""
-    import matplotlib.pyplot as plt
+COLORI_PEZZI = {"ricerca": "#2b7bba", "selezione": "#d98c1f", "cassaforte": "#2e8b57"}
+
+
+def livelli_imbuto(r) -> list[tuple]:
+    """
+    (docs/93 voce 32) I livelli dell'imbuto, dall'alto: (passo, quante, frase, pezzo di dati). Gli stessi passi e numeri
+    della tabella di sempre; la frase dice in parole semplici cosa succede a quel passo.
+    """
+    from engine.fabbrica.dati import Confini
     i = r.imbuto
     c = _cassaforte_dal_registro(r)
-    passi = [("classifica: trigger misurati", i["classifica"]), ("portafoglio: trigger", i["portafoglio"]),
-             ("turno 1: teorie", i["turno_1"]), ("turno 1: tenute", i["turno_1_tenute"]),
-             ("turno 2: teorie", i["turno_2"]), ("turno 2: tenute", i["turno_2_tenute"]),
-             ("altopiano: teorie", i["passo_2"]), ("altopiano: reggono", i["altopiano"]),
-             ("selezione: passano", i.get("selezione", 0)), ("scelte (una per famiglia)", i.get("scelte", 0)),
-             ("cassaforte: entrate", len(c["entrate"])), ("cassaforte: passano", len(c["passano"]))]
-    tab = pd.DataFrame(passi, columns=["passo", "quante"])
-    fig, ax = plt.subplots(figsize=(8, 4.2))
-    ax.barh(tab["passo"][::-1], tab["quante"][::-1], color="#2b7bba")
-    for y, q in enumerate(tab["quante"][::-1]):
-        ax.text(q, y, f" {_f(int(q))}", va="center", fontsize=9)
-    ax.set_xscale("symlog")
-    ax.set_title(f"L'imbuto · ricerca {r.id_ricerca}")
-    ax.set_xlabel("quante (scala logaritmica)")
+    lim = Confini.da_config(_config_ricerca(r)["confini"]).limiti()
+    sel, scelte = i.get("selezione", 0), i.get("scelte", 0)
+    return [
+        ("classifica: trigger misurati", i["classifica"], "trigger misurati nella classifica", "ricerca"),
+        ("portafoglio: trigger", i["portafoglio"], f"si tengono i {_f(int(i['portafoglio']))} migliori trigger",
+         "ricerca"),
+        ("turno 1: teorie", i["turno_1"], "teorie provate: il trigger da solo o con un filtro", "ricerca"),
+        ("turno 1: tenute", i["turno_1_tenute"], "passano la condizione di qualità 1", "ricerca"),
+        ("turno 2: teorie", i["turno_2"], "teorie con un secondo filtro", "ricerca"),
+        ("turno 2: tenute", i["turno_2_tenute"], "passano la condizione di qualità 1", "ricerca"),
+        ("altopiano: teorie", i["passo_2"], "le migliori, con i numeri spostati un po'", "ricerca"),
+        ("altopiano: reggono", i["altopiano"], "reggono anche con i numeri spostati", "ricerca"),
+        ("selezione: passano", sel, f"{_durata_testo(*lim['selezione'])} di dati nuovi: passano", "selezione"),
+        ("scelte (una per famiglia)", scelte, f"{_f(int(sel))} strategie = {_f(int(scelte))} idee diverse",
+         "selezione"),
+        ("cassaforte: entrate", len(c["entrate"]),
+         f"entrano in cassaforte ({_durata_testo(*lim['cassaforte'])} di dati mai visti)", "cassaforte"),
+        ("cassaforte: passano", len(c["passano"]), "passano anche in cassaforte", "cassaforte")]
+
+
+def _figura_imbuto(livelli: list[tuple]):
+    """(docs/93 voce 32) L'imbuto a trapezi: a ogni livello il numero grande e la frase; il colore dice il pezzo di
+    dati; le larghezze scendono a gradini uguali (in proporzione i numeri piccoli sarebbero invisibili)."""
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Patch, Polygon
+    n = len(livelli)
+    larghezza = np.linspace(1.0, 0.3, n + 1)
+    fig, ax = plt.subplots(figsize=(11, 0.55 * n + 1.2))
+    for k, (_, quante, frase, pezzo) in enumerate(livelli):
+        alto, basso, y = n - k, n - k - 1, n - k - 0.5
+        a, b = larghezza[k] / 2, larghezza[k + 1] / 2
+        ax.add_patch(Polygon([(-a, alto - 0.04), (a, alto - 0.04), (b, basso + 0.04), (-b, basso + 0.04)],
+                             closed=True, color=COLORI_PEZZI[pezzo]))
+        ax.text(0, y, _f(int(quante)), ha="center", va="center", fontsize=14, fontweight="bold", color="white")
+        ax.text(0.56, y, frase, ha="left", va="center", fontsize=10.5)
+    ax.set_xlim(-0.55, 1.9)
+    ax.set_ylim(0, n)
+    ax.axis("off")
+    ax.legend(handles=[Patch(color=c, label=f"pezzo di {p}") for p, c in COLORI_PEZZI.items()], loc="lower right",
+              fontsize=9, frameon=False)
+    ax.set_title("L'imbuto: quante restano a ogni passo", fontsize=13)
     plt.tight_layout()
+    return fig
+
+
+def imbuto(r) -> pd.DataFrame:
+    """Cella 4. Quante strategie restano a ogni passo, nella figura a trapezi; i motivi di scarto in una sezione chiusa.
+    Ritorna la tabella dei passi (passo, quante), che non si mostra più (docs/93 voce 33)."""
+    import matplotlib.pyplot as plt
+    livelli = livelli_imbuto(r)
+    tab = pd.DataFrame([(p, q) for p, q, _, _ in livelli], columns=["passo", "quante"])
+    _figura_imbuto(livelli)
     plt.show()
-    _mostra(("", tab))
     _nota("Un imbuto che resta vuoto non è un errore: è una risposta.")
     scarti = []
     for turno in (1, 2):
@@ -768,10 +911,10 @@ def _config_ricerca(r) -> dict:
 def strategie_rimaste(r) -> pd.DataFrame:
     """
     Cella 5. Una riga per strategia, numerata (il numero serve alla 7 e alla 8), con la regola in parole e i numeri
-    di ricerca e selezione. Nella tabella principale solo le «scelta» (docs/92 §2), con la colonna «simili»: quante
-    ALTRE strategie della sua famiglia passano la selezione (D1; le ML non hanno famiglia: 0). Le «stessa famiglia»
-    (con il numero della scelta che le rappresenta) e le scartate stanno in due sezioni chiuse. Accanto, da leggere, il
-    conto delle prove. Ritorna tutte le righe, come prima, con «simili».
+    della selezione. Si mostrano solo le «scelta» (docs/92 §2), con la colonna «simili»: quante ALTRE strategie della
+    sua famiglia passano la selezione (D1; le ML non hanno famiglia: 0). Dal 12/12 (docs/93 §6) niente «stessa
+    famiglia», scartate e conto delle prove (restano nel risultato, nell'imbuto e nella scheda). Ritorna tutte le righe,
+    come prima, con «simili» e i numeri della ricerca.
     """
     _controlla_versione(r)
     config = _config_ricerca(r)
@@ -790,29 +933,20 @@ def strategie_rimaste(r) -> pd.DataFrame:
     tab = pd.DataFrame(righe)
     tab.insert(tab.columns.get_loc("esito"), "simili",
                [int(membri.get(f, 1)) - 1 if f is not None else 0 for f in famiglia])
-    numero_di = dict(zip(t["id_strategia"], t["numero"]))
-    scelte = tab[tab["esito"] == "scelta"].drop(columns=["motivo", "id_strategia"])
-    _titolo(f"Le strategie rimaste · ricerca {r.id_ricerca}")
+    scelte = tab[tab["esito"] == "scelta"]
+    _titolo("Le strategie rimaste")
     if len(scelte):
-        _mostra(("", scelte))
+        # docs/93 voce 38: senza «esito» e senza i numeri della ricerca (decide la selezione); EV anche in %
+        _mostra(("", pd.DataFrame({
+            "numero": scelte["numero"], "lato": scelte["lato"], "regola": scelte["regola"],
+            "trade selezione": scelte["trade selezione"], "EV selezione (ATR)": scelte["EV selezione (ATR)"],
+            "EV selezione (%)": _pct(scelte["EV selezione (bp)"]), "t selezione": scelte["t selezione"],
+            "simili": scelte["simili"]})))
     else:
         _nota("Nessuna strategia è arrivata viva alla fine della selezione.")
-    _nota(f"Decide l'EV netto in selezione sopra zero (in ATR), dopo la condizione di qualità 2; il t è solo da "
-          f"leggere. EV in ATR: 0,05 ATR = un ventesimo di un giorno tipico della moneta, al netto dei costi; i bp "
-          f"accanto. Da leggere: {_f(r.conto.get('asset'))} prove su questa lista, soglia del t corrispondente "
-          f"{_f(r.conto.get('soglia_da_leggere'))}. «Simili»: quante altre strategie della sua famiglia passano la "
-          "selezione (entrano quasi negli stessi momenti; questa le rappresenta); 0 = nessuna parente. Le «stessa "
-          "famiglia» sono qui sotto, chiuse: in cassaforte entrano solo le scelte.")
+    _nota("Passa chi supera la condizione 2 con EV netto sopra zero. «Simili» = quante altre strategie entrano quasi "
+          "negli stessi momenti: questa le rappresenta.")
     _per_moneta(r.selezione.per_moneta, t[["id_strategia", "numero"]], "selezione")
-    stessa = tab[tab["esito"] == "stessa famiglia"]
-    if len(stessa):
-        di_quale = [numero_di.get(f) for f, e in zip(famiglia, tab["esito"]) if e == "stessa famiglia"]
-        vista = stessa.drop(columns=["motivo", "id_strategia", "simili", "esito"])
-        vista.insert(2, "di quale", di_quale)
-        _dettaglio(f"Stessa famiglia ({len(stessa)}): la scelta «di quale» le rappresenta", ("", vista))
-    scartate = tab[tab["esito"] == "scartata"].drop(columns=["id_strategia", "simili"])
-    if len(scartate):
-        _dettaglio(f"Le scartate ({len(scartate)})", ("", scartate))
     return tab
 
 
@@ -821,8 +955,8 @@ def _per_moneta(tab, numeri: pd.DataFrame, pezzo: str) -> None:
     if tab is None or not len(tab):
         return
     v = tab.merge(numeri, on="id_strategia").sort_values(["numero"], kind="mergesort")
-    v = pd.DataFrame({"numero": v["numero"], "moneta": v["moneta"].map(lambda m: m.rsplit("_", 1)[1].removesuffix("USDT")),
-                      f"trade {pezzo}": v["trade"], f"EV {pezzo} (ATR)": v["ev_atr"], f"EV {pezzo} (bp)": v["ev_bp"],
+    v = pd.DataFrame({"numero": v["numero"], "moneta": v["moneta"].map(_corta),
+                      f"trade {pezzo}": v["trade"], f"EV {pezzo} (ATR)": v["ev_atr"], f"EV {pezzo} (%)": _pct(v["ev_bp"]),
                       f"t {pezzo}": v["t"]})
     _dettaglio("Moneta per moneta (solo da leggere: la strategia vale per tutta la lista)", ("", v))
 
@@ -846,13 +980,13 @@ def ml(r, soglia_long=None, soglia_short=None) -> dict:
     Cella 6 · Il ML (docs/89 §3 passi 12–16, docs/88 §4). La prima volta addestra un LightGBM per lato sui casi del
     pezzo di ricerca e lo salva in <ricerca>/ml.json (poi si rilegge). Sulla selezione: ogni caso (un evento di un trigger
     del portafoglio) ha la probabilità del modello e il percentile fra gli ultimi 500 casi del lato (le monete insieme,
-    solo casi precedenti; nei primi 500 non si entra); la tabella dei 10 decili, solo da leggere. Per ogni lato con la
+    solo casi precedenti; nei primi 500 non si entra); la tabella dei 10 decili, solo da leggere (si mostra in percentili
+    con «da qui in su», ml.tabella_percentili, docs/93 D5; nel risultato resta quella dei decili). Per ogni lato con la
     soglia scritta (un percentile; vuoto = nessuna strategia): la strategia ML, con i trade veri del motore, uno alla volta
     per moneta, e i costi veri; nessun controllo di qualità, nessun altopiano. Le strategie ML si aggiungono a ml.json
     con il numero dopo quelli della 5 (i numeri già dati non cambiano) e contano una prova ciascuna (pezzo «selezione»).
     Ritorna {"decili": {lato: tabella}, "strategie": tabella delle strategie ML numerate, "dati": ml.json}.
     """
-    import time
     from engine.fabbrica import ml as ml_mod
     from engine.fabbrica.dati import Confini, carica_pezzi
     from engine.fabbrica.generatore import NOME_LATO
@@ -864,21 +998,19 @@ def ml(r, soglia_long=None, soglia_short=None) -> dict:
     soglie = {1: _soglia(soglia_long, "long"), -1: _soglia(soglia_short, "short")}
     pezzi = carica_pezzi(config["monete"], config["timeframe"], Confini.da_config(config["confini"]),
                          _cartella_dati(r))
-    t0 = time.perf_counter()
+    riga = _RigaCheCambia()                  # docs/93 voce 44: le righe di attesa non restano
     dati = ml_mod.leggi(r.cartella)
     if dati is None:
-        print("Addestramento dei modelli sul pezzo di ricerca…", flush=True)
+        riga.scrivi("Addestramento dei modelli sul pezzo di ricerca…")
         dati = ml_mod.costruisci(config, pezzi, r.id_ricerca)
         ml_mod.scrivi(r.cartella, dati)
-        _nota(f"Modelli addestrati in {_f(time.perf_counter() - t0, 0)} secondi e salvati in ml.json: da ora si "
-              "rileggono, sempre gli stessi.")
     lati = [lato for lato in (1, -1) if NOME_LATO[lato] in dati["modelli"]]
     for lato in (1, -1):
         if soglie[lato] is not None and lato not in lati:
             raise ValueError(f"soglia {NOME_LATO[lato]}: il portafoglio {NOME_LATO[lato]} è vuoto, non c'è il modello.")
     nuove = [ml_mod.strategia(dati, config, lato, soglie[lato]) for lato in lati if soglie[lato] is not None]
     cfg = ml_mod.config_con_ml(config, dati, [s.valori_di("ML")["soglia"] for s in nuove])
-    print("Probabilità e percentili sulla selezione…", flush=True)
+    riga.scrivi("Probabilità e percentili sulla selezione…")
     vl = valutatore_lista(cfg, {m: pezzo_selezione(pezzi[m]) for m in config["monete"]})
     inizio = ml_mod.inizio_selezione(config)
     decili = {}
@@ -887,14 +1019,16 @@ def ml(r, soglia_long=None, soglia_short=None) -> dict:
         c = ml_mod.valuta_casi(vl, mod, inizio)
         decili[NOME_LATO[lato]] = tab = ml_mod.tabella_decili(c["percentile"], c["netto_atr"], c["netto_bp"])
         con_p = int(np.isfinite(c["percentile"].to_numpy(dtype=float)).sum())
-        _titolo(f"Il ML {NOME_LATO[lato]} · modello {mod['impronta'][:12]}")
-        _nota(f"Addestrato su {_f(mod['casi_addestramento'])} casi del pezzo di ricerca ({len(mod['trigger'])} trigger "
-              f"del portafoglio, {len(mod['filtri'])} filtri, 16 colonne di flusso). In selezione {_f(len(c))} casi: "
-              f"i primi {_f(min(len(c), ml_mod.FINESTRA))} riempiono la finestra, {_f(con_p)} hanno un percentile.")
-        _mostra((f"I 10 decili sulla selezione, {NOME_LATO[lato]} (solo da leggere)", tab))
+        if lato == lati[0]:
+            riga.chiudi()
+        _titolo(f"Il ML {NOME_LATO[lato]}")
+        _nota(f"Ha imparato su {_f(mod['casi_addestramento'])} eventi della ricerca; in selezione {_f(con_p)} eventi "
+              "con un voto.")
+        _mostra((f"I percentili sulla selezione, {NOME_LATO[lato]} (solo da leggere)",
+                 ml_mod.tabella_percentili(c["percentile"], c["netto_atr"], c["netto_bp"])))
     prove = registro.FileProve(r.cartella)
     if nuove:
-        print("Trade delle strategie ML con il motore…", flush=True)
+        riga.scrivi("Trade delle strategie ML con il motore…")
         ml_mod.metti_segnali(vl, cfg, nuove, inizio)
         gia = {x["id_strategia"] for x in dati["strategie"]}
         for s in nuove:
@@ -906,13 +1040,14 @@ def ml(r, soglia_long=None, soglia_short=None) -> dict:
                              "teoria": riga["teoria"], "id_strategia": riga["id_strategia"], "trade": riga["trade"],
                              "ev_atr": riga["ev_atr"], "t": riga["t"]}])
         ml_mod.scrivi(r.cartella, dati)
+    riga.chiudi()
     num = numerate(r)
     strategie = num[num["teoria"].astype(str).str.contains(r"\|ML\|")]
     if len(strategie):
         vista = pd.DataFrame({"numero": strategie["numero"], "lato": strategie["lato"],
                               "soglia (percentile)": [json.loads(v)["ML"]["soglia"] for v in strategie["valori"]],
                               "trade selezione": strategie["trade"], "EV selezione (ATR)": strategie["ev_atr"],
-                              "EV selezione (bp)": strategie["ev_bp"], "t selezione": strategie["t"],
+                              "EV selezione (%)": _pct(strategie["ev_bp"]), "t selezione": strategie["t"],
                               "drawdown (ATR)": strategie["dd_atr"]})
         _titolo("Le strategie ML")
         _mostra(("", vista))
@@ -985,20 +1120,17 @@ def cassaforte(r, strategie: str = ""):
     vista = pd.DataFrame({"numero": [num.get(i) for i in tab["id_strategia"]], "lato": tab["lato"],
                           "t selezione": tab["t_selezione"], "EV selezione (ATR)": tab["ev_atr_selezione"],
                           "trade cassaforte": tab["trade"], "EV cassaforte (ATR)": tab["ev_atr"],
-                          "EV cassaforte (bp)": tab["ev_bp"], "t cassaforte": tab["t"], "esito": tab["esito"]})
-    _titolo(f"La cassaforte · tratto {c.tratto['id']}")
+                          "EV cassaforte (%)": _pct(tab["ev_bp"]), "t cassaforte": tab["t"], "esito": tab["esito"]})
+    _titolo(f"La cassaforte · dal {pd.Timestamp(c.tratto['da']):%d/%m/%Y} al {pd.Timestamp(c.tratto['a']):%d/%m/%Y}")
     _mostra(("", vista.sort_values("numero")))
     _per_moneta(c.per_moneta, numerate(r)[["id_strategia", "numero"]], "cassaforte")
     if tab["teoria"].astype(str).str.contains(r"\|ML\|").any():       # D10: accanto al ML solo il buy & hold
         from engine.fabbrica.ml import buy_and_hold
         bh = buy_and_hold({m: c.pezzo[m].df.iloc[c.pezzo[m].inizio:] for m in c.config["monete"]})
-        bh["moneta"] = [x if x == "media" else x.rsplit("_", 1)[1].removesuffix("USDT") for x in bh["moneta"]]
-        _mostra(("Accanto alle strategie ML: il buy & hold in cassaforte (bp), solo da leggere",
-                 bh.rename(columns={"rendimento_bp": "buy & hold (bp)"})))
-    _nota(f"Decide l'EV netto in cassaforte sopra zero (in ATR); il t è solo da leggere. Da leggere: strategie entrate "
-          f"finora in questo tratto {_f(c.conto.get('entrate_nel_tratto'))}; prove su questo asset "
-          f"{_f(c.conto.get('asset'))}, soglia del t corrispondente {_f(c.conto.get('soglia_da_leggere'))}. Le "
-          "strategie ML hanno il numero scritto dalla cella 6; accanto trovi il buy & hold.")
+        _mostra(("Accanto alle strategie ML: il buy & hold in cassaforte (%), solo da leggere",
+                 pd.DataFrame({"moneta": [x if x == "media" else _corta(x) for x in bh["moneta"]],
+                               "buy & hold (%)": _pct(bh["rendimento_bp"])})))
+    _nota("Passa chi ha EV netto sopra zero.")     # docs/93 voce 52: entrate, prove e soglia del t nel registro e nella scheda
     return c
 
 
@@ -1235,37 +1367,31 @@ def mm_e_stress(r, numeri, capitale: float = 10_000.0, drawdown_max_pct: float =
             _titolo(f"{chi} · money management, {monete} insieme")
             mm = ses.money_management(tutte, capitale=capitale, drawdown_max_pct=drawdown_max_pct, anni=anni,
                                       modello=modello, leva=leva, simulazioni=simulazioni)
-            _nota("In-sample = selezione: la percentuale si sceglie solo sui suoi trade. Out-of-sample = selezione + "
-                  "cassaforte: la curva fuori campione va dall'inizio della selezione alla fine della cassaforte, con il "
-                  "money management e senza (la stessa cifra in dollari a ogni trade). La ricerca non entra. La linea "
-                  "verde «buy & hold, parti uguali», solo da leggere: il capitale diviso a parti uguali fra le monete, "
-                  "comprate alla chiusura della barra del primo trade fuori campione e tenute, letto alla data di uscita "
-                  "di ogni trade (senza costi né funding).")
+            # docs/93 voce 64: due righe
+            _nota("La percentuale si sceglie sui trade della selezione; la curva fuori campione va dall'inizio della "
+                  "selezione alla fine della cassaforte, con il MM e senza (la stessa cifra in dollari a ogni trade); la "
+                  "linea verde è il buy & hold a parti uguali, solo da leggere.")
             if len(tutte) > 1:
-                _nota("Più strategie o più monete insieme: tutti i trade in un elenco solo; ogni trade prende i lotti dal "
-                      "capitale dei trade già chiusi in quel momento, e la leva somma le posizioni aperte di tutte le "
-                      "strategie su tutte le monete (rischio 0,5% a trade: tre trade aperti insieme = 1,5% in quel "
-                      "momento; due strategie sulla stessa moneta aprono tutte e due, come due bot, e il tetto della leva "
-                      "taglia l'eccesso). Le storie simulate pescano giorni interi, con i trade di quel giorno di tutte le "
-                      "strategie. Pips e lotti sono quelli della moneta di ogni trade: le righe in pips e in lotti "
-                      "mescolano monete diverse, la percentuale e i drawdown no.")
+                _nota("Più monete o strategie insieme: tutti i trade in un conto solo; la leva somma le posizioni aperte "
+                      "e il suo tetto taglia l'eccesso.")
             _titolo(f"{chi} · stress test, {monete} insieme")
             st = (ses.stress_test(tutte, mm) if simulazioni_stress is None
                   else ses.stress_test(tutte, mm, simulazioni=int(simulazioni_stress)))
             contr = contributi(mm, membri, r, c)
-            _titolo(f"{chi} · quanto ha portato ogni strategia (solo da leggere)")
-            _mostra(("", contr))
-            _nota("Una riga per strategia, sulla curva fuori campione (selezione + cassaforte): i suoi trade, l'EV delle "
-                  "celle 5 e 7, i dollari che ha portato con il money management e senza, il calo massimo della curva "
-                  "senza MM fatta con i soli suoi trade (dal picco, in % del picco, come il «Drawdown massimo» del conto), i trade che il tetto della leva ha ridotto o saltato. I dollari "
-                  "sommano al risultato del portafoglio.")
+            if len(membri) > 1:                       # docs/93 voce 66: con una strategia ripete il conto
+                _titolo(f"{chi} · quanto ha portato ogni strategia (solo da leggere)")
+                _mostra(("", contr))
+                _nota("Una riga per strategia, sulla curva fuori campione (selezione + cassaforte): i suoi trade, l'EV "
+                      "delle celle 5 e 7, i dollari che ha portato con il money management e senza, il calo massimo "
+                      "della curva senza MM fatta con i soli suoi trade (dal picco, in % del picco, come il «Drawdown "
+                      "massimo» del conto), i trade che il tetto della leva ha ridotto o saltato. I dollari sommano al "
+                      "risultato del portafoglio.")
             _avviso("I membri del portafoglio si scelgono senza guardare la cassaforte (per esempio «tutte»: tutte le "
                     "strategie entrate). Togliere quelle che in cassaforte «non passano» migliora la curva per "
                     "costruzione: è come guardare il risultato e poi scegliere, e la curva non è più una prova.")
             verifiche = {}
-            for n, i in membri:
-                _titolo(f"Strategia {n} · verifica dei trade")
-                verifiche[n] = ses.verifica_trade(gg[i])
+            for n, i in membri:                       # docs/93 voce 67: una riga per strategia
+                verifiche[n] = ses.verifica_trade(gg[i], "Verifica" if len(membri) == 1 else f"Strategia {n} · verifica")
             if vista is not None:
                 vetrina_verifica.lente(gg[dict(membri)[vista[0]]][vista[1]], periodo=vista[2], numero=vista[3],
                                        mostra_trigger=False)
@@ -1296,7 +1422,6 @@ def mm_e_stress(r, numeri, capitale: float = 10_000.0, drawdown_max_pct: float =
     with open(percorso + ".tmp", "w", encoding="utf-8") as f:
         json.dump(riassunto, f, ensure_ascii=False, indent=2, allow_nan=False)
     os.replace(percorso + ".tmp", percorso)
-    _nota(f"Riassunto salvato: {percorso}" + ("" if len(membri) > 1 else " (per la scheda)"))
     return {"mm": mm, "stress": st, "verifica": ver, "riassunto": riassunto, "percorso": percorso,
             "contributi": contr, "membri": membri}
 
@@ -1337,7 +1462,8 @@ def schede(r) -> list[tuple[str, str]]:
         fatte.append(scrivi_scheda(sc, cartella))
         prima = prima or sc
     _titolo(f"Le schede · {len(fatte)} strategie")
-    _mostra(("", pd.DataFrame([{"numero": num.get(os.path.basename(m)[:-3]), "scheda": m} for m, _ in fatte])))
+    _mostra(("", pd.DataFrame([{"numero": num.get(os.path.basename(m)[:-3]), "scheda": os.path.basename(m)}
+                               for m, _ in fatte])))
     if _v()._in_notebook():
         from IPython.display import Markdown, display
         display(Markdown(testo_md(prima)))

@@ -364,7 +364,8 @@ def money_management(ss: dict, capitale: float = 10_000.0, drawdown_max_pct: flo
     che la schermata del Lab chiama) sulla tabella della lista (_tabelle_lista), con la finestra delle soglie in barre
     del timeframe e il lag della fabbrica. D17: «in-sample» = la selezione, «out-of-sample» = selezione + cassaforte
     (le date passate vanno dall'inizio della selezione). Sul grafico del conto la linea del buy & hold (buy_hold), solo
-    da leggere. Salva in s.mm di ogni Sessione, come il Lab. `ss` = un dizionario di Sessioni: una strategia
+    da leggere. La presentazione è quella corta (vista_corta, docs/93 §9): stessi calcoli, meno tabelle e testi aperti.
+    Salva in s.mm di ogni Sessione, come il Lab. `ss` = un dizionario di Sessioni: una strategia
     ({symbol: Sessione}) o un portafoglio (docs/92, una Sessione per strategia e moneta). In più, fuori dalle tabelle di
     prima, "strategia_oos": l'id della strategia di ogni riga di tabella_oos (docs/92 §3.5).
     simulazioni: None = quelle del Lab (vetrina.SIMULAZIONI_MM); meno solo nei collaudi.
@@ -387,7 +388,7 @@ def money_management(ss: dict, capitale: float = 10_000.0, drawdown_max_pct: flo
             anni=anni, titolo=titolo, modello=modello, storia=None, leva=leva,
             inizio_cassaforte=primo.df_oos.index[0],
             simulazioni=SIMULAZIONI_MM if simulazioni is None else int(simulazioni),
-            buy_hold=lambda tab: buy_hold(chiusure, tab["entrata"], tab["uscita"], capitale))
+            buy_hold=lambda tab: buy_hold(chiusure, tab["entrata"], tab["uscita"], capitale), vista_corta=True)
     out["strategia_oos"] = next((lista.strategie[k] for k, t in lista.tabelle.items() if t is out["tabella_oos"]),
                                 np.empty(0, dtype=object))
     for s in ss.values():
@@ -457,17 +458,14 @@ def stress_test(ss: dict, mm: dict | None = None, drawdown_max_usd: float = 10_0
     su qualunque moneta). In bp vuol dire lo stesso valore in dollari a ogni trade: l'esposizione consigliata per trade
     viene dal drawdown sfortunato in bp, e i lotti di ogni moneta dal prezzo della sua ultima barra.
     `mm` = il money management della 7: il drawdown che accetti è capitale × drawdown %.
+    Si mostra con _mostra_stress (docs/93 §9): in dollari, senza esposizione né lotti; il risultato è quello di prima.
     Ritorna {"controllo", "montecarlo", "sizing", "drawdown_max_usd", "unita"}.
     """
     from engine import vetrina as v
-    from engine.montecarlo import grafici_montecarlo, montecarlo_completo, yardstick
+    from engine.montecarlo import montecarlo_completo, yardstick
     from engine.simboli import info_symbol, lotti_symbol
     if mm is not None:
         drawdown_max_usd = mm["capitale"] * mm["drawdown_max_pct"] / 100.0
-        origine = (f"dal money management qui sopra: {v._fmt(mm['capitale'], 0)} $ × "
-                   f"{v._fmt(mm['drawdown_max_pct'], 1)} % = {v._fmt(drawdown_max_usd, 0)} $")
-    else:
-        origine = f"{v._fmt(float(drawdown_max_usd), 0)} $"
     tab = bp_lista(ss)
     valori, giorni = tab["bp"].to_numpy(dtype=float), tab["giorno"]
     with v._zitto():
@@ -501,47 +499,174 @@ def stress_test(ss: dict, mm: dict | None = None, drawdown_max_usd: float = 10_0
                                   f"{v._fmt(float(drawdown_max_usd), 0)} $", f"{v._fmt(esposizione, 0)} $"]})
     for s in ss.values():
         s.tabelle["stress"] = {"controllo": controllo, "sintesi": sintesi}
-    v._nota(f"Drawdown che accetti, {origine}.")
-    v._nota("Il Monte Carlo lavora sui bp netti di tutti i trade, su tutte le monete: è come mettere lo stesso valore in "
-            "dollari a ogni trade. Pesca giorni interi (tutti i trade che si aprono quel giorno, su qualunque moneta): "
-            "un giorno brutto su più monete resta un giorno brutto. L'esposizione consigliata viene dal drawdown "
-            "sfortunato in bp; i lotti di ogni moneta dal prezzo della sua ultima barra dei dati (il tool non legge il "
-            "prezzo dal vivo).")
-    v._mostra(("Stress test · in sintesi", sintesi), ("Lotti consigliati per moneta", pd.DataFrame(lotti)),
-              ("Tabella di controllo per il live", controllo),
-              decimali={"Dopo quanti trade": 0, "Risultato tipico (bp)": 0, "Drawdown tipico (bp)": 0,
-                        "Drawdown da allarme (bp)": 0, "Probabilità di essere in perdita (%)": 1})
-    grafici_montecarlo(valori, mc=mc, orizzonti=orizzonti, titolo=f"{len(_una_per_moneta(ss))} monete", unita="bp",
-                       giorni=giorni)
-    import matplotlib.pyplot as plt
-    plt.show()
-    v._riquadro(
-        "Migliaia di storie alternative, costruite ripescando a caso giornate intere della strategia, su tutte le monete. "
-        "Il backtest te ne mostra una sola; qui ne vedi migliaia.",
-        "Guarda il drawdown nel caso sfortunato: è quello su cui dimensionare il conto, non quello del backtest. "
-        "L'esposizione consigliata è calcolata perché quel drawdown resti dentro la cifra che hai detto di accettare.",
-        "Dal vivo usa la tabella di controllo: se dopo 20 trade il drawdown supera quello «da allarme» della riga 20, "
-        "la strategia sta facendo qualcosa che nelle simulazioni è capitato meno di 1 volta su 20.")
+    _mostra_stress(ss, mm, valori, giorni, mc, yard, orizzonti, float(drawdown_max_usd))
     return {"controllo": controllo, "montecarlo": mc, "sizing": sz, "drawdown_max_usd": float(drawdown_max_usd),
             "unita": "bp"}
 
 
+def cifra_stress(mm: dict | None) -> float | None:
+    """
+    (docs/93 §9, voce 65) La cifra in dollari di ogni trade nello stress test: quella della linea «senza MM» del grafico
+    del conto (mm["senza_mm"]["cifra"]). None se non c'è (nessuna percentuale rispetta il drawdown, o nessun trade fuori
+    campione): lo stress test resta allora in % di quella cifra.
+    """
+    cifra = ((mm or {}).get("senza_mm") or {}).get("cifra")
+    return float(cifra) if cifra is not None and np.isfinite(cifra) and cifra > 0 else None
+
+
+def in_dollari(bp, cifra: float | None):
+    """bp di un trade → dollari con `cifra` $ a ogni trade (bp × cifra ÷ 10.000); senza cifra, % (bp ÷ 100)."""
+    return np.asarray(bp, dtype=float) * (cifra / 10_000.0 if cifra is not None else 0.01)
+
+
+def _mostra_stress(ss: dict, mm, valori, giorni, mc: dict, yard, orizzonti, drawdown_max_usd: float) -> None:
+    """
+    (docs/93 §9, voce 65) Cosa mostra lo stress test della fabbrica: una riga aperta; in due sezioni chiuse la sintesi
+    e la tabella di controllo, il drawdown simulato e le 100 curve. Drawdown e importi in dollari, con la cifra a trade
+    del conto senza MM (cifra_stress); senza la cifra in %. Niente esposizione né lotti consigliati (restano nel
+    risultato), niente figura «Yardstick». Solo cosa si mostra: i numeri sono quelli calcolati da stress_test.
+    """
+    from engine import vetrina as v
+    from engine.montecarlo import grafici_montecarlo
+    cifra = cifra_stress(mm)
+    u = "$" if cifra is not None else "%"
+    d = 0 if cifra is not None else 2
+
+    def x(bp):
+        return float(in_dollari(bp, cifra))
+
+    sintesi = pd.DataFrame({"": ["Trade simulati", "Giorni con trade", "Drawdown realmente visto", "Drawdown tipico",
+                                 "Drawdown nel caso sfortunato (1 su 20)", "Probabilità di chiudere in perdita"],
+                            " ": [v._fmt(mc["n_trade"]), v._fmt(int(pd.Series(giorni).nunique())),
+                                  f"{v._fmt(x(mc['dd_reale']), d)} {u}", f"{v._fmt(x(mc['dd_p50']), d)} {u}",
+                                  f"{v._fmt(x(mc['dd_p95']), d)} {u}", f"{v._fmt(mc['p_pnl_negativo'], 1)} %"]})
+    if cifra is not None:
+        sintesi = pd.concat([pd.DataFrame({"": ["Cifra a ogni trade (come il conto senza MM)"],
+                                           " ": [f"{v._fmt(cifra, 0)} $"]}), sintesi,
+                             pd.DataFrame({"": ["Drawdown che accetti"], " ": [f"{v._fmt(drawdown_max_usd, 0)} $"]})],
+                            ignore_index=True)
+    controllo = pd.DataFrame({
+        "Dopo quanti trade": [int(h) for h in yard.index],
+        f"Risultato tipico ({u})": in_dollari(yard["pnl_p50"].to_numpy(), cifra),
+        f"Drawdown tipico ({u})": in_dollari(yard["dd_p50"].to_numpy(), cifra),
+        f"Drawdown da allarme ({u})": in_dollari(yard["dd_p95"].to_numpy(), cifra),
+        "Probabilità di essere in perdita (%)": yard["p_pnl_negativo"].to_numpy(),
+    })
+    quanto = f"{v._fmt(cifra, 0)} $ a ogni trade, come il conto senza MM" if cifra is not None else \
+        "la stessa cifra a ogni trade; i numeri sono in % di quella cifra"
+    v._nota(f"Migliaia di storie con le giornate dei trade (in-sample e cassaforte, tutte le monete) ripescate a caso, "
+            f"con {quanto}: nel caso sfortunato, 1 su 20, il calo arriva a {v._fmt(x(mc['dd_p95']), d)} {u}.")
+    v._dettaglio("Stress test in numeri", ("In sintesi", sintesi), ("Tabella di controllo per il live", controllo),
+                 decimali={"Dopo quanti trade": 0, f"Risultato tipico ({u})": d, f"Drawdown tipico ({u})": d,
+                           f"Drawdown da allarme ({u})": d, "Probabilità di essere in perdita (%)": 1},
+                 testo="Dal vivo: se dopo 20 trade il drawdown supera quello «da allarme» della riga 20, la strategia "
+                       "fa qualcosa che nelle simulazioni capita meno di 1 volta su 20.")
+    k = float(in_dollari(1.0, cifra))
+    mc_vista = {**mc, "_dd": np.asarray(mc["_dd"], dtype=float) * k, "dd_p95": mc["dd_p95"] * k,
+                "dd_reale": mc["dd_reale"] * k}
+    fig1, fig_yard, fig3 = grafici_montecarlo(np.asarray(valori, dtype=float) * k, mc=mc_vista, orizzonti=orizzonti,
+                                              titolo=f"{len(_una_per_moneta(ss))} monete", unita=u, giorni=giorni)
+    import matplotlib.pyplot as plt
+    plt.close(fig_yard)
+    v._dettaglio_figure("Stress test: il drawdown simulato e 100 curve", fig1, fig3)
+
+
 # ------------------------------------------------------------------ verifica dei trade (schermata 8)
-def verifica_trade(ss: dict) -> dict:
+@contextlib.contextmanager
+def _senza_mostrare():
+    """Per il tempo del blocco le funzioni del Lab non mostrano niente (tabelle, note, riquadri): calcolano e basta."""
+    from engine import vetrina as v
+    nomi = ("_mostra", "_nota", "_avviso", "_riquadro", "_spiegazione", "_titolo", "_dettaglio")
+    prima = {n: getattr(v, n) for n in nomi}
+    for n in nomi:
+        setattr(v, n, lambda *a, **k: None)
+    try:
+        yield
+    finally:
+        for n, f in prima.items():
+            setattr(v, n, f)
+
+
+def verifica_trade(ss: dict, nome: str = "Verifica") -> dict:
     """
     Schermata 8a per la fabbrica: vetrina_verifica.verifica_trade di ogni moneta, con la finestra delle soglie in barre.
     Ritorna {"regole", "uscite"} con la colonna «moneta», e "per_moneta" = {symbol: l'esito del Lab}.
+    (docs/93 §9, voce 67) La verifica del Lab gira com'è senza mostrare niente; poi una riga («Verifica: tutte le regole
+    OK, 5 monete, 1.750 trade»; `nome` è l'inizio della riga), il dettaglio di una moneta solo se una regola non è OK, e
+    due sezioni chiuse: uscite e segnali, costi medi per trade in %, ognuna in una tabella per tutte le monete.
     """
-    from engine import vetrina as v
     from engine.vetrina_verifica import verifica_trade as verifica_lab
     per, regole, uscite = {}, [], []
     for s in ss.values():
         m = s.symbol
-        if len(ss) > 1:
-            v._titolo(f"{m} · verifica dei trade")
-        r = verifica_lab(s, finestra=s.fabbrica["finestra"])
+        with _senza_mostrare():
+            r = verifica_lab(s, finestra=s.fabbrica["finestra"])
         per[m] = r
         regole.append(r["regole"].assign(moneta=m))
         uscite.append(r["uscite"].assign(moneta=m))
+    _mostra_verifica(ss, per, nome)
     return {"regole": pd.concat(regole, ignore_index=True), "uscite": pd.concat(uscite, ignore_index=True),
             "per_moneta": per}
+
+
+def _somma_monete(tabelle: list, colonna: str) -> pd.DataFrame:
+    """Le tabelle delle monete (righe = `colonna`, colonne = periodi) sommate in una, nell'ordine in cui le righe
+    compaiono la prima volta."""
+    tutte = pd.concat(tabelle, ignore_index=True)
+    ordine = list(dict.fromkeys(tutte[colonna]))
+    return tutte.groupby(colonna, sort=False).sum(numeric_only=True).reindex(ordine).reset_index()
+
+
+def costi_in_percento(ss: dict, per: dict) -> pd.DataFrame | None:
+    """
+    (docs/93 §9, voce 67) La tabella del costo medio per trade di tutte le monete insieme, in %: per ogni riga della
+    tabella del Lab (vetrina._tabella_costi, in bp per moneta) la media su tutti i trade delle monete, pesata con i trade
+    di ogni moneta (i long per «Funding dei long», gli short per «Funding degli short»), diviso 100. Niente pips.
+    """
+    tab = {s.symbol: per[s.symbol].get("costi") for s in _una_per_moneta(ss).values()}
+    if not any(t is not None for t in tab.values()):
+        return None
+    righe = list(dict.fromkeys(x for t in tab.values() if t is not None for x in t[""]))
+    out = {"": righe}
+    for periodo, trades in (("In-sample", "trades_is"), ("Out-of-sample", "trades_oos")):
+        valori = []
+        for voce in righe:
+            somma, peso = 0.0, 0
+            for s in _una_per_moneta(ss).values():
+                t, tr = tab[s.symbol], getattr(s, trades)
+                if t is None or tr is None or not len(tr) or voce not in set(t[""]):
+                    continue
+                lato = np.sign(tr["Size"].to_numpy(dtype=float))
+                n = int((lato > 0).sum() if voce == "Funding dei long" else (lato < 0).sum()
+                        if voce == "Funding degli short" else len(tr))
+                bp = float(t.loc[t[""] == voce, f"{periodo} (bp)"].iloc[0])
+                if n and np.isfinite(bp):
+                    somma, peso = somma + n * bp, peso + n
+            valori.append(somma / peso / 100.0 if peso else np.nan)
+        out[f"{periodo} (%)"] = valori
+    return pd.DataFrame(out)
+
+
+def _mostra_verifica(ss: dict, per: dict, nome: str) -> None:
+    """Cosa mostra la verifica della fabbrica (verifica_trade)."""
+    from engine import vetrina as v
+    monete = _una_per_moneta(ss)
+    trade = sum(len(c["registro"]) for s in monete.values() for c in (getattr(s, "controlli", None) or {}).values())
+    corte = {m: m.rsplit("_", 1)[1].removesuffix("USDT") for m in monete}
+    non_ok = [m for m in monete if not (per[m]["regole"]["Esito"] == "OK").all()]
+    quante = f"{len(monete)} {'moneta' if len(monete) == 1 else 'monete'}, {v._fmt(trade)} trade"
+    if not non_ok:
+        v._nota(f"{nome}: tutte le regole OK, {quante}.")
+    else:
+        v._avviso(f"{nome}: qualche regola non è OK su {', '.join(corte[m] for m in non_ok)} ({quante}). Sotto il "
+                  "dettaglio: apri con la lente i trade della colonna «Trade da guardare».")
+        for m in non_ok:
+            n = sum(len(c["registro"]) for c in monete[m].controlli.values())
+            v._mostra((f"{corte[m]} · controllo automatico · {v._fmt(n)} trade verificati", per[m]["regole"]))
+    v._dettaglio("Come si sono chiusi i trade e i segnali, tutte le monete",
+                 ("Come si sono chiusi i trade", _somma_monete([per[m]["uscite"] for m in monete], "Uscita per")),
+                 ("Che fine hanno fatto i segnali del trigger",
+                  _somma_monete([per[m]["segnali"] for m in monete], "Che fine ha fatto il segnale")))
+    costi = costi_in_percento(ss, per)
+    if costi is not None:
+        v._dettaglio("Il costo medio per trade, tutte le monete (+ = pagato, − = incassato)", ("", costi))
