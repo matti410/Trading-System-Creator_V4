@@ -316,15 +316,38 @@ def _avviso(testo: str) -> None:
         print(f"\n  [ATTENZIONE] {testo}")
 
 
-def _dettaglio(titolo: str, *tabelle, decimali=None) -> None:
-    """Tabelle a scomparsa (25/10/2026, docs/68 §2): chiuse, si aprono con un clic."""
+def _dettaglio(titolo: str, *tabelle, decimali=None, testo: str | None = None) -> None:
+    """Tabelle a scomparsa (25/10/2026, docs/68 §2): chiuse, si aprono con un clic.
+    testo (12/12/2026, docs/93 §9, fabbrica): una nota dentro la sezione, sotto le tabelle. None = com'era (il Lab)."""
     if _in_notebook():
+        nota = f"<div class='vt-nota'>{html.escape(testo)}</div>" if testo is not None else ""
         _html(f"<details class='vt-dettaglio'><summary>{html.escape(titolo)}</summary>"
               "<div class='vt-riga'>" + "".join(_tabella_html(df, t, decimali) for t, df in tabelle)
-              + "</div></details>")
+              + "</div>" + nota + "</details>")
         return
     print(f"\n[dettaglio] {titolo}")
     _mostra(*tabelle, decimali=decimali)
+    if testo is not None:
+        print(testo)
+
+
+def _dettaglio_figure(titolo: str, *figure) -> None:
+    """(12/12/2026, docs/93 §9, fabbrica) Figure di matplotlib in una sezione chiusa, come immagini; poi le chiude.
+    Il Lab non la usa."""
+    import base64
+    import matplotlib.pyplot as plt
+    if _in_notebook():
+        immagini = []
+        for fig in figure:
+            buf = io.BytesIO()
+            fig.savefig(buf, format="png", bbox_inches="tight")
+            immagini.append(f"<img style='max-width:100%' src='data:image/png;base64,"
+                            f"{base64.b64encode(buf.getvalue()).decode('ascii')}'>")
+        _html(f"<details class='vt-dettaglio'><summary>{html.escape(titolo)}</summary>{''.join(immagini)}</details>")
+    else:
+        print(f"\n[dettaglio] {titolo} ({len(figure)} figure)")
+    for fig in figure:
+        plt.close(fig)
 
 
 # ========================================================================
@@ -4970,7 +4993,7 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
                            anni: float = 1.0, simulazioni: int = SIMULAZIONI_MM,
                            titolo: str = "", modello: str = "volatilità",
                            storia: pd.DataFrame | None = None, leva: float | None = None,
-                           buy_hold=None, inizio_cassaforte=None) -> dict:
+                           buy_hold=None, inizio_cassaforte=None, vista_corta: bool = False) -> dict:
     """
     La sezione «Money management» con gli argomenti espliciti: la usa il
     notebook di ricerca (Sessione 5); il Lab passa da `money_management(s)`.
@@ -4997,6 +5020,11 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
     inizio_cassaforte 11/12/2026 (fabbrica, cella 8): la data in cui comincia la cassaforte; sul grafico del conto una
              linea verticale tratteggiata «inizio cassaforte» al primo trade out-of-sample che entra dopo quella data
              (prima ci sono i trade della selezione). Solo grafico. None = nessuna linea (il Lab).
+    vista_corta 12/12/2026 (fabbrica, cella 8, docs/93 §9): la presentazione corta. La riga dei parametri dice solo
+             capitale, drawdown accettato e modello; «il rischio dei tuoi trade» e la tabella di controllo per il live
+             (con la formula dei lotti) in sezioni chiuse; senza il confronto con la stessa esposizione e le righe dei
+             lotti nella tabella della percentuale; tre righe al posto dei testi lunghi. Solo cosa si mostra: calcoli
+             e risultato sono gli stessi. False = com'era (il Lab).
 
     Ritorna un dict: modello, confronto, f, calibrazione, rischio, sintesi,
     percorso_is, percorso_oos, banda, tabella_is, tabella_oos, kelly,
@@ -5121,12 +5149,16 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
     else:
         misura_txt = ("rischio fisso: rischio = stop di calcolo (stop spento: la soglia al 90° percentile, letta come "
                       "rischio tipico) + costi.")
-    _nota(f"Capitale iniziale {_fmt(float(capitale), 0)} $ · drawdown accettato {_fmt(dd_max, 1)} % "
-          f"su {_fmt(float(anni), 1)} anni = circa {n_trade} trade (dalla frequenza in-sample) · "
-          f"caso sfortunato al {PERCENTILE_MM}° percentile · {_fmt(simulazioni)} storie simulate · "
-          f"lotti da {_fmt(limiti['minimo'], cifre)} a passi di {_fmt(limiti['passo'], cifre)}, "
-          f"massimo {_fmt(limiti['massimo'], 0)}, "
-          f"leva massima {limiti['leva']} · in uso il {misura_txt}")
+    if vista_corta:
+        _nota(f"Capitale iniziale {_fmt(float(capitale), 0)} $ · drawdown accettato {_fmt(dd_max, 1)} % · modello "
+              f"«{MODELLI_MM[scelto]}»")
+    else:
+        _nota(f"Capitale iniziale {_fmt(float(capitale), 0)} $ · drawdown accettato {_fmt(dd_max, 1)} % "
+              f"su {_fmt(float(anni), 1)} anni = circa {n_trade} trade (dalla frequenza in-sample) · "
+              f"caso sfortunato al {PERCENTILE_MM}° percentile · {_fmt(simulazioni)} storie simulate · "
+              f"lotti da {_fmt(limiti['minimo'], cifre)} a passi di {_fmt(limiti['passo'], cifre)}, "
+              f"massimo {_fmt(limiti['massimo'], 0)}, "
+              f"leva massima {limiti['leva']} · in uso il {misura_txt}")
     _mostra(("I due modelli a confronto (Monte Carlo sull'in-sample, stessa regola sul drawdown)", tab_confronto),
             decimali={"Percentuale scelta (%)": 2, "Drawdown tipico (%)": 1,
                       "Drawdown nel caso sfortunato, 1 su 20 (%)": 1, "Rendimento tipico (%)": 1,
@@ -5134,14 +5166,17 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
     _nota("Il confronto usa solo l'in-sample. Scegli il modello qui, prima di guardare l'out-of-sample qui sotto: "
           "cambiarlo dopo averlo visto smette di essere una prova. Scegliere guardando questa tabella conta come una "
           "prova in più.")
-    _mostra((f"Il rischio dei tuoi trade (in-sample, {MODELLI_MM[scelto]})", tab_rischio),
-            (f"La scelta della percentuale (Monte Carlo e storia vera sull'in-sample, {MODELLI_MM[scelto]})",
-             tab_cal_vista),
-            decimali={"Rischio per trade (%)": 2, "Drawdown tipico (%)": 1,
-                      "Drawdown nel caso sfortunato, 1 su 20 (%)": 1,
-                      "Drawdown della storia vera, tratto peggiore (%)": 1, "Rendimento tipico (%)": 1,
-                      "Probabilità di chiudere in perdita (%)": 1, "Probabilità di restare bloccati (%)": 1,
-                      "Trade saltati (%)": 1, "Lotti ridotti dalla leva (%)": 1})
+    dec_cal = {"Rischio per trade (%)": 2, "Drawdown tipico (%)": 1, "Drawdown nel caso sfortunato, 1 su 20 (%)": 1,
+               "Drawdown della storia vera, tratto peggiore (%)": 1, "Rendimento tipico (%)": 1,
+               "Probabilità di chiudere in perdita (%)": 1, "Probabilità di restare bloccati (%)": 1,
+               "Trade saltati (%)": 1, "Lotti ridotti dalla leva (%)": 1}
+    titolo_rischio = f"Il rischio dei tuoi trade (in-sample, {MODELLI_MM[scelto]})"
+    titolo_cal = f"La scelta della percentuale (Monte Carlo e storia vera sull'in-sample, {MODELLI_MM[scelto]})"
+    if vista_corta:
+        _dettaglio(titolo_rischio, ("", tab_rischio))
+        _mostra((titolo_cal, tab_cal_vista), decimali=dec_cal)
+    else:
+        _mostra((titolo_rischio, tab_rischio), (titolo_cal, tab_cal_vista), decimali=dec_cal)
     riga_deciso = _riga_ha_deciso(storia_vera, tab_is, dd_max)
     _nota(riga_deciso)
     avviso_k = _avviso_kelly(f, k)                          # P2: avvisa e basta
@@ -5154,6 +5189,7 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
                                                    limiti=limiti, per_nozionale=da_exchange(symbol),
                                                    percentile=PERCENTILE_MM)
         tab_fissa = _tabella_esposizione_fissa(fissa, da_exchange(symbol), cifre)
+    if tab_fissa is not None and not vista_corta:
         _mostra((f"Rischio in percentuale contro stessa esposizione a ogni trade, a parità di drawdown "
                  f"sfortunato (in-sample, {n_trade} trade)", tab_fissa),
                 decimali={"Rendimento tipico (%)": 1, "Drawdown tipico (%)": 1,
@@ -5236,7 +5272,11 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
         "In-sample (storia vera)": [_fmt(s_is[c], d) for c, _, d in voci],
         "Out-of-sample": [_fmt(s_oos[c], d) if s_oos else "—" for c, _, d in voci],
     })
-    _mostra((f"Con il {_fmt(f * 100)} % di rischio per trade", sintesi))
+    if vista_corta:                                          # le righe dei lotti mescolano monete: restano in out
+        _mostra((f"Con il {_fmt(f * 100)} % di rischio per trade",
+                 sintesi[~sintesi[""].isin(["Lotti minimi", "Lotti medi", "Lotti massimi"])]))
+    else:
+        _mostra((f"Con il {_fmt(f * 100)} % di rischio per trade", sintesi))
     out.update(sintesi=sintesi, percorso_is=p_is, percorso_oos=p_oos)
 
     if p_oos is not None:
@@ -5308,10 +5348,12 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
         "Rendimento tipico (%)": ctrl["rendimento_p50"],
         "Probabilità di essere in perdita (%)": ctrl["p_perdita"],
     })
-    _mostra((f"Tabella di controllo per il live, con il {_fmt(f * 100)} % per trade", tab_ctrl),
-            decimali={"Trade (circa)": 0, "Drawdown tipico (%)": 1, "Drawdown da allarme, 1 su 20 (%)": 1,
-                      "Drawdown da fermarsi, 1 su 100 (%)": 1, "Rendimento sfortunato, 1 su 20 (%)": 1,
-                      "Rendimento tipico (%)": 1, "Probabilità di essere in perdita (%)": 1})
+    titolo_ctrl = f"Tabella di controllo per il live, con il {_fmt(f * 100)} % per trade"
+    dec_ctrl = {"Trade (circa)": 0, "Drawdown tipico (%)": 1, "Drawdown da allarme, 1 su 20 (%)": 1,
+                "Drawdown da fermarsi, 1 su 100 (%)": 1, "Rendimento sfortunato, 1 su 20 (%)": 1,
+                "Rendimento tipico (%)": 1, "Probabilità di essere in perdita (%)": 1}
+    if not vista_corta:
+        _mostra((titolo_ctrl, tab_ctrl), decimali=dec_ctrl)
     if out["percentile_oos"] is not None:
         mesi = (df_oos.index[-1] - df_oos.index[0]).total_seconds() / (365.25 * 86400) * 12
         q = out["percentile_oos"]
@@ -5328,11 +5370,22 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
                                          {k2: v for k2, v in limiti.items() if k2 != "leva"})
     nome_misura = "ATR giornaliero a 5 giornate chiuse" if vol else "rischio del trade"
     parola = "un ATR" if vol else "un rischio"
-    _nota(f"Per il live: lotti = capitale × {_fmt(f * 100)} % ÷ ({nome_misura} in pips × valore di 1 pip con "
-          f"1 lotto), arrotondati per difetto al passo di {_fmt(limiti['passo'], cifre)}. Esempio: con "
-          f"{_fmt(capitale_live, 0)} $ e {parola} di {_fmt(rischio_tipico, 1)} pips "
-          f"({_fmt_non_zero(valore_tipico)} $ per pip) sono {_fmt(lotti_es, cifre)} lotti. Sotto {_fmt(limiti['minimo'], cifre)} lotti il "
-          f"trade si salta; il nozionale non supera {limiti['leva']} volte il capitale.")
+    per_il_live = (f"Per il live: lotti = capitale × {_fmt(f * 100)} % ÷ ({nome_misura} in pips × valore di 1 pip con "
+                   f"1 lotto), arrotondati per difetto al passo di {_fmt(limiti['passo'], cifre)}. Esempio: con "
+                   f"{_fmt(capitale_live, 0)} $ e {parola} di {_fmt(rischio_tipico, 1)} pips "
+                   f"({_fmt_non_zero(valore_tipico)} $ per pip) sono {_fmt(lotti_es, cifre)} lotti. Sotto {_fmt(limiti['minimo'], cifre)} lotti il "
+                   f"trade si salta; il nozionale non supera {limiti['leva']} volte il capitale.")
+    if vista_corta:
+        _dettaglio(titolo_ctrl, ("", tab_ctrl), decimali=dec_ctrl, testo=per_il_live)
+        _riquadro(
+            "Quanto rischiare a ogni trade: la percentuale più alta che sui trade in-sample resta sotto il drawdown che "
+            "accetti, poi il conto sui dati mai visti con quella percentuale.",
+            "La linea blu resta dentro la banda prevista; se ne esce dal basso, i dati mai visti sono andati peggio del "
+            "piano.",
+            "Annota la percentuale e non cambiarla dopo aver visto il conto; dal vivo, oltre «da allarme» della tabella "
+            "di controllo riduci, oltre «da fermarsi» fermati.")
+        return out
+    _nota(per_il_live)
     _riquadro(
         "Quanto rischiare su ogni trade, in percentuale del conto. Due modi di misurare il rischio: «rischio fisso» "
         "guarda dove sta lo stop, «volatilità» guarda quanto si è mosso il mercato negli ultimi 5 giorni (ATR) e si "

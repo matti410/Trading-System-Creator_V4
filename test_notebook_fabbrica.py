@@ -112,7 +112,7 @@ def _file(nb):
           f"{[_titolo(c) for c in codice]}")
     corti, lunghi = [], []
     for i, c in enumerate(nb.cells):
-        if c.cell_type != "code":
+        if c.cell_type != "code" or _titolo(c) == "Avvio":
             continue
         sopra = nb.cells[i - 1]
         righe = [x for x in sopra.source.splitlines() if x.strip()]
@@ -121,16 +121,24 @@ def _file(nb):
         (corti if ok else lunghi).append(_titolo(c))
         if not re.search(r"\d", sopra.source.split("**Come leggere:**")[1].split("**Poi:**")[0]):
             lunghi.append(f"{_titolo(c)}: nessun esempio numerico")
-    check("3. sopra ogni cella di codice una cella di testo di al massimo 6 righe: Cosa fa, Come leggere con un esempio "
-          "numerico, Poi", not lunghi, f"da rivedere: {lunghi}")
+    avvio = [x for x in nb.cells[[i for i, c in enumerate(nb.cells) if c.cell_type == "code"][0] - 1].source.splitlines()
+             if x.strip()]
+    check("3. sopra ogni cella da 1 a 9 una cella di testo di al massimo 6 righe: Cosa fa, Come leggere con un esempio "
+          "numerico, Poi; sopra l'Avvio il titolo e una riga (docs/93 voce 7)",
+          not lunghi and avvio[0] == "## Avvio" and len(avvio) == 2 and "▶" in avvio[1] and "`pc`" in avvio[1],
+          f"da rivedere: {lunghi}, Avvio {avvio}")
     glossario = next(c.source for c in nb.cells if c.cell_type == "markdown" and c.source.startswith("## Glossario"))
-    sigle = ("**bp", "**EV:**", "**MM", "**t:**", "**Drawdown:**", "**Funding:**", "**In-sample",
+    sigle = ("**EV:**", "**MM", "**t:**", "**Drawdown:**", "**Funding:**", "**In-sample",
              "**Asset:**", "**Cassaforte:**", "**Famiglia:**", "**Altopiano:**", "**Imbuto:**", "**Turno:**",
-             "**Valore standard:**", "**Lista di monete:**", "**ATR:**", "**Trade sovrapposti:**", "**H teorico:**",
+             "**Valore standard:**", "**ATR:**", "**H teorico:**",
              "**Classifica:**", "**Portafoglio:**", "**Curva dell'orizzonte:**", "**Flusso:**", "**Modello ML:**",
              "**Percentile:**", "**Buy & hold:**")
-    check("4. il glossario in testa spiega le sigle e le parole usate nelle celle; lo zoom non c'è più (docs/82 §16)",
-          all(s in glossario for s in sigle) and "**Zoom:**" not in glossario and "zoom" not in glossario.lower(),
+    via = ("**bp", "**Trade sovrapposti:**", "**Modello:**", "**Teoria:**", "**Budget:**", "**Lista di monete:**", " bp")
+    check("4. il glossario in testa spiega le sigle e le parole usate nelle celle; lo zoom non c'è più (docs/82 §16); "
+          "via bp, trade sovrapposti, modello, teoria, budget, lista di monete a parte (docs/93 voci 4–5)",
+          all(s in glossario for s in sigle) and "**Zoom:**" not in glossario and "zoom" not in glossario.lower()
+          and not any(x in glossario for x in via) and "almeno 100 trade" in glossario
+          and "Sotto 1 il risultato non si distingue dal caso" in glossario,
           f"mancano: {[s for s in sigle if s not in glossario]}")
     chiamate = []
     for c in codice[1:]:
@@ -157,10 +165,11 @@ def _file(nb):
     t8 = next(c.source for c in nb.cells if c.cell_type == "markdown" and c.source.startswith("## 8 · "))
     t5 = next(c.source for c in nb.cells if c.cell_type == "markdown" and c.source.startswith("## 5 · "))
     check("6c. (docs/92) la 8 ha il campo «numeri» come testo («1») e chiama mm_e_stress(r, numeri, …); il suo testo "
-          "dice di scegliere i membri senza guardare la cassaforte; la 5 spiega «simili» e le «stessa famiglia» chiuse",
+          "dice di scegliere i membri senza guardare la cassaforte; la 5 spiega «simili», senza le «stessa famiglia» (docs/93 "
+          "voce 36)",
           'numeri = "1"  #@param {type:"string"}' in c8 and "mm_e_stress(r, numeri," in c8
           and "\nnumero = " not in c8 and "senza guardare la cassaforte" in t8
-          and "«tutte»" in t8 and "«simili»" in t5 and "«stessa famiglia»" in t5)
+          and "«tutte»" in t8 and "«simili»" in t5 and "stessa famiglia" not in t5)
 
 
 def testi_tutti(nb) -> str:
@@ -260,33 +269,35 @@ def _esecuzione(nb):
         t = {k: _testo_uscite(c) for k, c in uscite.items()}
         check("7. il notebook gira dall'inizio alla fine senza errori",
               not any("ERRORE" in x for x in t.values()))
-        check("8. Avvio: fabbrica pronta con la macchina scritta nel campo, il file sintetico trovato",
-              "Fabbrica pronta" in t["Avvio"] and "collaudo" in t["Avvio"] and SPOT in t["Avvio"])
+        check("8. Avvio: i file trovati in una sezione chiusa, con il file sintetico; niente «Fabbrica pronta» né cartella "
+              "dei dati (docs/93 voci 8–9)", "Dati trovati: 1 file" in t["Avvio"] and SPOT in t["Avvio"]
+              and "Fabbrica pronta" not in t["Avvio"] and "Dati dalla cartella" not in t["Avvio"])
         uno, due, tre = t["1 · Dati e classifica"], t["2 · Portafoglio e curva"], t["3 · La ricerca"]
         check("9. 1 · Dati e classifica: classifica nuova, i tre pezzi, la cassaforte chiusa, i blocchi tolti, la "
               "classifica a 16 barre", "(nuova)" in uno and "chiusa" in uno and "Blocchi tolti" in uno
               and "Classifica a 16 barre, pezzo di ricerca, prima dei costi:" in uno)
         figura_2 = any("image/png" in o.get("data", {}) for o in uscite["2 · Portafoglio e curva"].get("outputs", []))
         check("9b. 2 · Portafoglio e curva: il portafoglio e la figura della curva", figura_2
-              and "Il portafoglio long" in due and "vai alla 3" in due)
-        check("10. 3 · La ricerca: le durate, le teorie dei due turni, finita, con le prove e i valori degeneri",
-              "16 barre long, 8 barre short" in tre and "Turno 1:" in tre and "turno 2: al massimo" in tre
-              and "finita" in tre and "prove in questa ricerca" in tre)
+              and "Il portafoglio long" in due and "La curva in numeri" in due)
+        check("10. 3 · La ricerca: una riga con le durate e la stima, finita, con le prove (docs/93 voci 28–31)",
+              "Durata 16 barre long, 8 short · " in tre and "Turno 1:" not in tre and "Ricerca finita: " in tre
+              and "prove in questa ricerca" in tre and "degeneri" not in tre)
         immagine = any("image/png" in o.get("data", {}) for o in uscite["4 · L'imbuto"].get("outputs", []))
-        check("11. 4 · L'imbuto: la figura e la tabella dei passi, con la classifica, il portafoglio e i due turni",
-              immagine and "cassaforte: entrate" in t["4 · L'imbuto"] and "turno 2: tenute" in t["4 · L'imbuto"]
-              and "classifica: trigger misurati" in t["4 · L'imbuto"] and "portafoglio: trigger" in t["4 · L'imbuto"]
-              and "altopiano: teorie" in t["4 · L'imbuto"] and "zoom" not in t["4 · L'imbuto"])
+        check("11. 4 · L'imbuto: la figura a trapezi, senza la tabella dei passi; la frase sull'imbuto vuoto e i motivi "
+              "chiusi (docs/93 voci 32–35)", immagine and "cassaforte: entrate" not in t["4 · L'imbuto"]
+              and "Un imbuto che resta vuoto non è un errore" in t["4 · L'imbuto"]
+              and "I motivi di scarto" in t["4 · L'imbuto"] and "zoom" not in t["4 · L'imbuto"])
         check("12. 5 · Le strategie rimaste: la tabella con le regole in parole",
               "Le strategie rimaste" in t["5 · Le strategie rimaste"] and "Entra long" in t["5 · Le strategie rimaste"])
-        check("12b. 6 · Il ML senza soglie: i modelli addestrati, la tabella dei decili, nessuna strategia, l'avvertenza",
-              "Modelli addestrati" in t["6 · Il ML"] and "I 10 decili sulla selezione" in t["6 · Il ML"]
+        check("12b. 6 · Il ML senza soglie: quanto ha imparato, la tabella in percentili, nessuna strategia, l'avvertenza",
+              "Ha imparato su " in t["6 · Il ML"] and "I percentili sulla selezione" in t["6 · Il ML"]
+              and "da qui in su" in t["6 · Il ML"] and "Modelli addestrati" not in t["6 · Il ML"]
               and "Nessuna soglia scritta" in t["6 · Il ML"] and "Il giudizio è la cassaforte" in t["6 · Il ML"])
-        check("13. 7 · La cassaforte: le scelte entrano e si vede l'esito", "La cassaforte · tratto" in t["7 · La cassaforte"]
+        check("13. 7 · La cassaforte: le scelte entrano e si vede l'esito", "La cassaforte · dal " in t["7 · La cassaforte"]
               and ("passa" in t["7 · La cassaforte"]))
         sei = t["8 · MM, stress test e verifica dei trade"]
         check("14. 8: money management, stress test, verifica e lente; nessun rimando alle schermate del Lab, nessun "
-              "FAB_SES", "money management" in sei and "stress test" in sei and "Controllo automatico" in sei
+              "FAB_SES", "money management" in sei and "tress test" in sei and "Verifica: tutte le regole OK" in sei
               and "Trigger scattato" in sei and "schermat" not in sei.lower() and "FAB_SES" not in sei)
         check("15. 9 · Le schede: la prima scheda è mostrata e finisce con la frase", FRASE_FINALE in t["9 · Le schede"]
               and "## Regole" in t["9 · Le schede"])
@@ -304,8 +315,8 @@ def _esecuzione(nb):
         check("16. rilanciato da capo: la classifica riletta, stessa ricerca (riprende), nessuna prova in più né nella "
               "ricerca né nella classifica; la 7 con gli stessi numeri fa un ingresso nuovo in cassaforte (10/11), con "
               "il suo esito", "(riletta)" in di_nuovo["1 · Dati e classifica"]
-              and "già esiste: riprende" in di_nuovo["3 · La ricerca"]
-              and "La cassaforte · tratto" in di_nuovo["7 · La cassaforte"]
+              and "Ricerca finita: " in di_nuovo["3 · La ricerca"]
+              and "La cassaforte · dal " in di_nuovo["7 · La cassaforte"]
               and {k: _eventi(base, k) for k in (INGRESSO, ESITO)} == {k: v + 1 for k, v in prima.items()}
               and _righe(os.path.join(base, id_r, "prove_collaudo.csv")) == prove_prima
               and _righe(os.path.join(base, id_s, "prove_collaudo.csv")) == prove_studio,

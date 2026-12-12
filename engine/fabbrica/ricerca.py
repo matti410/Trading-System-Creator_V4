@@ -520,20 +520,55 @@ def curva_portafoglio(studio: Studio, portafoglio: dict) -> pd.DataFrame:
     (valori centrali), rifatte qui per i soli trigger del portafoglio.
     """
     import numpy as np
-    per_nome = {b.nome: b for b in studio.blocchi}
     monete = list(studio.config["monete"])
-    comune = MemoriaComune(LIMITE_CACHE_MB)
-    eventi = {}
-    for lato, nomi in portafoglio.items():
-        eventi[lato] = {}
-        for m in monete:
-            cache = Cache(studio.dfs[m], LIMITE_CACHE_MB, comune)
-            barre = [np.flatnonzero(per_nome[n].maschera(cache, lato, per_nome[n].centrali() if per_nome[n].parametri
-                                                         else None)) for n in nomi]
-            eventi[lato][m] = np.concatenate(barre) if barre else np.zeros(0, dtype=np.int64)
+    barre = _barre_trigger(studio, portafoglio)
+    eventi = {lato: {m: (np.concatenate([barre[lato, n][m] for n in nomi]) if nomi else np.zeros(0, dtype=np.int64))
+                     for m in monete} for lato, nomi in portafoglio.items()}
     costi = {m: Costi(studio.dfs[m], studio.costi[m]) for m in monete}
     return curva_orizzonte(studio.dfs, {m: pip_symbol(m) for m in monete}, eventi,
                            2 * int(studio.config["classifica"]["orizzonte"]), costi)
+
+
+def _barre_trigger(studio: Studio, portafoglio: dict) -> dict:
+    """{(lato, trigger): {symbol: barre dei segnali}} sul pezzo di ricerca, con le maschere della classifica (valori
+    centrali), per i trigger di `portafoglio` ({1: [...], -1: [...]})."""
+    import numpy as np
+    per_nome = {b.nome: b for b in studio.blocchi}
+    comune = MemoriaComune(LIMITE_CACHE_MB)
+    out = {}
+    for lato, nomi in portafoglio.items():
+        for m in studio.config["monete"]:
+            cache = Cache(studio.dfs[m], LIMITE_CACHE_MB, comune)
+            for n in nomi:
+                b = per_nome[n]
+                out.setdefault((lato, n), {})[m] = np.flatnonzero(b.maschera(cache, lato, b.centrali() if b.parametri
+                                                                              else None))
+    return out
+
+
+def curve_trigger(studio: Studio, trigger: dict) -> pd.DataFrame:
+    """
+    (12/12, docs/93 §10) Le curve dei grafici della cella 1: per ogni trigger di `trigger` ({1: [...], -1: [...]}) il
+    guadagno medio lordo da 1 a 2 × H teorico barre, sul pezzo di ricerca, come curva_portafoglio ma trigger per
+    trigger; in più, per lato, il gruppo «tutti» (i trigger del lato insieme: il costo medio, come la cella 2).
+    Colonne: lato, trigger («tutti» per il gruppo), e quelle di classifica.curve_gruppi. Non è una prova.
+    """
+    import numpy as np
+    from .classifica import curve_gruppi
+    monete = list(studio.config["monete"])
+    barre = _barre_trigger(studio, trigger)
+    gruppi = {}
+    for lato, nomi in trigger.items():
+        for n in nomi:
+            gruppi[lato, n] = (lato, barre[lato, n])
+        if nomi:
+            gruppi[lato, "tutti"] = (lato, {m: np.concatenate([barre[lato, n][m] for n in nomi]) for m in monete})
+    costi = {m: Costi(studio.dfs[m], studio.costi[m]) for m in monete}
+    t = curve_gruppi(studio.dfs, {m: pip_symbol(m) for m in monete}, gruppi,
+                     2 * int(studio.config["classifica"]["orizzonte"]), costi)
+    t.insert(0, "trigger", [g[1] for g in t["gruppo"]])
+    t.insert(0, "lato", ["long" if g[0] == 1 else "short" for g in t["gruppo"]])
+    return t.drop(columns="gruppo")
 
 
 # ------------------------------------------------------------------ la preparazione
