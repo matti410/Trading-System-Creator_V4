@@ -375,8 +375,7 @@ def money_management(ss: dict, capitale: float = 10_000.0, drawdown_max_pct: flo
     primo = next(iter(ss.values()))
     u = primo.uscite
     monete = list(dict.fromkeys(s.symbol for s in ss.values()))
-    strategie = list(dict.fromkeys(s.filtro for s in ss.values()))
-    titolo = f"{', '.join(m.rsplit('_', 1)[1][:-4] for m in monete)} · {', '.join(strategie)}"
+    titolo = ", ".join(m.rsplit("_", 1)[1][:-4] for m in monete)      # solo le monete: le strategie non vanno sui grafici
     chiusure = {s.symbol: s.df["Close"] for s in ss.values()}
     with _tabelle_lista(ss) as lista:
         out = money_management_trade(
@@ -386,6 +385,7 @@ def money_management(ss: dict, capitale: float = 10_000.0, drawdown_max_pct: flo
             n_barre_long=u["n_barre_long"], n_barre_short=u["n_barre_short"], finestra=primo.fabbrica["finestra"],
             lag=primo.fabbrica["lag"], cartella=primo.cartella, capitale=capitale, drawdown_max_pct=drawdown_max_pct,
             anni=anni, titolo=titolo, modello=modello, storia=None, leva=leva,
+            inizio_cassaforte=primo.df_oos.index[0],
             simulazioni=SIMULAZIONI_MM if simulazioni is None else int(simulazioni),
             buy_hold=lambda tab: buy_hold(chiusure, tab["entrata"], tab["uscita"], capitale))
     out["strategia_oos"] = next((lista.strategie[k] for k, t in lista.tabelle.items() if t is out["tabella_oos"]),

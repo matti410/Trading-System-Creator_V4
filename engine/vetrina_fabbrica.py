@@ -1161,13 +1161,14 @@ def nome_riassunto(membri) -> str:
 
 
 def _drawdown_pct(guadagni, capitale: float) -> float:
-    """Il calo massimo della curva capitale + guadagni cumulati, in % del capitale iniziale."""
+    """Il calo massimo della curva capitale + guadagni cumulati dal suo picco, in % del picco (come il «Drawdown massimo» del conto)."""
     g = np.asarray(guadagni, dtype=float)
     if not len(g):
         return 0.0
     curva = capitale + np.cumsum(g)
     picco = np.maximum.accumulate(np.r_[capitale, curva])[1:]
-    return float(np.max(picco - curva) / capitale * 100.0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return float(np.max(np.where(picco > 0, (picco - curva) / picco, 0.0)) * 100.0)
 
 
 def contributi(mm: dict, membri, r, c) -> pd.DataFrame:
@@ -1175,7 +1176,7 @@ def contributi(mm: dict, membri, r, c) -> pd.DataFrame:
     (docs/92 §3.5) La tabella dei contributi, solo da leggere: una riga per strategia del portafoglio, più la riga
     «portafoglio». trade = i suoi trade nella curva fuori campione (selezione + cassaforte); EV in selezione e in
     cassaforte = i numeri delle celle 5 e 7; dollari con MM / senza MM = la somma dei suoi guadagni nelle due curve;
-    drawdown da sola = il calo massimo della curva senza MM fatta con i soli suoi trade, sul capitale iniziale; toccati
+    drawdown da sola = il calo massimo della curva senza MM fatta con i soli suoi trade, dal picco in % del picco (come il «Drawdown massimo» del conto); toccati
     dalla leva = i suoi trade ridotti o saltati dal tetto della leva. Senza percentuale (nessuna rispetta il drawdown)
     le colonne del conto restano vuote.
     """
@@ -1256,7 +1257,7 @@ def mm_e_stress(r, numeri, capitale: float = 10_000.0, drawdown_max_pct: float =
             _mostra(("", contr))
             _nota("Una riga per strategia, sulla curva fuori campione (selezione + cassaforte): i suoi trade, l'EV delle "
                   "celle 5 e 7, i dollari che ha portato con il money management e senza, il calo massimo della curva "
-                  "senza MM fatta con i soli suoi trade, i trade che il tetto della leva ha ridotto o saltato. I dollari "
+                  "senza MM fatta con i soli suoi trade (dal picco, in % del picco, come il «Drawdown massimo» del conto), i trade che il tetto della leva ha ridotto o saltato. I dollari "
                   "sommano al risultato del portafoglio.")
             _avviso("I membri del portafoglio si scelgono senza guardare la cassaforte (per esempio «tutte»: tutte le "
                     "strategie entrate). Togliere quelle che in cassaforte «non passano» migliora la curva per "
