@@ -23,6 +23,7 @@ può tenere di leva. Il resto della fabbrica non cambia. Con un profilo crypto i
 - §11 · Domande aperte per Mattia
 - §12 · Lavori
 - §13 · Da sistemare nel primo lavoro di codice
+- §14 · Decisioni di Mattia del 13/12
 
 ---
 
@@ -253,7 +254,9 @@ ore sottili. Come si usa, con le barre bid:
 
 Così ogni trade paga lo spread una volta, quando compra, e nel rollover paga quello largo da solo: il costo extra del
 rollover di `docs/93` (`spread_rollover_pips`) non serve. Resta il limite noto di `docs/93`: lo stop dello short si
-controlla sul bid, non sull'ask. Se lo spread minimo basti, o serva un pavimento, è la domanda 4 (§11).
+controlla sul bid, non sull'ask. Lo spread di ogni barra è il più alto fra la colonna e la mediana dello spread dei tick degli ultimi 20 giorni di
+mercato, scritta nel file con la data (decisione di Mattia, domanda 4, §14): un pavimento che non scende sotto lo spread
+tipico, mentre nel rollover vale la colonna.
 
 **Lo swap.** MT5 dà, per simbolo: swap long, swap short, il modo e il giorno triplo. Regola: ogni 17:00 di New York
 dal lunedì al venerdì è una «notte»; un trade la paga se è aperto in quell'istante (ingresso prima, uscita dopo o
@@ -468,8 +471,9 @@ Stime da misurare nel lavoro K3 (oggi MT5 non è stato lanciato).
    come oggi una moneta più giovane. B) Liste solo della stessa categoria (forex con forex, indici con indici): un
    controllo in più che ferma la cella.
 4. **Lo spread.** A) La colonna dei dati com'è: è il minimo della barra, quindi un limite inferiore (dichiarato). B)
-   **Il più alto fra la colonna e lo spread medio di oggi**, misurato dallo script sui tick degli ultimi 20 giorni di
-   mercato (`copy_ticks_range`), scritto nel file con la data (consiglio): un costo che non scende mai sotto quello
+   **Il più alto fra la colonna e la mediana dello spread di oggi**, misurata dallo script sui tick degli ultimi 20 giorni
+   di mercato (`copy_ticks_range`; la mediana e non la media, perché la media conta due volte il rollover, che la colonna
+   vede già), scritto nel file con la data (consiglio): un costo che non scende mai sotto quello
    tipico, e che sale da solo quando la colonna vede un allargamento (rollover, marzo 2020). Cosa può scartare: le
    strategie che vivono solo grazie allo spread minimo.
 5. **H4 e D1 sul broker** (§3). Così com'è, sul broker la fabbrica regge da M1 a H1. A) **Va bene così** (consiglio: il
@@ -511,3 +515,24 @@ Decisione di Mattia del 13/12; vanno in K1.
 - **`docs/00`** dice ancora «PR in bozza» per il lavoro J (costo massimo, in main con la PR #143). Lo stesso vale per
   il portafoglio nella cella 8 (PR #140) e per la pulizia del notebook, lavoro I (PR #142), già in main; e il
   «Prossimo passo» parla ancora del merge della PR #140.
+
+## §14 · Decisioni di Mattia del 13/12
+
+Le otto domande di §11 sono decise come il consiglio, tranne la 4, con una correzione. Il prossimo lavoro è K1.
+
+1. **Tipo di conto:** IC Markets **Raw Spread**, server `ICMarketsEU`.
+2. **Primi simboli:** EURUSD, GBPUSD, USDJPY, NZDUSD, XAUUSD; poi US500, USTEC, DE40.
+3. **Orari diversi in una lista:** nessuna regola in più.
+4. **Spread:** il più alto fra la colonna dei dati e la **mediana** (non la media) dello spread dei tick degli ultimi 20
+   giorni di mercato, scritta nel file con la data. La media conterebbe due volte il rollover, che la colonna vede già.
+5. **H4 e D1:** sui CFD solo da M1 a H1; H4 e D1 si fermano con il motivo.
+6. **Leva con categorie diverse:** il tetto di oggi.
+7. **Buy & hold:** la stessa linea per tutti, con la scritta «solo prezzi (senza funding né swap)».
+8. **Notebook:** resta `Fabbrica_Strategie_Crypto.ipynb`; cambia il titolo in testa.
+
+Due aggiunte:
+
+- **K4, un conteggio nel collaudo.** Si conta una volta quanti stop degli short sarebbero scattati controllando l'ask
+  (High + spread) invece del bid. Solo nel resoconto del lavoro; niente nel notebook, niente nel motore.
+- **Cella 1, il profilo cambiato.** Se il file del profilo è cambiato dopo la copia salvata nella ricerca, una riga di
+  avviso («il profilo è cambiato dal 14/12/2026: questa ricerca usa la copia salvata»). Non ferma niente.
