@@ -199,6 +199,35 @@ def misure_lista(x_atr, bp, pos, H: int, settimana: int) -> Misure:
                   float(b.mean()))
 
 
+def costo_massimo(lordi_bp, netti_bp) -> dict:
+    """
+    (docs/94 §1) Il costo massimo di un elenco di trade, solo da leggere, in % a trade (bp ÷ 100): «pagato» = la media
+    di lordo − netto (commissione, passo, funding; il funding incassato ha il segno meno e conta in meno), «massimo» =
+    il guadagno medio prima di tutti i costi = EV netto + costo pagato (il costo a cui la strategia va in pareggio),
+    «margine» = massimo − pagato = l'EV netto. `lordi_bp`, `netti_bp` = le colonne BpLordi e BpNetti dei trade (le
+    stesse righe). Senza trade i tre valori sono NaN.
+    """
+    lordi = np.asarray(lordi_bp, dtype=float)
+    netti = np.asarray(netti_bp, dtype=float)
+    if lordi.shape != netti.shape:
+        raise ValueError("costo_massimo: lordi e netti devono essere gli stessi trade.")
+    if not lordi.size:
+        return {"trade": 0, "pagato": math.nan, "massimo": math.nan, "margine": math.nan}
+    ev = float(netti.mean()) / 100.0
+    pagato = float((lordi - netti).mean()) / 100.0
+    return {"trade": int(lordi.size), "pagato": pagato, "massimo": ev + pagato, "margine": ev}
+
+
+def costo_massimo_trade(trade_per_moneta: dict) -> dict:
+    """costo_massimo dei trade del motore completo (trade_completi) di tutte le monete insieme: {symbol: trade con le
+    colonne BpLordi e BpNetti}."""
+    tabelle = [t for t in trade_per_moneta.values() if len(t)]
+    if not tabelle:
+        return costo_massimo([], [])
+    return costo_massimo(np.concatenate([t["BpLordi"].to_numpy(dtype=float) for t in tabelle]),
+                         np.concatenate([t["BpNetti"].to_numpy(dtype=float) for t in tabelle]))
+
+
 def unisci(per_moneta: dict) -> dict:
     """
     I trade di più monete in un solo elenco, in ordine d'ingresso sull'orologio (a parità, nell'ordine della lista).

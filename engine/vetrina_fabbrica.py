@@ -50,6 +50,7 @@ from engine.fabbrica import registro
 from engine.fabbrica.config import MONETE_STANDARD
 from engine.fabbrica.schede import nome_monete
 from engine.fabbrica.sessione import apri_sessione
+from engine.fabbrica.valutatore import costo_massimo_trade
 
 ORDINE_ESITI = {"scelta": 0, "stessa famiglia": 1, "scartata": 2}
 FILE_RIEPILOGO = "riepilogo.json"
@@ -194,6 +195,25 @@ def _ultima_data_csv(percorso: str) -> pd.Timestamp | None:
         return pd.Timestamp(righe[-1].split(",")[0], tz="UTC")
     except ValueError:
         return None
+
+
+AVVISO_FILE_RECENTI = "In dati/ ci sono "
+
+
+def cartella_dati_pc(progetto) -> str:
+    """
+    (docs/94 voce 8) Avvio sul PC: la cartella dei dati di vetrina.cartella_dati_avvio, com'è (Google Drive per desktop
+    se c'è, altrimenti dati/ del progetto), senza le sue righe (docs/93 voce 8); resta solo l'avviso «In dati/ ci sono
+    N file più recenti di quelli su Drive…», quando è vero.
+    """
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        cartella = _v().cartella_dati_avvio(progetto, False, None, False)
+    for riga in buf.getvalue().splitlines():
+        if riga.startswith(AVVISO_FILE_RECENTI):
+            _avviso(riga)
+    return cartella
 
 
 def avvio(cartella_dati, macchina: str = "pc") -> dict:
@@ -1117,10 +1137,14 @@ def cassaforte(r, strategie: str = ""):
     _ESITI_CASSAFORTE[r.id_ricerca] = c
     num = numerate(r).set_index("id_strategia")["numero"]
     tab = c.tabella
+    costi = [costo_massimo_trade(c.trade[i]) for i in tab["id_strategia"]]     # docs/94 voce 1: solo da leggere
     vista = pd.DataFrame({"numero": [num.get(i) for i in tab["id_strategia"]], "lato": tab["lato"],
                           "t selezione": tab["t_selezione"], "EV selezione (ATR)": tab["ev_atr_selezione"],
                           "trade cassaforte": tab["trade"], "EV cassaforte (ATR)": tab["ev_atr"],
-                          "EV cassaforte (%)": _pct(tab["ev_bp"]), "t cassaforte": tab["t"], "esito": tab["esito"]})
+                          "EV cassaforte (%)": _pct(tab["ev_bp"]),
+                          "costo pagato (%)": [x["pagato"] for x in costi],
+                          "costo massimo (%)": [x["massimo"] for x in costi],
+                          "t cassaforte": tab["t"], "esito": tab["esito"]})
     _titolo(f"La cassaforte · dal {pd.Timestamp(c.tratto['da']):%d/%m/%Y} al {pd.Timestamp(c.tratto['a']):%d/%m/%Y}")
     _mostra(("", vista.sort_values("numero")))
     _per_moneta(c.per_moneta, numerate(r)[["id_strategia", "numero"]], "cassaforte")
@@ -1394,7 +1418,7 @@ def mm_e_stress(r, numeri, capitale: float = 10_000.0, drawdown_max_pct: float =
                 verifiche[n] = ses.verifica_trade(gg[i], "Verifica" if len(membri) == 1 else f"Strategia {n} · verifica")
             if vista is not None:
                 vetrina_verifica.lente(gg[dict(membri)[vista[0]]][vista[1]], periodo=vista[2], numero=vista[3],
-                                       mostra_trigger=False)
+                                       mostra_trigger=False, in_percento=True)      # docs/94 voce 7
     if len(membri) == 1:
         ver = verifiche[numeri_m[0]]
         testa = {"id_strategia": membri[0][1]}
@@ -1446,7 +1470,12 @@ def leggi_mm(r, id_s: str) -> dict | None:
 
 # ------------------------------------------------------------------ 9 · Le schede
 def schede(r) -> list[tuple[str, str]]:
-    """Cella 9. Un .md e un .json in <ricerca>/schede/ per ogni strategia entrata in cassaforte; mostra la prima."""
+    """
+    Cella 9. Un .md e un .json in <ricerca>/schede/ per ogni strategia entrata in cassaforte; mostra la prima. Nel .md
+    (docs/94 voce 3) il costo massimo di selezione e cassaforte, solo da leggere: i trade della selezione sono quelli
+    della cella 8 (le Sessioni, dall'inizio della selezione), quelli della cassaforte quelli della 7.
+    """
+    from engine.fabbrica import sessione as ses
     from engine.fabbrica.schede import componi_scheda, scrivi_scheda, testo_md
     _controlla_versione(r)
     entrate = _cassaforte_dal_registro(r)["entrate"]
@@ -1456,17 +1485,23 @@ def schede(r) -> list[tuple[str, str]]:
     c = esito_cassaforte(r)
     cartella = os.path.join(r.cartella, "schede")
     num = numerate(r).set_index("id_strategia")["numero"]
+    ids = sorted(c.trade, key=lambda i: num.get(i, 0))
+    costi = {}
+    with ses.sessioni_portafoglio(c, ids) as gg:
+        for i, g in gg.items():
+            costi[i] = {"selezione": costo_massimo_trade({m: ses.trade_selezione(s) for m, s in g.items()}),
+                        "cassaforte": costo_massimo_trade(c.trade[i])}
     fatte, prima = [], None
-    for id_s in sorted(c.trade, key=lambda i: num.get(i, 0)):
+    for id_s in ids:
         sc = componi_scheda(r, c, id_s, leggi_mm(r, id_s))
-        fatte.append(scrivi_scheda(sc, cartella))
-        prima = prima or sc
+        fatte.append(scrivi_scheda(sc, cartella, costi[id_s]))
+        prima = prima or (sc, costi[id_s])
     _titolo(f"Le schede · {len(fatte)} strategie")
     _mostra(("", pd.DataFrame([{"numero": num.get(os.path.basename(m)[:-3]), "scheda": os.path.basename(m)}
                                for m, _ in fatte])))
     if _v()._in_notebook():
         from IPython.display import Markdown, display
-        display(Markdown(testo_md(prima)))
+        display(Markdown(testo_md(*prima)))
     else:
-        print(testo_md(prima))
+        print(testo_md(*prima))
     return fatte

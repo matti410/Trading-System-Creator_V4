@@ -458,7 +458,7 @@ def _scegli_trade(registro: pd.DataFrame, numero, data) -> int:
 
 
 def lente(s, periodo: str = "out-of-sample", numero=None, data=None, indicatori="",
-          barre_prima: int = 40, barre_dopo: int = 20, mostra_trigger: bool = True):
+          barre_prima: int = 40, barre_dopo: int = 20, mostra_trigger: bool = True, in_percento: bool = False):
     """
     Schermata 8b. Un trade sul grafico a candele, con segnale, ingresso,
     uscita, stop e gli indicatori scelti.
@@ -475,6 +475,9 @@ def lente(s, periodo: str = "out-of-sample", numero=None, data=None, indicatori=
                  linea del livello che la regola rompe e gli indicatori che la
                  regola legge (engine/vetrina_trigger.py). False: la lente di
                  prima, con la scritta «segnale».
+    in_percento  13/12/2026 (fabbrica, cella 8, docs/94 voce 7): il risultato del trade (titolo, riquadro dell'uscita,
+                 riga «Risultato») in % del prezzo d'ingresso, pips netti × pip ÷ prezzo d'ingresso × 100, come il
+                 motore (BpNetti ÷ 100). False (default) = in pips, come prima (il Lab).
 
     Ritorna la figura plotly (in un notebook la mostra).
     """
@@ -492,6 +495,11 @@ def lente(s, periodo: str = "out-of-sample", numero=None, data=None, indicatori=
     scelti = _lista_indicatori(s, indicatori)
     t = registro.iloc[_scegli_trade(registro, numero, data)]
     long = t["Lato"] == "LONG"
+    if in_percento:
+        x_pct = float(t["Pips netti"]) * float(s.fs.pip_size) / float(t["Prezzo ingresso"]) * 100.0
+        risultato = f"{'+' if x_pct >= 0 else ''}{_v._fmt(x_pct, 2)}% netto"
+    else:
+        risultato = f"{t['Pips netti']:+.1f} pips netti"
     seg, ent, usc = int(t["barra_segnale"]), int(t["barra_ingresso"]), int(t["barra_uscita"])
 
     a = max(0, seg - int(barre_prima))
@@ -602,7 +610,7 @@ def lente(s, periodo: str = "out-of-sample", numero=None, data=None, indicatori=
         x=[usc - a], y=[t["Prezzo uscita"]], mode="markers", name=f"uscita ({t['Uscita per']})",
         marker=dict(symbol="x", size=11, color="black", line=dict(width=2, color="black")),
         hovertemplate=f"USCITA: {t['Uscita per']}<br>{t['Uscita']}<br>prezzo {t['Prezzo uscita']:.{decimali}f}"
-                      f"<br>{t['Pips netti']:+.1f} pips netti<extra></extra>"), row=1, col=1)
+                      f"<br>{risultato}<extra></extra>"), row=1, col=1)
     fig.add_trace(go.Scatter(
         x=[ent - a, usc - a], y=[t["Prezzo ingresso"], t["Prezzo uscita"]], mode="lines",
         line=dict(width=1.3, dash="dot", color=verde if t["Pips netti"] > 0 else rosso),
@@ -621,7 +629,7 @@ def lente(s, periodo: str = "out-of-sample", numero=None, data=None, indicatori=
     fig.update_yaxes(showgrid=True, gridcolor="rgba(128,128,128,.2)")
     fig.update_yaxes(title_text=f"{s.symbol} · prezzo", row=1, col=1)
     fig.update_layout(
-        title=dict(text=f"Trade n. {int(t['N.'])} · {t['Lato']} · {periodo} · {t['Pips netti']:+.1f} pips netti"
+        title=dict(text=f"Trade n. {int(t['N.'])} · {t['Lato']} · {periodo} · {risultato}"
                         f"<br><sup>ora italiana · l'ora di una candela è quella della sua apertura</sup>"),
         height=520 + 150 * len(gruppi), hovermode="x unified", template="plotly_white",
         legend=dict(orientation="h", yanchor="bottom", y=1.0, xanchor="right", x=1.0),
@@ -635,7 +643,7 @@ def lente(s, periodo: str = "out-of-sample", numero=None, data=None, indicatori=
               ", ".join(filtri) if filtri else "nessun filtro",
               t["Segnale"], f"{t['Ingresso']} a {t['Prezzo ingresso']:.{decimali}f}",
               f"{t['Uscita']} a {t['Prezzo uscita']:.{decimali}f} · {t['Uscita per']}",
-              f"{t['Pips netti']:+.1f} pips netti"],
+              risultato],
     })
     s.tabelle["lente"] = scheda
     if _v._in_notebook():

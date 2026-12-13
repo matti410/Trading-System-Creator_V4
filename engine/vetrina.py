@@ -4993,7 +4993,8 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
                            anni: float = 1.0, simulazioni: int = SIMULAZIONI_MM,
                            titolo: str = "", modello: str = "volatilità",
                            storia: pd.DataFrame | None = None, leva: float | None = None,
-                           buy_hold=None, inizio_cassaforte=None, vista_corta: bool = False) -> dict:
+                           buy_hold=None, inizio_cassaforte=None, vista_corta: bool = False,
+                           costi_oos=None) -> dict:
     """
     La sezione «Money management» con gli argomenti espliciti: la usa il
     notebook di ricerca (Sessione 5); il Lab passa da `money_management(s)`.
@@ -5024,7 +5025,13 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
              capitale, drawdown accettato e modello; «il rischio dei tuoi trade» e la tabella di controllo per il live
              (con la formula dei lotti) in sezioni chiuse; senza il confronto con la stessa esposizione e le righe dei
              lotti nella tabella della percentuale; tre righe al posto dei testi lunghi. Solo cosa si mostra: calcoli
-             e risultato sono gli stessi. False = com'era (il Lab).
+             e risultato sono gli stessi. False = com'era (il Lab). Dal 13/12 (docs/94 voce 5) «il rischio dei tuoi
+             trade» in % (pips × valore di 1 pip ÷ nozionale di 1 lotto × 100 = pips × pip ÷ prezzo del segnale × 100).
+    costi_oos 13/12/2026 (fabbrica, cella 8, docs/94 §2–§3): una funzione (tabella dei trade out-of-sample) -> {"riga":
+             il testo del costo massimo, "pips_lordi": i pips prima di tutti i costi di ogni trade}. La riga va sotto la
+             tabella della percentuale; sul grafico del conto la linea «senza MM e senza costi» (gli stessi lotti della
+             linea senza MM, con i pips lordi), punteggiata e più sottile, i suoi guadagni anche in
+             out["senza_mm"]["guadagni_senza_costi"]. Solo da leggere. None = niente (il Lab).
 
     Ritorna un dict: modello, confronto, f, calibrazione, rischio, sintesi,
     percorso_is, percorso_oos, banda, tabella_is, tabella_oos, kelly,
@@ -5104,18 +5111,25 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
     stop_acceso = any(bool(v and v > 0) for v in per_lato(perc_sl))     # 23/10/2026: anche per lato
     vol = scelto == "volatilita"
     unita = "ATR" if vol else "R"
+    # docs/94 voce 5: con vista_corta (la fabbrica) il rischio per trade in %, con il valore di 1 pip e il nozionale di
+    # 1 lotto di ogni trade (= pip ÷ prezzo del segnale: vale per ogni moneta di un portafoglio); il Lab in pips
+    if vista_corta:
+        misura_rischio = (tab_is["rischio_pips"] * tab_is["valore_entrata"] / tab_is["nozionale_lotto"] * 100.0)[ok]
+        u_rischio, d_rischio = "%", 2
+    else:
+        misura_rischio, u_rischio, d_rischio = tab_is.loc[ok, "rischio_pips"], "pips", 1
     tab_rischio = pd.DataFrame({
         "": ["Trade in-sample",
-             "Volatilità mediana per trade (ATR a 5 giornate, pips)" if vol
-             else "Rischio mediano per trade (pips, stop + costi)",
-             "Volatilità media per trade (pips)" if vol else "Rischio medio per trade (pips)",
+             f"Volatilità mediana per trade (ATR a 5 giornate, {u_rischio})" if vol
+             else f"Rischio mediano per trade ({u_rischio}, stop + costi)",
+             f"Volatilità media per trade ({u_rischio})" if vol else f"Rischio medio per trade ({u_rischio})",
              "Volatilità mediana con 1 lotto ($)" if vol else "Rischio mediano con 1 lotto ($)",
              f"Trade che hanno perso più di 1 {unita} (%)", f"Perdita peggiore (in {unita})",
              "Trade senza misura (saltati)",
              "Kelly (riferimento)", "Optimal f (riferimento)",
              "Trade a grappoli? (z-score)"],
-        " ": [_fmt(len(tab_is)), _fmt(float(tab_is.loc[ok, "rischio_pips"].median()), 1),
-              _fmt(float(tab_is.loc[ok, "rischio_pips"].mean()), 1), f"{_fmt(float(rischio_usd.median()))} $",
+        " ": [_fmt(len(tab_is)), _fmt(float(misura_rischio.median()), d_rischio),
+              _fmt(float(misura_rischio.mean()), d_rischio), f"{_fmt(float(rischio_usd.median()))} $",
               _fmt(float((r < -1).mean() * 100), 1), _fmt(float(r.min()), 2) if r.size else "—",
               _fmt(int((~ok).sum())),
               _pct(k), _pct(f_opt), _lettura_z(zs)],
@@ -5278,6 +5292,9 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
     else:
         _mostra((f"Con il {_fmt(f * 100)} % di rischio per trade", sintesi))
     out.update(sintesi=sintesi, percorso_is=p_is, percorso_oos=p_oos)
+    costi = costi_oos(tab_oos) if costi_oos is not None and p_oos is not None else None    # docs/94: solo da leggere
+    if costi is not None:
+        _nota(costi["riga"])
 
     if p_oos is not None:
         with _zitto():
@@ -5299,6 +5316,9 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
         # 11/12 (docs/92 §5, additivo): la curva senza MM anche nel risultato, trade per trade, per la tabella dei
         # contributi del portafoglio della fabbrica; il Lab non la usa
         out["senza_mm"] = {"cifra": cifra, "guadagni": guadagni_fissi}
+        if costi is not None:                              # docs/94 §3: gli stessi lotti, i pips prima dei costi
+            out["senza_mm"]["guadagni_senza_costi"] = (lotti_fissi * np.asarray(costi["pips_lordi"], dtype=float)
+                                                       * tab_oos["valore_uscita"].to_numpy(dtype=float))
         n = np.arange(len(tab_oos) + 1)
         fig, ax = plt.subplots(figsize=(11, 4.6))
         ax.fill_between(n, bd["p5"], bd["p95"], alpha=.2, label="banda prevista sull'in-sample (5°–95°)")
@@ -5307,6 +5327,9 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
                 label=f"out-of-sample, {_fmt(f * 100)} % per trade")
         ax.plot(n, np.r_[capitale, fissi], lw=1.2, ls="--", color="#c26a1b",
                 label=f"out-of-sample senza MM: {_fmt(cifra, 0)} $ a ogni trade")
+        if costi is not None:
+            ax.plot(n, np.r_[capitale, capitale + np.cumsum(out["senza_mm"]["guadagni_senza_costi"])], lw=0.8, ls=":",
+                    color="#c26a1b", label="senza MM e senza costi")
         if buy_hold is not None:
             out["buy_hold"] = np.r_[float(capitale), np.asarray(buy_hold(tab_oos), dtype=float)]
             ax.plot(n, out["buy_hold"], lw=1.2, color="#2e8b57", label="buy & hold, parti uguali")

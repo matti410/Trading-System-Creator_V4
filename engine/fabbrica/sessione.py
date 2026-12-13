@@ -274,6 +274,30 @@ def _dalla_selezione(t: pd.DataFrame, inizio) -> pd.DataFrame:
     return t[pd.DatetimeIndex(t["entrata"]) >= inizio] if len(t) else t
 
 
+def trade_selezione(s) -> pd.DataFrame:
+    """(docs/94 voce 3) I trade della selezione di una Sessione: i suoi trade in-sample con l'ingresso dall'inizio della
+    selezione in poi, gli stessi della tabella del MM (_lista)."""
+    t = s.trades_is
+    return t[pd.DatetimeIndex(t["EntryTime"]) >= s.fabbrica["inizio_selezione"]] if len(t) else t
+
+
+def _costi_moneta(s, trades) -> pd.DataFrame:
+    """
+    (docs/94 §2–§3) Per ogni trade, nell'ordine delle righe di tabella_trade (per uscita, mergesort): l'ingresso, i pips
+    lordi e i bp lordi e netti (metriche.bp_per_trade, come BpLordi e BpNetti del motore). Fuori dalla tabella del MM,
+    che resta quella di prima: servono alla riga del costo massimo e alla linea «senza costi» della cella 8.
+    """
+    from engine.metriche import bp_per_trade, pips_per_trade
+    if not len(trades):
+        return pd.DataFrame({"entrata": pd.DatetimeIndex([], tz="UTC"), "pips_lordi": np.zeros(0),
+                             "bp_lordi": np.zeros(0), "bp_netti": np.zeros(0)})
+    t = trades.sort_values("ExitTime", kind="mergesort")
+    pips, _ = pips_per_trade(t, s.fs.pip_size, s.fs.commission or 0.0)
+    lordi, netti = bp_per_trade(t, s.fs.pip_size, s.fs.commission or 0.0)
+    return pd.DataFrame({"entrata": pd.DatetimeIndex(t["EntryTime"]), "pips_lordi": pips.to_numpy(dtype=float),
+                         "bp_lordi": lordi.to_numpy(dtype=float), "bp_netti": netti.to_numpy(dtype=float)})
+
+
 def tabella_lista(ss: dict, misura: str, periodo: str) -> pd.DataFrame:
     """
     La tabella dei trade di tutte le Sessioni di `ss` (tutte le monete; con il portafoglio, docs/92, tutte le strategie)
@@ -285,28 +309,34 @@ def tabella_lista(ss: dict, misura: str, periodo: str) -> pd.DataFrame:
     return _lista(ss, misura, periodo)[0]
 
 
-def _lista(ss: dict, misura: str, periodo: str) -> tuple[pd.DataFrame, np.ndarray]:
-    """tabella_lista e, riga per riga, l'id della strategia del trade (docs/92 §3.5): fuori dalla tabella, che resta
-    quella di prima."""
+def _lista(ss: dict, misura: str, periodo: str) -> tuple[pd.DataFrame, np.ndarray, pd.DataFrame]:
+    """tabella_lista e, riga per riga, l'id della strategia del trade (docs/92 §3.5) e i costi del trade (_costi_moneta,
+    docs/94): fuori dalla tabella, che resta quella di prima."""
     _salva_originali()
     parti = []
     for s in ss.values():
         m, i = s.symbol, s.fabbrica["id_strategia"]
-        selezione = _dalla_selezione(_tabella_moneta(s, m, misura, s.trades_is, s.df_is), s.fabbrica["inizio_selezione"])
-        parti.append((selezione, i))
+        inizio = s.fabbrica["inizio_selezione"]
+        parti.append((_dalla_selezione(_tabella_moneta(s, m, misura, s.trades_is, s.df_is), inizio), i,
+                      _dalla_selezione(_costi_moneta(s, s.trades_is), inizio)))
         if periodo == "oos":
-            parti.append((_tabella_moneta(s, m, misura, s.trades_oos, s.df_oos), i))
+            parti.append((_tabella_moneta(s, m, misura, s.trades_oos, s.df_oos), i, _costi_moneta(s, s.trades_oos)))
     parti = [p for p in parti if len(p[0])] or parti[:1]
-    tab = pd.concat([p for p, _ in parti], ignore_index=True) if parti else pd.DataFrame()
-    chi = (np.concatenate([np.full(len(p), i, dtype=object) for p, i in parti]) if parti
+    tab = pd.concat([p for p, _, _ in parti], ignore_index=True) if parti else pd.DataFrame()
+    chi = (np.concatenate([np.full(len(p), i, dtype=object) for p, i, _ in parti]) if parti
            else np.empty(0, dtype=object))
+    costi = (pd.concat([k for _, _, k in parti], ignore_index=True) if parti
+             else _costi_moneta(None, pd.DataFrame()))
+    if len(costi) != len(tab) or not (pd.DatetimeIndex(costi["entrata"]) == pd.DatetimeIndex(tab["entrata"])).all():
+        raise ValueError("i costi dei trade non tornano con la tabella del money management.")
     if len(tab):
         tab = tab.sort_values("entrata", kind="mergesort")
         chi = chi[tab.index.to_numpy()]
+        costi = costi.iloc[tab.index.to_numpy()].reset_index(drop=True)
         tab = tab.reset_index(drop=True)
     tab["ingresso"] = tab["entrata"] if len(tab) else pd.Series(dtype="datetime64[ns, UTC]")
     tab["giorno"] = pd.DatetimeIndex(tab["entrata"]).floor("D") if len(tab) else pd.Series(dtype="datetime64[ns, UTC]")
-    return tab, chi
+    return tab, chi, costi
 
 
 _originali: dict = {}
@@ -330,12 +360,12 @@ def _tabelle_lista(ss: dict):
     """
     from engine import mm_adattatore as ad
     _salva_originali()
-    tabelle, strategie = {}, {}
+    tabelle, strategie, costi = {}, {}, {}
 
     def tabella(trades, df, **k):
         chiave = ("volatilita" if str(k["misura"]).lower().startswith("volatilit") else "stop", trades)
         if chiave not in tabelle:
-            tabelle[chiave], strategie[chiave] = _lista(ss, chiave[0], trades)
+            tabelle[chiave], strategie[chiave], costi[chiave] = _lista(ss, chiave[0], trades)
         return tabelle[chiave]
 
     def per_anno(trades, df):
@@ -350,7 +380,7 @@ def _tabelle_lista(ss: dict):
 
     ad.tabella_trade, ad.trade_per_anno, ad.limiti_symbol = tabella, per_anno, limiti
     try:
-        yield SimpleNamespace(tabelle=tabelle, strategie=strategie)
+        yield SimpleNamespace(tabelle=tabelle, strategie=strategie, costi=costi)
     finally:
         ad.tabella_trade = _originali["tabella_trade"]
         ad.trade_per_anno = _originali["trade_per_anno"]
@@ -368,8 +398,13 @@ def money_management(ss: dict, capitale: float = 10_000.0, drawdown_max_pct: flo
     Salva in s.mm di ogni Sessione, come il Lab. `ss` = un dizionario di Sessioni: una strategia
     ({symbol: Sessione}) o un portafoglio (docs/92, una Sessione per strategia e moneta). In più, fuori dalle tabelle di
     prima, "strategia_oos": l'id della strategia di ogni riga di tabella_oos (docs/92 §3.5).
+    (docs/94 §2–§3) Sotto la tabella della percentuale la riga del costo massimo sui trade fuori campione (tutti i
+    trade, con un portafoglio) e sul grafico del conto la linea «senza MM e senza costi»: il parametro costi_oos di
+    money_management_trade, con i costi di ogni riga della tabella fuori campione (_lista).
     simulazioni: None = quelle del Lab (vetrina.SIMULAZIONI_MM); meno solo nei collaudi.
     """
+    from .schede import riga_costo_massimo
+    from .valutatore import costo_massimo
     from engine.vetrina import SIMULAZIONI_MM, money_management_trade
     if leva is not None and float(leva) == 0:
         leva = None
@@ -379,6 +414,12 @@ def money_management(ss: dict, capitale: float = 10_000.0, drawdown_max_pct: flo
     titolo = ", ".join(m.rsplit("_", 1)[1][:-4] for m in monete)      # solo le monete: le strategie non vanno sui grafici
     chiusure = {s.symbol: s.df["Close"] for s in ss.values()}
     with _tabelle_lista(ss) as lista:
+        def costi_oos(tab):
+            k = next(x for x, t in lista.tabelle.items() if t is tab)
+            costi = lista.costi[k]
+            return {"pips_lordi": costi["pips_lordi"].to_numpy(dtype=float),
+                    "riga": riga_costo_massimo(costo_massimo(costi["bp_lordi"], costi["bp_netti"]))}
+
         out = money_management_trade(
             primo.symbol, "is", primo.df_is.loc[primo.fabbrica["inizio_selezione"]:], "oos",
             primo.df.loc[primo.fabbrica["inizio_selezione"]:], pip=primo.fs.pip_size,
@@ -388,7 +429,8 @@ def money_management(ss: dict, capitale: float = 10_000.0, drawdown_max_pct: flo
             anni=anni, titolo=titolo, modello=modello, storia=None, leva=leva,
             inizio_cassaforte=primo.df_oos.index[0],
             simulazioni=SIMULAZIONI_MM if simulazioni is None else int(simulazioni),
-            buy_hold=lambda tab: buy_hold(chiusure, tab["entrata"], tab["uscita"], capitale), vista_corta=True)
+            buy_hold=lambda tab: buy_hold(chiusure, tab["entrata"], tab["uscita"], capitale), vista_corta=True,
+            costi_oos=costi_oos)
     out["strategia_oos"] = next((lista.strategie[k] for k, t in lista.tabelle.items() if t is out["tabella_oos"]),
                                 np.empty(0, dtype=object))
     for s in ss.values():
