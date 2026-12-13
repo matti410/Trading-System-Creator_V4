@@ -202,7 +202,7 @@ def _copia_di_collaudo(nb, dati: str):
     a.source = _cambia(a.source, 'nome_macchina = "pc"', 'nome_macchina = "collaudo"')
     a.source = _cambia(a.source, 'warnings.simplefilter("ignore")',
                        'warnings.simplefilter("ignore")' + "\n" + f"os.chdir({QUI!r})      # copia di collaudo: il progetto")
-    a.source = _cambia(a.source, "DATI_DIR = cartella_dati_avvio(os.getcwd(), False, DATI_DRIVE, False)",
+    a.source = _cambia(a.source, "DATI_DIR = cartella_dati_pc(os.getcwd())",
                        f"DATI_DIR = {dati!r}")
     a.source = _cambia(a.source, "pronto = avvio(", SENZA_RETE + RIDOTTA + "pronto = avvio(")
     c1 = per["1 · Dati e classifica"]

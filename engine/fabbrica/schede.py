@@ -51,7 +51,7 @@ VERSIONE_SCHEDA = 4              # 2 dal 20/11 (docs/82 §14): la lista di monet
 TOLTO_DALLA_CONFIG = "tolto dalla config"
 
 __all__ = ["FRASE_FINALE", "componi_scheda", "esclusi_dalla_config", "leggi_scheda", "regole_in_parole",
-           "scrivi_scheda", "strategia_da_scheda", "testo_md", "trade_da_scheda"]
+           "riga_costo_massimo", "scrivi_scheda", "strategia_da_scheda", "testo_md", "trade_da_scheda"]
 
 
 # ------------------------------------------------------------------ durate in parole
@@ -666,6 +666,15 @@ def _f(x, decimali: int = 2) -> str:
     return str(x)
 
 
+def riga_costo_massimo(cm: dict) -> str:
+    """(docs/94 §1) La riga del costo massimo (valutatore.costo_massimo), la stessa nella cella 8 e nella scheda .md:
+    «Costo massimo 0,30% a trade, oggi paghi 0,13%: margine 0,17%.»"""
+    if not cm.get("trade"):
+        return "Costo massimo: nessun trade."
+    return (f"Costo massimo {_f(cm['massimo'])}% a trade, oggi paghi {_f(cm['pagato'])}%: margine "
+            f"{_f(cm['margine'])}%.")
+
+
 def _tabella_md(righe: list[dict], colonne: list[str] | None = None) -> list[str]:
     if not righe:
         return ["(nessuna riga)"]
@@ -719,10 +728,11 @@ def nome_monete(monete) -> str:
     return f"{ex} {mercato} · " + ", ".join(m.rsplit("_", 1)[1].removesuffix("USDT") for m in monete)
 
 
-def testo_md(sc: dict) -> str:
+def testo_md(sc: dict, costi: dict | None = None) -> str:
     """La scheda in parole (§6): Regole · Da dove viene · Il cammino (con la tabella per moneta, §14) · Da leggere ·
     Verifica, MM e stress test · Blocchi tolti sul timeframe · La classifica e il portafoglio; in fondo la frase
-    finale."""
+    finale. `costi` (docs/94 §2, facoltativo) = {"selezione": …, "cassaforte": …}, il costo massimo di ogni pezzo
+    (valutatore.costo_massimo): una riga ciascuno sotto il cammino, solo nel .md. None = niente righe."""
     t = sc["t"]
     pr, cas = sc["prove"], sc["cassaforte"]
     da, a = cas["tratto"]["da"], cas["tratto"]["a"]
@@ -749,6 +759,12 @@ def testo_md(sc: dict) -> str:
              "Decide l'EV netto in ATR sopra zero (in selezione con la condizione di qualità 2). Il t, solo da "
              f"leggere: in selezione {_f(t['selezione'])}, in cassaforte {_f(t['cassaforte'])}. EV, drawdown e totale "
              "in ATR (quanto si muove di solito la moneta in un giorno); la % accanto, da leggere.", "",
+             *(["Il costo massimo, solo da leggere: il costo per trade a cui la strategia va in pareggio (il "
+                "guadagno medio prima dei costi); il margine è il costo massimo meno quello che paghi oggi (= l'EV "
+                "netto).", "",
+                *(f"- **{p.capitalize()}.** {riga_costo_massimo(costi[p])}" for p in ("selezione", "cassaforte")
+                  if costi.get(p)), ""]
+               if costi else []),
              "Moneta per moneta, solo da leggere (la strategia vale per tutta la lista):", "",
              *_tabella_md(_in_pct([{**r, "moneta": r["moneta"].rsplit("_", 1)[1].removesuffix("USDT")}
                                    for r in sc.get("per_moneta") or []]),
@@ -809,13 +825,14 @@ def testo_md(sc: dict) -> str:
 
 
 # ------------------------------------------------------------------ scrivere e leggere
-def scrivi_scheda(sc: dict, cartella) -> tuple[str, str]:
-    """Scrive <cartella>/<id_strategia>.md e .json (riscritti se ci sono già: la scheda viene dai calcoli)."""
+def scrivi_scheda(sc: dict, cartella, costi: dict | None = None) -> tuple[str, str]:
+    """Scrive <cartella>/<id_strategia>.md e .json (riscritti se ci sono già: la scheda viene dai calcoli). `costi`
+    (docs/94, facoltativo): il costo massimo di selezione e cassaforte per il .md (testo_md); il .json non lo ha."""
     os.makedirs(str(cartella), exist_ok=True)
     base = os.path.join(str(cartella), sc["id_strategia"])
     testo_json = json.dumps(sc, ensure_ascii=False, indent=2, sort_keys=False, allow_nan=False,
                             default=registro.nativo)
-    for percorso, testo in ((base + ".json", testo_json + "\n"), (base + ".md", testo_md(sc))):
+    for percorso, testo in ((base + ".json", testo_json + "\n"), (base + ".md", testo_md(sc, costi))):
         with open(percorso + ".tmp", "w", encoding="utf-8") as f:
             f.write(testo)
         os.replace(percorso + ".tmp", percorso)
