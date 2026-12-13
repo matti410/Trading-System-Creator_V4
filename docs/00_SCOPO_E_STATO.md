@@ -13,7 +13,7 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 > collaudo, non come verdetto. Non si commenta se un sistema «tiene», non si propone di cambiare asset o approccio. La
 > decisione di ricerca è di Mattia.
 
-## Stato al 12/12/2026
+## Stato al 13/12/2026
 
 - **La fabbrica di strategie** (`81_FABBRICA_STRATEGIE.md`, notebook `Fabbrica_Strategie_Crypto.ipynb`) è il lavoro
   vivo: lavora su 5 monete insieme (Binance perp BTC, ETH, XRP, SOL, ADA) e decide l'ATR.
@@ -40,23 +40,23 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
   solo di 800 MB per le cache della cella 8. **PR 2** (#139, in main): F3, i cinque percentili dei trigger generati in un
   passaggio (`trigger.percentili_mobili`, numba) e `in_comune` con numba; F4, un solo gruppo di processi per turno 1,
   turno 2 e altopiano. Misure prima/dopo in `91` §4–§5.
-- **Portafoglio nella cella 8** (`92_PROPOSTA_CELLA5_PORTAFOGLIO.md`; PR #140, in bozza): cella 5 con le sole
+- **Portafoglio nella cella 8** (`92_PROPOSTA_CELLA5_PORTAFOGLIO.md`; in main, PR #140): cella 5 con le sole
   scelte e la colonna «simili»; cella 8 con il campo `numeri` («1», «1, 3, 5», «tutte»): con più numeri i trade delle
   strategie in un conto solo, una percentuale sola, la tabella dei contributi, il riassunto in
   `mm/portafoglio_<numeri>.json`. Con un numero solo tutto come prima, al bit (foto in `foto_test/`). D1–D5 come i
   consigli (11/12).
-- **Pulizia del notebook, lavoro I** (`93_PULIZIA_NOTEBOOK.md`, decisioni di Mattia del 12/12; PR in bozza): si
+- **Pulizia del notebook, lavoro I** (`93_PULIZIA_NOTEBOOK.md`, decisioni di Mattia del 12/12; in main, PR #142): si
   cambia solo cosa si mostra, i numeri restano identici al bit (foto in `foto_test/`, con il testo del MM del Lab di
   prima). % al posto dei bp nel notebook e nelle schede `.md` (i `.json` restano in bp); cella 1 con due grafici dei
   primi 10 trigger per lato e le regole in una sezione chiusa; imbuto a trapezi; ML in percentili con «da qui in su»;
   stress test in dollari; verifica in una riga quando tutto è OK; testi e glossario più corti. Il Lab cambia solo con
   parametri facoltativi (`vista_corta`, `testo`).
-- **Costo massimo, lavoro J** (`94_COSTO_MASSIMO.md`, decisioni di Mattia del 12–13/12; PR in bozza): solo da
+- **Costo massimo, lavoro J** (`94_COSTO_MASSIMO.md`, decisioni di Mattia del 12–13/12; in main, PR #143): solo da
   leggere, i numeri restano identici al bit. Costo pagato e costo massimo (il costo per trade a cui la strategia va in
   pareggio) nella cella 7, la riga del costo massimo nella cella 8 e nella scheda `.md`; nel grafico del conto la linea
   «senza MM e senza costi»; il rischio dei trade e il trade da vedere in %; nell'Avvio di nuovo l'avviso dei file di
   `dati/` più recenti di quelli su Drive, quando è vero.
-- **Profilo di mercato, lavoro K** (`95_PROPOSTA_PROFILO_MERCATO.md`, 13/12; PR #144 in main): proposta decisa il 13/12 (§14), solo testo, per usare la fabbrica anche sui CFD di un broker MetaTrader 5 con un profilo scelto nella cella 1; con il profilo crypto i numeri restano identici al bit. Prossimo lavoro: K1.
+- **Profilo di mercato, lavoro K** (`95_PROPOSTA_PROFILO_MERCATO.md`, 13/12; in main, PR #144 e #145): proposta decisa il 13/12 (§14), per usare la fabbrica anche sui CFD di un broker MetaTrader 5 con un profilo scelto nella cella 1; con il profilo crypto i numeri restano identici al bit. **K1, il profilo per le crypto** (PR in bozza): i quattro file `profili/BINANCE_PERP.json`, `BINANCE_SPOT`, `BYBIT_PERP`, `BYBIT_SPOT` scritti dalle tabelle di oggi, `engine/profili.py`; la fabbrica legge costi e specifiche solo dal profilo, la ricerca si porta dietro la sua copia; nella cella 1 il menu `profilo`, il campo `simboli` (era `monete`) e il campo `inizio`. Poi K2 (lo script dei costi), K3 (i dati MT5), K4 (i costi CFD), K5 (testi).
 - **Notebook sospesi**, in `archivio/`: Lab Crypto, Grid Search, Mappa delle anomalie, Collaudo del catalogo, Lab
   broker. Non si mantengono e non si fanno prove di identità. I moduli di `engine/` restano tutti.
 - Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`, `lightgbm==4.7.0` (la cella Avvio li installa se mancano).
@@ -67,10 +67,10 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
   condizioni di tempo, `21` collaudo del catalogo, `50` e `GUIDA_ANALISI_FONTI` fonti, `51` indicatori TradingView, `60`
   money management, `74` registro delle ipotesi, `81` la fabbrica, `86` flusso intraday, `88` e `89` flusso nuovo,
   `91` velocità, `92` portafoglio nella cella 8, `93` quarantena e costi e, con lo stesso numero, `93` pulizia del
-  notebook, `94` costo massimo.
+  notebook, `94` costo massimo, `95` profilo di mercato.
 - `docs/archivio/`: le proposte e gli incarichi delle fasi chiuse (`61`–`73`, `75`–`80`, `81` confidenza, `82`, `83`,
   `87`). Ogni rimando a quei numeri, anche nel codice, vale per quella cartella.
 
 ## Prossimo passo
 
-Il merge della PR #140 (portafoglio nella cella 8) da parte di Mattia.
+Il merge della PR di K1 (profilo per le crypto) da parte di Mattia; poi K2, lo script dei costi (`docs/95` §8, §12).
