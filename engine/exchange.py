@@ -633,6 +633,12 @@ def _importi_funding(df: pd.DataFrame, funding: pd.DataFrame, open_col: str = "O
     dati, la prima che riapre). Le liquidazioni dopo l'ultima barra non entrano
     in nessun trade: importo zero. Ritorna (S, cumulata con lo zero in testa).
     """
+    S, importo = _importi_liquidazioni(df, funding, open_col)
+    return S, np.r_[0.0, np.cumsum(importo)]
+
+
+def _importi_liquidazioni(df: pd.DataFrame, funding: pd.DataFrame, open_col: str = "Open"):
+    """Le liquidazioni (istanti S, in ordine) e l'importo di ognuna per una unita' long (vedi _importi_funding)."""
     idx = pd.DatetimeIndex(df.index)
     f = funding.dropna(subset=["tasso"])
     S = _istanti(f.index, idx)
@@ -644,7 +650,7 @@ def _importi_funding(df: pd.DataFrame, funding: pd.DataFrame, open_col: str = "O
     prezzo = np.zeros(len(S))
     prezzo[dentro] = df[open_col].to_numpy(dtype=float)[pos[dentro]]
     importo = np.where(dentro, tasso * prezzo, 0.0)
-    return S, np.r_[0.0, np.cumsum(importo)]
+    return S, importo
 
 
 def funding_per_trade(trades: pd.DataFrame, df: pd.DataFrame, funding: pd.DataFrame,
@@ -709,6 +715,75 @@ def aggiungi_funding(trades: pd.DataFrame, df: pd.DataFrame, funding: pd.DataFra
         return trades
     out = trades.copy()
     out[COLONNA_FUNDING] = funding_per_trade(trades, df, funding, pip_size) if len(trades) else pd.Series(dtype=float)
+    return out
+
+
+# ========================================================================
+# La tenuta per lato e lo spread per barra (13/12/2026, docs/95 §4, K1)
+# ========================================================================
+# Il costo di tenere aperto un trade, con una colonna per lato: oggi il funding
+# dei perpetual (long = + importo, short = - importo: chi e' long paga, chi e'
+# short incassa), domani lo swap dei CFD (due valori diversi). Stesse regole di
+# funding_per_trade: si contano gli istanti S con ingresso < S <= uscita. Sul
+# funding i numeri sono quelli di funding_per_trade (cambiare segno a una somma e'
+# esatto); l'unica differenza e' lo zero di uno short senza liquidazioni, che
+# funding_per_trade scrive -0,0 (meno uno per zero) e qui e' 0,0: lo stesso numero.
+
+def tenuta_funding(df: pd.DataFrame, funding: pd.DataFrame) -> pd.DataFrame:
+    """La tabella della tenuta del funding sulle barre di `df`: indice = gli istanti S delle liquidazioni, colonne
+    «long» (+ importo, in prezzo per una unita') e «short» (- importo); + = pagato."""
+    S, importo = _importi_liquidazioni(df, funding)
+    return pd.DataFrame({"long": importo, "short": -importo}, index=S)
+
+
+def cumulate_tenuta(tenuta: pd.DataFrame) -> dict:
+    """{"long", "short"}: le somme progressive della tabella della tenuta, con lo zero in testa."""
+    return {lato: np.r_[0.0, np.cumsum(tenuta[lato].to_numpy(dtype=float))] for lato in ("long", "short")}
+
+
+def tenuta_per_trade(trades: pd.DataFrame, df: pd.DataFrame, tenuta: pd.DataFrame, pip_size: float) -> pd.Series:
+    """La tenuta di ogni trade in pips (+ = pagata), dalla colonna del suo lato: gli istanti S con
+    EntryTime < S <= ExitTime, come funding_per_trade."""
+    if len(trades) == 0:
+        return pd.Series(dtype=float)
+    idx = pd.DatetimeIndex(df.index)
+    S = pd.DatetimeIndex(tenuta.index)
+    cum = cumulate_tenuta(tenuta)
+    lo = S.searchsorted(_istanti(trades["EntryTime"], idx), side="right")
+    hi = S.searchsorted(_istanti(trades["ExitTime"], idx), side="right")
+    lungo = trades["Size"].to_numpy(dtype=float) > 0
+    valore = np.where(lungo, cum["long"][hi] - cum["long"][lo], cum["short"][hi] - cum["short"][lo])
+    return pd.Series(valore / float(pip_size), index=trades.index)
+
+
+def aggiungi_tenuta(trades: pd.DataFrame, df: pd.DataFrame, tenuta: pd.DataFrame | None,
+                    pip_size: float) -> pd.DataFrame:
+    """Una COPIA dei trade con la colonna FundingPips (tenuta_per_trade). tenuta=None: i trade tornano come sono."""
+    if tenuta is None:
+        return trades
+    out = trades.copy()
+    out[COLONNA_FUNDING] = tenuta_per_trade(trades, df, tenuta, pip_size) if len(trades) else pd.Series(dtype=float)
+    return out
+
+
+def spread_dei_trade(trades: pd.DataFrame, spread_barre) -> np.ndarray:
+    """Lo spread pagato da ogni trade, in pips, dallo spread di ogni barra: il long quello della barra d'ingresso, lo
+    short quello della barra d'uscita (docs/95 §4: si paga quando si compra)."""
+    s = np.asarray(spread_barre, dtype=float)
+    lungo = trades["Size"].to_numpy(dtype=float) > 0
+    return np.where(lungo, s[trades["EntryBar"].to_numpy(dtype=np.int64)], s[trades["ExitBar"].to_numpy(dtype=np.int64)])
+
+
+def aggiungi_spread_barre(trades: pd.DataFrame, spread_barre) -> pd.DataFrame:
+    """Come aggiungi_spread_passo, con lo spread di ogni barra (spread_dei_trade) al posto di un valore fisso: una
+    COPIA dei trade con lo spread aggiunto a CostoExtraPips."""
+    out = trades.copy()
+    if len(out) == 0:
+        if "CostoExtraPips" not in out.columns:
+            out["CostoExtraPips"] = pd.Series(dtype=float)
+        return out
+    prima = out["CostoExtraPips"].fillna(0.0) if "CostoExtraPips" in out.columns else 0.0
+    out["CostoExtraPips"] = prima + spread_dei_trade(out, spread_barre)
     return out
 
 

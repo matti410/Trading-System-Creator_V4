@@ -536,3 +536,5 @@ Due aggiunte:
   (High + spread) invece del bid. Solo nel resoconto del lavoro; niente nel notebook, niente nel motore.
 - **Cella 1, il profilo cambiato.** Se il file del profilo è cambiato dopo la copia salvata nella ricerca, una riga di
   avviso («il profilo è cambiato dal 14/12/2026: questa ricerca usa la copia salvata»). Non ferma niente.
+- **Ricerche fatte prima di K1** (senza copia del profilo): alla prima apertura la copia si scrive dal profilo attuale;
+  poi vale la copia. Una regola sola: «se la copia manca si scrive, se c'è si usa».

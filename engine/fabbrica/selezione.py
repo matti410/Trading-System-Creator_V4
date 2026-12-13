@@ -46,7 +46,9 @@ from engine.famiglie import sovrapposizioni
 
 from .blocchi import blocchi_da_config
 from .cache import Cache, MemoriaComune
-from .dati import imposta_mercato_crypto, indicatori_pezzo
+from engine.profili import imposta_mercato
+
+from .dati import indicatori_pezzo
 from .generatore import NOME_LATO, Teoria, _registro_isolato, _serie
 from .classifica import in_fila
 from .valutatore import Costi, Misure, Strategia, Valutatore, ValutatoreLista, id_strategia
@@ -71,7 +73,7 @@ class PezzoSelezione:
 
 def pezzo_selezione(pezzi) -> PezzoSelezione:
     """Ricerca e selezione attaccate, con gli indicatori; finisce all'ultima barra della selezione."""
-    imposta_mercato_crypto()
+    imposta_mercato(pezzi.profilo)
     ricerca, selezione = pezzi.df("ricerca"), pezzi.df(PEZZO)
     if not ricerca.index[-1] < selezione.index[0]:
         raise ValueError("ricerca e selezione si sovrappongono: i pezzi sono sbagliati.")

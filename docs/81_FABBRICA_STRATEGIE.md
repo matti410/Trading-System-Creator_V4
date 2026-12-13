@@ -100,10 +100,15 @@ teoria è un punto solo).
 
 Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/89` §3.
 
-1. **Dati in tre pezzi** (cella 1): a ogni avvio i dati di ogni moneta si aggiornano dall'exchange (prezzi, volume,
+1. **Dati in tre pezzi** (cella 1): si sceglie il **profilo di mercato** (`docs/95`, dal 13/12: `BINANCE_PERP`,
+   `BINANCE_SPOT`, `BYBIT_PERP`, `BYBIT_SPOT`), il file `profili/<PROFILO>.json` che dice da dove vengono i dati, quanto
+   costa un trade (commissione, spread, funding), a che ora finisce la giornata e la leva massima; la fabbrica legge
+   costi e specifiche solo da lì. La cella 1 copia il profilo nella cartella della classifica, la 3 in quella della
+   ricerca, e le celle dopo leggono la copia (se manca, anche in una ricerca fatta prima, si scrive dal profilo di
+   oggi; se c'è si usa). A ogni avvio i dati di ogni simbolo si aggiornano dall'exchange (prezzi, volume,
    volume comprato a mercato su Binance, funding sui perpetual); i pezzi ricerca, selezione e cassaforte hanno le stesse
-   date per tutte le monete e vanno dall'inizio (il 02/01/2020, o la prima mezzanotte UTC con i dati se il symbol parte
-   dopo) all'ultima mezzanotte UTC chiusa, circa 51% / 29% / 20%. Gli indicatori di ricerca, selezione, cassaforte e
+   date per tutte le monete e vanno dall'inizio (il campo `inizio`, di base il 02/01/2020, o la prima mezzanotte UTC con
+   i dati se il symbol parte dopo) all'ultima mezzanotte UTC chiusa, circa 51% / 29% / 20%. Gli indicatori di ricerca, selezione, cassaforte e
    in-sample vengono da una sola funzione, `dati.indicatori_fabbrica`: quelli di sempre più le colonne di flusso,
    agganciate per data e ora. Dall'11/12 (`docs/91` §2) si calcolano una volta e si salvano in `dati_indicatori/` del
    progetto, un file per moneta, timeframe e pezzo (ricerca; ricerca + selezione; tutto, solo dopo il permesso della
@@ -188,10 +193,14 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
 ## §5 · Il notebook `Fabbrica_Strategie_Crypto.ipynb`
 
 - Come il Lab: nelle celle solo i campi e la chiamata a una funzione di `engine/vetrina_fabbrica.py`.
-- Celle: Avvio · 1 Dati e classifica (monete, timeframe, H teorico) · 2 Portafoglio e curva (quanti long, quanti short)
+- Celle: Avvio · 1 Dati e classifica (profilo, simboli, inizio, timeframe, H teorico) · 2 Portafoglio e curva (quanti long, quanti short)
   · 3 La ricerca (H long, H short) · 4 L'imbuto · 5 Le strategie rimaste · 6 Il ML (soglia long, soglia short) ·
   7 La cassaforte · 8 MM, stress test e verifica dei trade · 9 Le schede.
-- **1 Dati e classifica:** timeframe da M1 a D1; i blocchi tolti su quel timeframe (e su Bybit i filtri di flusso) si
+- **1 Dati e classifica:** dal 13/12 (`docs/95`, lavoro K1) il menu `profilo` (BINANCE_PERP, BINANCE_SPOT,
+  BYBIT_PERP, BYBIT_SPOT) al posto di exchange e mercato, il campo `simboli` (era `monete`; vuoto = la lista di base del
+  profilo) e il campo `inizio` (di base 2020-01-02); in una sezione chiusa il profilo: per simbolo il costo tipico di
+  andata e ritorno in %, la leva massima e la data dei valori; se il profilo è cambiato dopo la copia salvata, una riga
+  di avviso (non ferma niente). Timeframe da M1 a D1; i blocchi tolti su quel timeframe (e su Bybit i filtri di flusso) si
   mostrano con il motivo, in una sezione chiusa, e la cella prosegue; si ferma solo se mancano i dati o se non resta un
   trigger o un'uscita. Dal 12/12 (`docs/93` §2, §10): una riga che cambia mentre lavora e alla fine «Dati aggiornati al
   … UTC, n monete»; i primi 20 per lato senza la regola (le regole dei trigger in una sezione chiusa); due grafici, long

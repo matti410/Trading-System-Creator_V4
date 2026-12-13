@@ -373,23 +373,37 @@ def salva_config(config: dict, cartella_dati, data: str | None = None) -> str:
     return id_ricerca
 
 
-def inizio_dati(prima_barra=None) -> str:
+def inizio_dati(prima_barra=None, inizio=None) -> str:
     """
     (14/11, Mattia, scelta B) L'inizio della ricerca: il 02/01/2020 00:00 UTC (CONFINI_STANDARD), oppure la prima
     mezzanotte UTC che ha già i dati, se viene dopo (un symbol nato dopo, per esempio XRP perp: dati dal 06/01/2020
     08:15, la ricerca parte dal 07/01/2020). `prima_barra` = l'inizio della prima barra del CSV (UTC).
+    (13/12, docs/95 §1, K1) `inizio` = il campo «inizio» della cella 1 (anno-mese-giorno; None o «2020-01-02» = il
+    02/01/2020, lo stesso testo di prima): la prima mezzanotte UTC da lì, o la prima con i dati se viene dopo.
     """
     import pandas as pd
+    testo = CONFINI_STANDARD["inizio"] if inizio is None else _testo_inizio(inizio)
     if prima_barra is None:
-        return CONFINI_STANDARD["inizio"]
-    fisso = pd.Timestamp(CONFINI_STANDARD["inizio"], tz="UTC")
+        return testo
+    fisso = pd.Timestamp(testo, tz="UTC")
     t = pd.Timestamp(prima_barra)
     t = t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
     mezzanotte = t.ceil("D")
-    return CONFINI_STANDARD["inizio"] if mezzanotte <= fisso else mezzanotte.strftime("%Y-%m-%d %H:%M")
+    return testo if mezzanotte <= fisso else mezzanotte.strftime("%Y-%m-%d %H:%M")
 
 
-def confini_standard(timeframe: str, ultima_barra, prima_barra=None) -> dict:
+def _testo_inizio(inizio) -> str:
+    """Il campo «inizio» come la config lo scrive: la prima mezzanotte UTC da quel momento, «AAAA-MM-GG 00:00»."""
+    import pandas as pd
+    try:
+        t = pd.Timestamp(str(inizio).strip())
+    except (ValueError, TypeError) as e:
+        raise ValueError(f"inizio {inizio!r}: scrivi una data anno-mese-giorno, per esempio 2020-01-02.") from e
+    t = t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+    return t.ceil("D").strftime("%Y-%m-%d %H:%M")
+
+
+def confini_standard(timeframe: str, ultima_barra, prima_barra=None, inizio=None) -> dict:
     """
     (09/11, decisioni di Mattia) I confini standard sui dati di oggi: inizio fisso (CONFINI_STANDARD), fine = l'ultima
     mezzanotte UTC chiusa, cioè la mezzanotte alla chiusura dell'ultima barra chiusa del CSV o quella prima
@@ -402,12 +416,13 @@ def confini_standard(timeframe: str, ultima_barra, prima_barra=None) -> dict:
     prima mezzanotte UTC con i dati se viene dopo; le proporzioni dei tre pezzi si calcolano da lì. Senza, o con dati dal
     02/01/2020 o prima, tutto come prima: stessi confini, stessa impronta. Con più monete `prima_barra` è la prima barra
     della moneta più vecchia (docs/82 §14.1: stesse date per tutte, una moneta più giovane ha solo meno barre).
+    (13/12, K1) `inizio` = il campo della cella 1 (inizio_dati); None o «2020-01-02» = come prima.
     """
     import pandas as pd
     if timeframe not in MINUTI_TIMEFRAME:
         raise ValueError(f"timeframe {timeframe!r} non previsto: {list(MINUTI_TIMEFRAME)}")
     passo = pd.Timedelta(minutes=MINUTI_TIMEFRAME[timeframe])
-    testo_inizio = inizio_dati(prima_barra)
+    testo_inizio = inizio_dati(prima_barra, inizio)
     inizio = pd.Timestamp(testo_inizio, tz="UTC")
     t = pd.Timestamp(ultima_barra)
     chiusura = (t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")) + passo

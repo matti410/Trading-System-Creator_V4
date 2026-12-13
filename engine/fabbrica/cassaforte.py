@@ -53,7 +53,9 @@ from engine.metriche import pips_per_trade
 from . import ml as ml_mod
 from . import registro
 from .config import cartella_asset, controlla_config, impronta_config, nome_lista
-from .dati import Confini, PermessoCassaforte, _utc, carica_pezzi, imposta_mercato_crypto, indicatori_pezzo
+from engine.profili import costi_profilo, imposta_mercato, profilo_ricerca
+
+from .dati import Confini, PermessoCassaforte, _utc, carica_pezzi, indicatori_pezzo
 from .generatore import NOME_LATO
 from .selezione import (COLONNE_MONETA, controlla_ammessa, ev_sopra_zero, righe_per_moneta, strategia_da_riga,
                         valutatore_lista)
@@ -157,8 +159,7 @@ class PezzoCassaforte:
 
 def pezzo_cassaforte(pezzi, aperta: dict) -> PezzoCassaforte:
     """I tre pezzi attaccati, con gli indicatori; finisce all'ultima barra della cassaforte."""
-    from engine.vetrina import costi_storico
-    imposta_mercato_crypto()
+    imposta_mercato(pezzi.profilo)
     cas = aperta["df"]
     if not len(cas) or not pezzi.selezione.index[-1] < cas.index[0]:
         raise ValueError("la cassaforte è vuota o si sovrappone alla selezione.")
@@ -166,7 +167,7 @@ def pezzo_cassaforte(pezzi, aperta: dict) -> PezzoCassaforte:
     inizio = int(pd.DatetimeIndex(df.index).searchsorted(cas.index[0]))
     if not pd.DatetimeIndex(df.index[inizio:]).equals(pd.DatetimeIndex(cas.index)):
         raise ValueError("il pezzo di cassaforte ha perso delle barre con gli indicatori: si ferma.")
-    costi = dict(costi_storico(pezzi.symbol, cas, funding=aperta["funding"], df_prezzo=cas)[0])
+    costi = dict(costi_profilo(pezzi.profilo, pezzi.symbol, cas, aperta["funding"]))
     if aperta["funding"] is not None:
         costi["funding"] = pd.concat([f for f in (pezzi.funding["ricerca"], pezzi.funding["selezione"],
                                                   aperta["funding"]) if f is not None])
@@ -237,7 +238,7 @@ def _apri_e_valuta(cartella_dati, config, base, cartella, id_ricerca, ingressi: 
     """Passi 3 e 4: permesso, lettura, valutazione, prove ed esito nel registro (una volta per ingresso)."""
     monete, timeframe = config["monete"], config["timeframe"]
     confini = Confini.da_config(config["confini"])
-    pezzi = carica_pezzi(monete, timeframe, confini, cartella_dati)
+    pezzi = carica_pezzi(monete, timeframe, confini, cartella_dati, profilo_ricerca(cartella, monete))
     eventi = registro.leggi_registro(base)
     if pezzi.impronte != _impronte_avvio(eventi, id_ricerca):
         raise ValueError("i dati di ricerca o selezione sono cambiati dall'avvio della ricerca: la cassaforte non si "
@@ -306,7 +307,8 @@ def esito_cassaforte(cartella_dati, id_ricerca: str) -> EsitoCassaforte:
     return _apri_e_valuta(cartella_dati, config, base, cartella, id_ricerca, ingressi, tabella, scrivi=True)
 
 
-def trade_entrata(cartella_dati, config: dict, riga: dict, impronte: dict | None = None) -> tuple:
+def trade_entrata(cartella_dati, config: dict, riga: dict, impronte: dict | None = None,
+                  profilo: dict | None = None) -> tuple:
     """
     (L5a, per la scheda, docs/82 P10) I trade sulla cassaforte di una strategia GIÀ ENTRATA nel tratto della config,
     rifatti da capo: stesso pezzo, stessi costi, stesso motore di `entra`, quindi gli stessi trade al bit. Nessun
@@ -324,7 +326,7 @@ def trade_entrata(cartella_dati, config: dict, riga: dict, impronte: dict | None
     if not gia_entrata(base, tratto(monete, timeframe, confini), riga["id_strategia"]):
         raise ValueError(f"la strategia {riga['id_strategia']} non è entrata nel tratto di cassaforte della scheda: "
                          "i suoi trade di cassaforte non si rifanno.")
-    pezzi = carica_pezzi(monete, timeframe, confini, cartella_dati)
+    pezzi = carica_pezzi(monete, timeframe, confini, cartella_dati, profilo)
     aperte = {m: pezzi[m].apri_cassaforte(PermessoCassaforte(m, timeframe, confini.tratto_cassaforte)) for m in monete}
     trovate = {m: {**pezzi[m].impronte, "cassaforte": impronta_pezzo(aperte[m]["df"])} for m in monete}
     if impronte is not None and dict(impronte) != trovate:

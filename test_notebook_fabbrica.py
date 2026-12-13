@@ -170,6 +170,14 @@ def _file(nb):
           'numeri = "1"  #@param {type:"string"}' in c8 and "mm_e_stress(r, numeri," in c8
           and "\nnumero = " not in c8 and "senza guardare la cassaforte" in t8
           and "«tutte»" in t8 and "«simili»" in t5 and "stessa famiglia" not in t5)
+    c1 = next(c.source for c in codice if _titolo(c) == "1 · Dati e classifica")
+    check("6d. (docs/95, K1) la 1 ha il menu «profilo» con i quattro profili crypto, il campo «simboli» e il campo "
+          "«inizio» (di base 2020-01-02), al posto di exchange, mercato e monete; il glossario spiega il profilo di "
+          "mercato", 'profilo = "BINANCE_PERP"  #@param ["BINANCE_PERP", "BINANCE_SPOT", "BYBIT_PERP", "BYBIT_SPOT"]'
+          in c1 and 'simboli = "BTC, ETH, XRP, SOL, ADA"  #@param {type:"string"}' in c1
+          and 'inizio = "2020-01-02"  #@param {type:"string"}' in c1
+          and not any(f"\n{x} = " in c1 for x in ("exchange", "mercato", "monete"))
+          and "**Profilo di mercato:**" in glossario)
 
 
 def testi_tutti(nb) -> str:
@@ -206,8 +214,8 @@ def _copia_di_collaudo(nb, dati: str):
                        f"DATI_DIR = {dati!r}")
     a.source = _cambia(a.source, "pronto = avvio(", SENZA_RETE + RIDOTTA + "pronto = avvio(")
     c1 = per["1 · Dati e classifica"]
-    for v, n in (('exchange = "BINANCE"', 'exchange = "BYBIT"'), ('mercato = "PERP"', 'mercato = "SPOT"'),
-                 ('monete = "BTC, ETH, XRP, SOL, ADA"', 'monete = "ETH"'), ("orizzonte = 21", "orizzonte = 16"),
+    for v, n in (('profilo = "BINANCE_PERP"', 'profilo = "BYBIT_SPOT"'),
+                 ('simboli = "BTC, ETH, XRP, SOL, ADA"', 'simboli = "ETH"'), ("orizzonte = 21", "orizzonte = 16"),
                  ("processi = 3", "processi = 2")):
         c1.source = _cambia(c1.source, v, n)
     c2 = per["2 · Portafoglio e curva"]
@@ -274,8 +282,9 @@ def _esecuzione(nb):
               and "Fabbrica pronta" not in t["Avvio"] and "Dati dalla cartella" not in t["Avvio"])
         uno, due, tre = t["1 · Dati e classifica"], t["2 · Portafoglio e curva"], t["3 · La ricerca"]
         check("9. 1 · Dati e classifica: classifica nuova, i tre pezzi, la cassaforte chiusa, i blocchi tolti, la "
-              "classifica a 16 barre", "(nuova)" in uno and "chiusa" in uno and "Blocchi tolti" in uno
-              and "Classifica a 16 barre, pezzo di ricerca, prima dei costi:" in uno)
+              "classifica a 16 barre; il profilo in una sezione chiusa (docs/95, K1)", "(nuova)" in uno and "chiusa" in uno
+              and "Blocchi tolti" in uno and "Classifica a 16 barre, pezzo di ricerca, prima dei costi:" in uno
+              and "Profilo BYBIT_SPOT, valori del " in uno and "profilo è cambiato" not in uno)
         figura_2 = any("image/png" in o.get("data", {}) for o in uscite["2 · Portafoglio e curva"].get("outputs", []))
         check("9b. 2 · Portafoglio e curva: il portafoglio e la figura della curva", figura_2
               and "Il portafoglio long" in due and "La curva in numeri" in due)
@@ -321,6 +330,9 @@ def _esecuzione(nb):
               and _righe(os.path.join(base, id_r, "prove_collaudo.csv")) == prove_prima
               and _righe(os.path.join(base, id_s, "prove_collaudo.csv")) == prove_studio,
               f"{prima[INGRESSO]} ingressi, {prove_prima} righe di prove, {prove_studio} della classifica")
+        check("16b. (docs/95, K1) la copia del profilo nella cartella della classifica e in quella della ricerca",
+              os.path.exists(os.path.join(base, id_s, "BYBIT_SPOT.json"))
+              and os.path.exists(os.path.join(base, id_r, "BYBIT_SPOT.json")))
         schede = os.listdir(os.path.join(base, id_r, "schede"))
         check("17. le schede .md e .json sono nella cartella della ricerca, il notebook vero è rimasto senza output",
               any(x.endswith(".md") for x in schede) and any(x.endswith(".json") for x in schede)
