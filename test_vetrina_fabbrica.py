@@ -106,7 +106,7 @@ def _cella_1(confini=CONFINI, blocchi=BLOCCHI, ritocchi=None):
 
 def _classifica(d, tf="M15", **k):
     """La cella 1 come la scrive il notebook: BYBIT SPOT ETH, H teorico 16 barre, 1 processo."""
-    return vf.classifica(d, "BYBIT", "SPOT", "ETH", tf, orizzonte=k.pop("orizzonte", 16), processi=1)
+    return vf.classifica(d, "BYBIT_SPOT", "ETH", tf, orizzonte=k.pop("orizzonte", 16), processi=1)
 
 
 def _mercato(minuti=15, confini=CONFINI, extra=100):
@@ -228,10 +228,11 @@ def _celle(radice):
         ferma_corta = errore(lambda: _zitto(_classifica, corta), ValueError, "La cella si ferma")
     check("3. senza dati, o con dati che non coprono la cassaforte: la cella 1 si ferma e dice perché; nessuna cartella "
           "scritta", ferma and ferma_corta and _nessuna_ricerca(vuota) and _nessuna_ricerca(corta))
-    check("4. un symbol fuori tabella, un timeframe non previsto o un H teorico non intero: errore",
-          errore(lambda: vf.classifica(d, "KRAKEN", "SPOT", "ETH", "M15"))
-          and errore(lambda: vf.classifica(d, "BYBIT", "SPOT", "ETH", "M2"))
-          and errore(lambda: vf.classifica(d, "BYBIT", "SPOT", "ETH", "M15", orizzonte=2.5)))
+    check("4. un profilo che non c'è, un simbolo fuori dal profilo, un timeframe non previsto o un H teorico non intero: "
+          "errore", errore(lambda: vf.classifica(d, "KRAKEN_SPOT", "ETH", "M15"))
+          and errore(lambda: vf.classifica(d, "BYBIT_SPOT", "ADA", "M15"))
+          and errore(lambda: vf.classifica(d, "BYBIT_SPOT", "ETH", "M2"))
+          and errore(lambda: vf.classifica(d, "BYBIT_SPOT", "ETH", "M15", orizzonte=2.5)))
 
     with _cella_1():
         st, testo_1 = _parlato(_classifica, d)
@@ -807,7 +808,7 @@ def _giro(radice, nome, processi):
     d = os.path.join(radice, nome)
     sintetici.scrivi_storico(d, SPOT, "M15", _mercato())
     with _cella_1():
-        st = _zitto(vf.classifica, d, "BYBIT", "SPOT", "ETH", "M15", orizzonte=16, processi=processi)
+        st = _zitto(vf.classifica, d, "BYBIT_SPOT", "ETH", "M15", orizzonte=16, processi=processi)
     pf = _zitto(vf.curva, st, quanti_long=2, quanti_short=0)
     r = _zitto(vf.ricerca, pf, orizzonte_long=16, orizzonte_short=8, data=DATA)
     tab = _zitto(vf.strategie_rimaste, r)
@@ -926,7 +927,7 @@ def _pulizia_cella_1(radice):
     sintetici.scrivi_funding(d, perp, df)
     H = 8
     with _cella_1(blocchi=None):
-        st, m1, c1, fig1, testo = _spia(vf.classifica, d, "BINANCE", "PERP", "BTC", "H1", orizzonte=H, processi=1)
+        st, m1, c1, fig1, testo = _spia(vf.classifica, d, "BINANCE_PERP", "BTC", "H1", orizzonte=H, processi=1)
     if isinstance(st, Exception):
         check("PU0. la cella 1 su un perpetual sintetico gira", False, f"{st!r} {testo[-300:]}")
         return
@@ -1211,7 +1212,7 @@ def _portafoglio(radice, r_foto):
     sel_mod.SOGLIA_FAMIGLIA = sel_mod.QUOTA_DOPPIONE = 1.01
     try:
         with _cella_1():
-            st = _zitto(vf.classifica, d, "BYBIT", "SPOT", "ETH", "M15", orizzonte=16, processi=1)
+            st = _zitto(vf.classifica, d, "BYBIT_SPOT", "ETH", "M15", orizzonte=16, processi=1)
         pf = _zitto(vf.curva, st, quanti_long=2, quanti_short=0)
         r = _zitto(vf.ricerca, pf, orizzonte_long=16, orizzonte_short=8, data=DATA)
     finally:
@@ -1553,12 +1554,21 @@ def _costo_massimo(radice, r):
         con, testo_con = _parlato(vf.cartella_dati_pc, progetto)
     finally:
         vetrina.cartella_drive_locale = vero
-    check("CM9. (docs/94 voce 8) Avvio: con un file di dati/ più recente di quello su Drive compare l'avviso «In dati/ ci "
-          "sono 1 file più recenti di quelli su Drive …» e basta; senza, la cella non scrive niente; la cartella è Drive",
-          senza == con == drive and testo_senza.strip() == ""
+    lab = io.StringIO()
+    vetrina.cartella_drive_locale = lambda: drive
+    try:
+        with contextlib.redirect_stdout(lab):
+            vetrina.cartella_dati_avvio(progetto, False, None, False)
+    finally:
+        vetrina.cartella_drive_locale = vero
+    check("CM9. (docs/94 voce 8, docs/95 §13) Avvio: con un file di dati/ più recente di quello su Drive compare l'avviso "
+          "«In dati/ ci sono 1 file più recenti di quelli su Drive …» con la frase della fabbrica (copiarli a mano: "
+          "copia_su_drive è del Lab) e basta; senza, la cella non scrive niente; la cartella è Drive; il Lab dice ancora "
+          "copia_su_drive", senza == con == drive and testo_senza.strip() == ""
           and [x for x in testo_con.splitlines() if x.strip()] == [
-              f"  [ATTENZIONE] In dati/ ci sono 1 file più recenti di quelli su Drive ({SPOT}_M15.csv). Per copiarli "
-              "accendi copia_su_drive e riesegui l'Avvio."],
+              f"  [ATTENZIONE] In dati/ ci sono 1 file più recenti di quelli su Drive ({SPOT}_M15.csv). La fabbrica "
+              "legge quelli su Drive: se ti servono i più recenti, copiali a mano da dati/ nella cartella di Drive."]
+          and "Per copiarli accendi copia_su_drive e riesegui l'Avvio." in lab.getvalue(),
           f"{testo_senza!r} / {testo_con!r}")
 
 

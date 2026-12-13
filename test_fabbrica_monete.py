@@ -229,7 +229,7 @@ def collaudi_valutatore():
         base = aggiungi_indicatori(sintetici.mercato_piantato(8000, seme=8, minuti=15, inizio="2024-01-01", prezzo=2000.0))
         dieci = base.copy()
         dieci[["Open", "High", "Low", "Close"]] *= 10.0
-        c = {"spread": 0.0, "commission": 0.001, "pip_size": 0.1, "spread_passo_pips": None, "funding": None}
+        c = {"spread": 0.0, "commission": 0.001, "pip_size": 0.1, "spread_passo_pips": 0.0, "funding": None}
         mis = [ValutatoreLista(blocchi, {spot: Cache(df, 500)}, {spot: Costi(df, c)}).valuta(piantata)
                for df in (base, dieci)]
         check("V7. prezzi × 10: gli stessi numeri in ATR (EV, t, drawdown), i bp uguali",
