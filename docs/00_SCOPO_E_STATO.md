@@ -51,6 +51,11 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
   primi 10 trigger per lato e le regole in una sezione chiusa; imbuto a trapezi; ML in percentili con «da qui in su»;
   stress test in dollari; verifica in una riga quando tutto è OK; testi e glossario più corti. Il Lab cambia solo con
   parametri facoltativi (`vista_corta`, `testo`).
+- **Costo massimo, lavoro J** (`94_COSTO_MASSIMO.md`, decisioni di Mattia del 12–13/12; PR in bozza): solo da
+  leggere, i numeri restano identici al bit. Costo pagato e costo massimo (il costo per trade a cui la strategia va in
+  pareggio) nella cella 7, la riga del costo massimo nella cella 8 e nella scheda `.md`; nel grafico del conto la linea
+  «senza MM e senza costi»; il rischio dei trade e il trade da vedere in %; nell'Avvio di nuovo l'avviso dei file di
+  `dati/` più recenti di quelli su Drive, quando è vero.
 - **Notebook sospesi**, in `archivio/`: Lab Crypto, Grid Search, Mappa delle anomalie, Collaudo del catalogo, Lab
   broker. Non si mantengono e non si fanno prove di identità. I moduli di `engine/` restano tutti.
 - Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`, `lightgbm==4.7.0` (la cella Avvio li installa se mancano).
@@ -61,7 +66,7 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
   condizioni di tempo, `21` collaudo del catalogo, `50` e `GUIDA_ANALISI_FONTI` fonti, `51` indicatori TradingView, `60`
   money management, `74` registro delle ipotesi, `81` la fabbrica, `86` flusso intraday, `88` e `89` flusso nuovo,
   `91` velocità, `92` portafoglio nella cella 8, `93` quarantena e costi e, con lo stesso numero, `93` pulizia del
-  notebook.
+  notebook, `94` costo massimo.
 - `docs/archivio/`: le proposte e gli incarichi delle fasi chiuse (`61`–`73`, `75`–`80`, `81` confidenza, `82`, `83`,
   `87`). Ogni rimando a quei numeri, anche nel codice, vale per quella cartella.
 

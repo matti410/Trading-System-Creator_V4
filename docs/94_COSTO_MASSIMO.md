@@ -91,8 +91,9 @@ lotti, sono il rischio dei trade (voce 5) e il trade da vedere: titolo del grafi
 ## §7 · La foto e i test
 
 - **La foto** (`foto_test/celle_5_8_9.pkl`): tutti i numeri identici al bit; si aggiornano solo le voci di
-  presentazione nuove (le righe del rischio in %, la riga del costo massimo nella scheda `.md`, i guadagni della linea
-  «senza costi» nel risultato del MM), in un commit a parte, con l'elenco voce per voce.
+  presentazione nuove, in un commit a parte, con l'elenco voce per voce: le due righe del rischio in % (`mm/rischio`)
+  e le righe del costo massimo nella scheda `.md`. I guadagni della linea «senza costi» stanno dentro `senza_mm`, che
+  la foto non ha (è del codice di prima del portafoglio): non la toccano.
 - **Test nuovi** (`test_vetrina_fabbrica.py`):
   - costo massimo = EV netto + costo pagato e margine = EV netto, a mano su un elenco di trade;
   - il funding incassato riduce il costo pagato;

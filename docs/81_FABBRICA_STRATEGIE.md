@@ -131,6 +131,9 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
 10. **Cassaforte:** le strategie scelte si congelano e si scrivono nel registro **prima** di leggere una barra; poi si
     valutano sulla cassaforte: passa chi ha l'EV netto in ATR sopra zero, il t accanto è solo da leggere. Il registro
     è un file di annotazioni, solo in aggiunta, che non ferma niente; una strategia può rientrare quante volte si vuole; un parametro cambiato è una strategia nuova.
+    Dal 13/12 (`docs/94`) accanto, solo da leggere, il **costo pagato** (il costo medio per trade: commissione, passo,
+    funding, quello incassato in meno) e il **costo massimo** (il guadagno medio prima dei costi = EV netto + costo
+    pagato: il costo a cui la strategia va in pareggio), sui trade della cassaforte, anche delle strategie ML.
 11. **MM, stress test, verifica dei trade:** come il Lab alle schermate 7, 9 e 8, su tutte le monete insieme. Nel MM
     (D17 e D18, `docs/88` §4) la percentuale si sceglie con il Monte Carlo sui soli trade della selezione e si applica
     alla curva fuori campione, dall'inizio della selezione alla fine della cassaforte; «senza MM» = la stessa cifra in
@@ -141,9 +144,16 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
     formula dei lotti in sezioni chiuse, senza «rischio contro stessa esposizione»; lo stress test in una riga, in
     dollari (bp × la cifra a trade della linea «senza MM» ÷ 10.000), con sintesi, tabella di controllo e figure in
     sezioni chiuse, senza esposizione, lotti consigliati e figura «Yardstick» (restano nel riassunto); la verifica in
-    una riga se ogni regola è OK, il dettaglio della moneta solo se una regola non lo è.
+    una riga se ogni regola è OK, il dettaglio della moneta solo se una regola non lo è. Dal 13/12 (`docs/94`), solo da
+    leggere: sotto la tabella della percentuale la riga del costo massimo sui trade fuori campione («Costo massimo
+    0,30% a trade, oggi paghi 0,13%: margine 0,17%»; con un portafoglio, tutti i suoi trade); nel grafico del conto la
+    linea «senza MM e senza costi», punteggiata, con la stessa cifra a ogni trade e il guadagno prima dei costi (la
+    distanza dalla linea senza MM è quanto sono costati i trade, in dollari); il rischio dei trade e il trade da vedere
+    in % (i pips restano solo nella formula dei lotti).
 12. **Scheda:** un `.md` e un `.json` per strategia: blocchi, regole in parole, valori, dati usati, prove contate, esito
-    di ogni passo, la classifica e il portafoglio da cui viene. Dalla sola scheda si rifanno gli stessi trade.
+    di ogni passo, la classifica e il portafoglio da cui viene. Dalla sola scheda si rifanno gli stessi trade. Dal 13/12
+    (`docs/94`) nel `.md`, sotto il cammino, la riga del costo massimo di selezione e di cassaforte; il `.json` non
+    cambia.
 
 13. **Il ML** (cella 6, dal 09/12, `docs/89` §3 passi 12–16): un modello per lato impara sul pezzo di ricerca e dà una
     probabilità a ogni evento del portafoglio in selezione; la tabella per percentile («0–10» … «90–100», con «da qui
@@ -198,14 +208,19 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
   fuori campione con e senza MM, buy & hold, stress test, la tabella dei contributi (trade, EV, dollari con e senza MM,
   drawdown da sola, toccati dalla leva) e la verifica strategia per strategia. I membri si scelgono senza guardare la
   cassaforte. Il riassunto: `mm/<id_strategia>.json` per una strategia (la scheda lo legge),
-  `mm/portafoglio_1-3-5.json` per un portafoglio (la cella 9 non lo legge).
+  `mm/portafoglio_1-3-5.json` per un portafoglio (la cella 9 non lo legge). Dal 13/12 (`docs/94`) la riga del costo
+  massimo sotto la tabella della percentuale e la linea «senza MM e senza costi» nel grafico del conto, solo da
+  leggere; il rischio dei trade e il trade da vedere in %.
+- **7 La cassaforte** (`docs/94`, 13/12): accanto all'EV, solo da leggere, «costo pagato (%)» e «costo massimo (%)».
+- **Avvio** (`docs/94` voce 8): sul PC, l'avviso «In dati/ ci sono N file più recenti di quelli su Drive…» solo quando
+  è vero; le altre righe sulla cartella dei dati restano nascoste.
 - **L'imbuto è la figura principale:** trigger misurati → portafoglio → teorie del turno 1 → tenute → teorie del turno 2
   → tenute → altopiano (teorie → reggono) → selezione → scelte → cassaforte, con il numero a ogni passo. Dal 12/12
   (`docs/93` §5) è un imbuto a trapezi a gradini uguali, con a ogni livello il numero grande e una frase semplice, il
   colore del pezzo di dati (ricerca, selezione, cassaforte); la tabella dei passi non si mostra (la funzione la ritorna).
 - **Testi per un novizio del trading:**
   - in testa un glossario (§2, più long/short, costo, funding, drawdown, t, MM; dal 12/12 senza bp, trade
-    sovrapposti, modello, teoria e budget, `docs/93` §1);
+    sovrapposti, modello, teoria e budget, `docs/93` §1; dal 13/12 il costo massimo, `docs/94`);
   - ogni cella da 1 a 9 è preceduta da una cella di massimo 6 righe: **Cosa fa** (una frase), **Come leggere**
     (cosa guardare, con un esempio numerico), **Poi** (cosa fare); sopra l'Avvio una riga sola;
   - % al posto dei bp (`docs/93` D1);
