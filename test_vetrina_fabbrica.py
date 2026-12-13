@@ -195,6 +195,8 @@ def esegui() -> int:
             _pulizia_cella_1(radice)
             _pulizia_percentili()
             _pulizia_cella_8(r)
+            _costo_massimo_a_mano()
+            _costo_massimo(radice, r)
     finally:
         registro.adesso = registro_adesso
         vf._scarica = scarica_vero
@@ -1111,14 +1113,16 @@ LAB_MM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "foto_test", "
 def _testo_mm_lab(r, numero) -> str:
     """
     (docs/93 §11) Il testo del money management del Lab, vetrina.money_management_trade con i suoi valori di default
-    (vista_corta=False), sulla strategia `numero` della ricerca `r`: la fabbrica passa vista_corta=True, qui si toglie.
-    La foto (foto_test/lab_mm_testo.txt) è stata scritta con il codice di main 291d12f, prima del parametro.
+    (vista_corta=False), sulla strategia `numero` della ricerca `r`: la fabbrica passa vista_corta=True, qui si toglie;
+    dal 13/12 (docs/94) anche costi_oos. La foto (foto_test/lab_mm_testo.txt) è stata scritta con il codice di main
+    291d12f, prima dei due parametri.
     """
     from engine.fabbrica import sessione as ses
     vero = vetrina.money_management_trade
 
     def lab(*a, **k):
         k.pop("vista_corta", None)
+        k.pop("costi_oos", None)
         return vero(*a, **k)
 
     membri = vf.numeri_portafoglio(r, str(numero))
@@ -1387,6 +1391,175 @@ def _schede_bytes(r) -> dict:
             with open(x, "rb") as f:
                 out[os.path.basename(x)] = f.read()
     return out
+
+
+# ------------------------------------------------------------------ docs/94: costo massimo, linea «senza costi», pips in %
+def _vicino(a, b, tol=1e-12) -> bool:
+    return bool(np.isfinite(a) and np.isfinite(b) and abs(float(a) - float(b)) <= tol * max(1.0, abs(float(b))))
+
+
+def _costo_massimo_a_mano():
+    """(docs/94 §1) Il conto del costo massimo su elenchi di trade fatti a mano, anche con il funding."""
+    print("\nCosto massimo, il conto a mano (docs/94 §1)")
+    from engine.fabbrica.schede import riga_costo_massimo
+    from engine.fabbrica.valutatore import costo_massimo, costo_massimo_trade
+    from engine.metriche import bp_per_trade
+    cm = costo_massimo([50.0, -20.0, 30.0], [40.0, -30.0, 25.0])     # costi 10, 10, 5 bp; netti 40, -30, 25 bp
+    check("CM1. (docs/94 §1) a mano: costo pagato = media(lordo − netto) = 25/3 bp = 0,0833%; EV netto = 35/3 bp; costo "
+          "massimo = EV netto + costo pagato = il lordo medio (0,20%); margine = EV netto; la riga in %",
+          cm["trade"] == 3 and _vicino(cm["pagato"], 25 / 3 / 100) and _vicino(cm["margine"], 35 / 3 / 100)
+          and _vicino(cm["massimo"], 60 / 3 / 100) and _vicino(cm["massimo"], cm["margine"] + cm["pagato"])
+          and riga_costo_massimo(cm) == "Costo massimo 0,20% a trade, oggi paghi 0,08%: margine 0,12%."
+          and riga_costo_massimo(costo_massimo([], [])) == "Costo massimo: nessun trade.", f"{cm}")
+    pip, comm = 0.01, 0.0005
+    base = pd.DataFrame({"Size": [1.0, -1.0], "EntryPrice": [100.0, 200.0], "ExitPrice": [101.0, 198.0],
+                         "CostoExtraPips": [1.0, 1.0]})
+
+    def di(funding):
+        t = base.assign(FundingPips=funding)
+        lordi, netti = bp_per_trade(t, pip, comm)
+        return costo_massimo_trade({"X": t.assign(BpLordi=lordi.to_numpy(), BpNetti=netti.to_numpy())})
+
+    zero, pagato, incassato = di([0.0, 0.0]), di([5.0, 5.0]), di([-5.0, -5.0])
+    # a mano, trade per trade: pips di costo = commissione (entrata + uscita) / pip + passo + funding; in % = pips × pip
+    # ÷ prezzo d'ingresso × 100
+    atteso = np.mean([(comm * (100 + 101) / pip + 1 - 5) * pip / 100 * 100,
+                      (comm * (200 + 198) / pip + 1 - 5) * pip / 200 * 100])
+    check("CM2. (docs/94 §1) il funding incassato conta in meno nel costo pagato (e quello pagato in più); il costo "
+          "massimo non cambia (il lordo è lo stesso), cambia il margine",
+          incassato["pagato"] < zero["pagato"] < pagato["pagato"] and _vicino(incassato["pagato"], atteso)
+          and _vicino(incassato["massimo"], zero["massimo"]) and _vicino(pagato["massimo"], zero["massimo"])
+          and incassato["margine"] > zero["margine"] > pagato["margine"],
+          f"pagato {incassato['pagato']:.6f} / {zero['pagato']:.6f} / {pagato['pagato']:.6f}, atteso {atteso:.6f}")
+
+
+def _costo_massimo(radice, r):
+    """(docs/94 §2–§5) Le celle 7, 8 e 9 con il costo massimo, la linea «senza costi», i pips in %, l'avviso dell'Avvio."""
+    print("\nCosto massimo, linea «senza costi», pips in % (docs/94)")
+    from engine import vetrina_verifica
+    from engine.fabbrica import sessione as ses_mod
+    from engine.fabbrica.schede import _f as f_md
+    from engine.fabbrica.schede import riga_costo_massimo
+    from engine.fabbrica.valutatore import costo_massimo, costo_massimo_trade
+    from engine.simboli import pip_symbol
+
+    # cella 7: le due colonne, sui trade della cassaforte
+    c, mostrate, _, _, _ = _spia(vf.cassaforte, r, "")
+    vista = next((df for t, df in mostrate if "costo massimo (%)" in getattr(df, "columns", [])), None)
+    ok = vista is not None and len(vista) == len(c.tabella) and not any("costo" in x for x in c.tabella.columns)
+    if ok:
+        num = vf.numerate(r).set_index("numero")["id_strategia"]
+        for riga in vista.to_dict("records"):
+            tt = pd.concat(list(c.trade[num.loc[riga["numero"]]].values()))
+            pagato = float((tt["BpLordi"] - tt["BpNetti"]).mean()) / 100
+            ok = ok and _vicino(riga["costo pagato (%)"], pagato) \
+                and _vicino(riga["costo massimo (%)"] - riga["costo pagato (%)"], riga["EV cassaforte (%)"], 1e-9) \
+                and _vicino(riga["costo massimo (%)"], float(tt["BpLordi"].mean()) / 100, 1e-9)
+    check("CM3. (docs/94 voce 1) cella 7: «costo pagato (%)» = media dei costi dei trade di cassaforte, «costo massimo "
+          "(%)» = il loro lordo medio, e costo massimo − costo pagato = «EV cassaforte (%)» della stessa riga; la tabella "
+          "ritornata non ha colonne nuove", ok, f"{None if vista is None else vista.to_dict('records')}")
+
+    # cella 8: la riga sotto la tabella della percentuale e la linea «senza costi»
+    numero, id_s = vf.numeri_portafoglio(r, "tutte")[0]
+    out, _, _, figure, testo = _spia(vf.mm_e_stress, r, str(numero), simulazioni=200, simulazioni_stress=500)
+    plt.close("all")
+    if isinstance(out, Exception):
+        check("CM4. la cella 8 gira", False, repr(out))
+        return
+    with ses_mod.sessioni(c, id_s) as ss:
+        fuori = {m: pd.concat([ses_mod.trade_selezione(x), x.trades_oos]) for m, x in ss.items()}
+    atteso = riga_costo_massimo(costo_massimo_trade(fuori))
+    righe = [x for x in testo.splitlines() if x.startswith("Costo massimo")]
+    check("CM4. (docs/94 voce 2) cella 8: una riga «Costo massimo …% a trade, oggi paghi …%: margine …%» sui trade fuori "
+          "campione (selezione + cassaforte), con i numeri fatti a mano dai trade",
+          righe == [atteso], f"{righe} contro {atteso!r}")
+    mm = out["mm"]
+    tab = mm["tabella_oos"]
+    fissi, senza_costi = np.asarray(mm["senza_mm"]["guadagni"]), np.asarray(mm["senza_mm"]["guadagni_senza_costi"])
+    cifra = mm["senza_mm"]["cifra"]
+    # spot: niente funding, quindi i costi di ogni trade sono costo_pips (commissione e passo), in frazione del
+    # nozionale di un lotto con valore di 1 pip ÷ nozionale = pip ÷ prezzo
+    costi = (tab["costo_pips"] * tab["valore_uscita"] / tab["nozionale_lotto"]).to_numpy(dtype=float)
+    differenza = float(senza_costi.sum() - fissi.sum())
+    linee = [l for f in figure for a in f.axes for l in a.get_lines()]
+    punteggiata = next((l for l in linee if l.get_label() == "senza MM e senza costi"), None)
+    senza_mm = next((l for l in linee if str(l.get_label()).startswith("out-of-sample senza MM")), None)
+    check("CM5. (docs/94 voce 4) linea «senza MM e senza costi»: alla fine della curva, la distanza dalla curva senza MM "
+          "= la somma dei costi dei trade × la cifra a trade; stesso colore della linea senza MM, punteggiata e più "
+          "sottile",
+          _vicino(differenza, cifra * costi.sum(), 1e-9) and differenza > 0 and punteggiata is not None
+          and senza_mm is not None and punteggiata.get_color() == senza_mm.get_color()
+          and punteggiata.get_linestyle() == ":" and punteggiata.get_linewidth() < senza_mm.get_linewidth()
+          and _vicino(punteggiata.get_ydata()[-1] - senza_mm.get_ydata()[-1], differenza, 1e-9),
+          f"differenza {differenza:.4f} $, attesa {cifra * costi.sum():.4f} $")
+
+    # pips → %: il rischio dei trade e il trade da vedere
+    tab_is = mm["tabella_is"]
+    pip = pip_symbol(SPOT)
+    ok_r = np.isfinite(tab_is["rischio_pips"]) & (tab_is["rischio_pips"] > 0)
+    pct = (tab_is["rischio_pips"] * pip / tab_is["prezzo_segnale"] * 100)[ok_r]
+    rischio = dict(zip(mm["rischio"][""], mm["rischio"][" "]))
+    check("CM6. (docs/94 voce 5) «il rischio dei tuoi trade» in %: mediano e medio = pips × pip ÷ prezzo del segnale × "
+          "100; nessuna riga in pips",
+          rischio.get("Rischio mediano per trade (%, stop + costi)") == vetrina._fmt(float(pct.median()), 2)
+          and rischio.get("Rischio medio per trade (%)") == vetrina._fmt(float(pct.mean()), 2)
+          and not any("pips" in str(k) for k in rischio), f"{rischio}")
+    with ses_mod.sessioni(c, id_s) as ss:
+        s = next(iter(ss.values()))
+        corta = _zitto(vetrina_verifica.lente, s, periodo="out-of-sample", numero=1, mostra_trigger=False,
+                       in_percento=True)
+        chiaro = dict(zip(s.tabelle["lente"][""], s.tabelle["lente"][" "]))
+        lab = _zitto(vetrina_verifica.lente, s, periodo="out-of-sample", numero=1, mostra_trigger=False)
+        lab_chiaro = dict(zip(s.tabelle["lente"][""], s.tabelle["lente"][" "]))
+        t = s.trades_oos.sort_values("EntryBar", kind="mergesort").iloc[0]
+    x = float(t["BpNetti"]) / 100
+    atteso = f"{'+' if x >= 0 else ''}{vetrina._fmt(x, 2)}% netto"
+    check("CM7. (docs/94 voce 7) il trade da vedere in %: titolo del grafico e riga «Risultato» = pips netti × pip ÷ "
+          "prezzo d'ingresso × 100 (= BpNetti ÷ 100 del motore); senza in_percento il Lab resta in pips",
+          corta.layout.title.text.split("<br>")[0].endswith(atteso) and chiaro["Risultato"] == atteso
+          and "pips netti" in lab.layout.title.text and lab_chiaro["Risultato"].endswith("pips netti"),
+          f"{corta.layout.title.text.split('<br>')[0]} / {chiaro['Risultato']} / {lab_chiaro['Risultato']}")
+    plt.close("all")
+
+    # cella 9: le righe della scheda .md, selezione e cassaforte
+    fatte = _zitto(vf.schede, r)
+    md = next(open(m, encoding="utf-8").read() for m, _ in fatte if os.path.basename(m) == f"{id_s}.md")
+    js = json.loads(next(open(j, encoding="utf-8").read() for _, j in fatte if os.path.basename(j) == f"{id_s}.json"))
+    with ses_mod.sessioni(c, id_s) as ss:
+        sel = costo_massimo_trade({m: ses_mod.trade_selezione(x) for m, x in ss.items()})
+    cas = costo_massimo_trade(c.trade[id_s])
+    ev = {e["pezzo"]: e["ev_bp"] for e in js["esiti"] if e["pezzo"] in ("selezione", "cassaforte")}
+    check("CM8. (docs/94 voce 3) la scheda .md: una riga per selezione e una per cassaforte, con i numeri fatti a mano dai "
+          "trade; il margine è l'EV netto del cammino (in %); il .json non ha il costo massimo",
+          f"- **Selezione.** {riga_costo_massimo(sel)}" in md and f"- **Cassaforte.** {riga_costo_massimo(cas)}" in md
+          and f"margine {f_md(ev['selezione'] / 100)}%" in riga_costo_massimo(sel)
+          and f"margine {f_md(ev['cassaforte'] / 100)}%" in riga_costo_massimo(cas)
+          and "costo massimo" not in json.dumps(js, ensure_ascii=False).lower(),
+          f"{riga_costo_massimo(sel)} / {riga_costo_massimo(cas)} / EV {ev}")
+
+    # Avvio: l'avviso dei file più recenti di quelli su Drive
+    progetto, drive = os.path.join(radice, "progetto_avvio"), os.path.join(radice, "drive_avvio")
+    os.makedirs(os.path.join(progetto, "dati"))
+    os.makedirs(drive)
+    for cartella in (os.path.join(progetto, "dati"), drive):
+        with open(os.path.join(cartella, f"{SPOT}_M15.csv"), "w") as f:
+            f.write("Date,Open\n")
+    vero = vetrina.cartella_drive_locale
+    vetrina.cartella_drive_locale = lambda: drive
+    try:
+        os.utime(os.path.join(drive, f"{SPOT}_M15.csv"), (2_000_000_000, 2_000_000_000))       # Drive più recente
+        senza, testo_senza = _parlato(vf.cartella_dati_pc, progetto)
+        os.utime(os.path.join(progetto, "dati", f"{SPOT}_M15.csv"), (2_000_100_000, 2_000_100_000))   # dati/ più recente
+        con, testo_con = _parlato(vf.cartella_dati_pc, progetto)
+    finally:
+        vetrina.cartella_drive_locale = vero
+    check("CM9. (docs/94 voce 8) Avvio: con un file di dati/ più recente di quello su Drive compare l'avviso «In dati/ ci "
+          "sono 1 file più recenti di quelli su Drive …» e basta; senza, la cella non scrive niente; la cartella è Drive",
+          senza == con == drive and testo_senza.strip() == ""
+          and [x for x in testo_con.splitlines() if x.strip()] == [
+              f"  [ATTENZIONE] In dati/ ci sono 1 file più recenti di quelli su Drive ({SPOT}_M15.csv). Per copiarli "
+              "accendi copia_su_drive e riesegui l'Avvio."],
+          f"{testo_senza!r} / {testo_con!r}")
 
 
 if __name__ == "__main__":
