@@ -47,7 +47,6 @@ import pandas as pd
 
 from engine.fabbrica import cassaforte as cas_mod
 from engine.fabbrica import registro
-from engine.fabbrica.config import MONETE_STANDARD
 from engine.fabbrica.schede import nome_monete
 from engine.fabbrica.sessione import apri_sessione
 from engine.fabbrica.valutatore import costo_massimo_trade
@@ -198,13 +197,18 @@ def _ultima_data_csv(percorso: str) -> pd.Timestamp | None:
 
 
 AVVISO_FILE_RECENTI = "In dati/ ci sono "
+# docs/95 §13: la fabbrica non ha copia_su_drive (è un campo del Lab): la seconda frase dell'avviso si riscrive qui
+FRASE_LAB_RECENTI = "Per copiarli accendi copia_su_drive e riesegui l'Avvio."
+FRASE_FABBRICA_RECENTI = ("La fabbrica legge quelli su Drive: se ti servono i più recenti, copiali a mano da dati/ "
+                          "nella cartella di Drive.")
 
 
 def cartella_dati_pc(progetto) -> str:
     """
     (docs/94 voce 8) Avvio sul PC: la cartella dei dati di vetrina.cartella_dati_avvio, com'è (Google Drive per desktop
     se c'è, altrimenti dati/ del progetto), senza le sue righe (docs/93 voce 8); resta solo l'avviso «In dati/ ci sono
-    N file più recenti di quelli su Drive…», quando è vero.
+    N file più recenti di quelli su Drive…», quando è vero. (docs/95 §13) La seconda frase dell'avviso è quella della
+    fabbrica (FRASE_FABBRICA_RECENTI): il Lab dice di accendere copia_su_drive, che qui non c'è.
     """
     import io
     buf = io.StringIO()
@@ -212,7 +216,7 @@ def cartella_dati_pc(progetto) -> str:
         cartella = _v().cartella_dati_avvio(progetto, False, None, False)
     for riga in buf.getvalue().splitlines():
         if riga.startswith(AVVISO_FILE_RECENTI):
-            _avviso(riga)
+            _avviso(riga.replace(FRASE_LAB_RECENTI, FRASE_FABBRICA_RECENTI))
     return cartella
 
 
@@ -374,26 +378,13 @@ def _volume_comprato(dati: dict) -> None:
         _avviso(f"Volume comprato a mercato, {s_}.")
 
 
-def monete_da_testo(exchange: str, mercato: str, testo: str) -> list[str]:
-    """«BTC, ETH, XRP» → i symbol interi della lista (docs/82 §14.5), nell'ordine scritto; vuoto = la lista standard."""
-    from engine.exchange import simboli_exchange
-    nomi = [p for p in re.split(r"[,\s;]+", str(testo or "").upper()) if p] or list(MONETE_STANDARD)
-    monete = [f"{str(exchange).upper()}_{str(mercato).upper()}_{n.removesuffix('USDT')}USDT" for n in nomi]
-    fuori = [m for m in monete if m not in simboli_exchange()]
-    if fuori:
-        raise ValueError(f"{', '.join(fuori)}: non è un symbol da exchange della tabella (engine/simboli.py).")
-    if len(set(monete)) != len(monete):
-        raise ValueError(f"monete {testo!r}: una moneta è scritta due volte.")
-    return monete
-
-
-def _riga_inizio(config: dict, prima_barra) -> str:
+def _riga_inizio(config: dict, prima_barra, inizio_cella=None) -> str:
     """(14/11) Il titolo della tabella dei tre pezzi (docs/93 voce 15: l'inizio della ricerca è il «da» della ricerca);
-    se l'inizio non è il 02/01/2020, il perché (i dati partono dopo)."""
-    from engine.fabbrica.config import CONFINI_STANDARD
+    se l'inizio non è quello del campo «inizio» della cella 1 (di base il 02/01/2020), il perché (i dati partono dopo)."""
+    from engine.fabbrica.config import inizio_dati
     inizio = pd.Timestamp(config["confini"]["inizio"], tz="UTC")
     testo = "I tre pezzi (UTC), le stesse date per tutte le monete"
-    if config["confini"]["inizio"] != CONFINI_STANDARD["inizio"] and prima_barra is not None:
+    if config["confini"]["inizio"] != inizio_dati(None, inizio_cella) and prima_barra is not None:
         testo += (f"; i dati partono dal {_data(prima_barra)} UTC: la ricerca parte dal {inizio:%d/%m/%Y}, la prima "
                   "mezzanotte UTC con i dati")
     if len(config["monete"]) > 1:
@@ -448,20 +439,21 @@ def _stampa_avanzamento():
     return avanza
 
 
-def _studio(cartella_dati, simboli: list, timeframe: str, orizzonte: int, processi: int, prima, ultima):
-    """Confini, pezzi, indicatori, confini del flusso e config della cella 1 (docs/89 §3 passi 1, 2 e 8)."""
-    from engine.exchange import ha_volume_comprato
+def _studio(cartella_dati, simboli: list, timeframe: str, orizzonte: int, processi: int, prima, ultima,
+            profilo: dict, inizio=None):
+    """Confini, pezzi, indicatori, confini del flusso e config della cella 1 (docs/89 §3 passi 1, 2 e 8), con il
+    profilo di mercato (docs/95) e il campo «inizio»."""
     from engine.fabbrica.config import (config_standard, confini_standard, controlla_config, controlla_tipi_rimasti,
                                         soglie_flusso)
     from engine.fabbrica.dati import Confini, carica_pezzi, indicatori_pezzo
-    confini = confini_standard(timeframe, ultima, prima)
+    confini = confini_standard(timeframe, ultima, prima, inizio)
     config = config_standard(simboli, timeframe, processi=int(processi), confini=confini, orizzonte=int(orizzonte))
     try:
-        pezzi = carica_pezzi(simboli, timeframe, Confini.da_config(confini), cartella_dati)
+        pezzi = carica_pezzi(simboli, timeframe, Confini.da_config(confini), cartella_dati, profilo)
     except (FileNotFoundError, ValueError) as e:
         raise ValueError(f"La cella si ferma: {e}") from e
     dfs = {m: indicatori_pezzo(pezzi[m], "ricerca") for m in simboli}
-    if ha_volume_comprato(simboli[0]):
+    if profilo["mercato"]["volume_comprato"]["valore"]:
         config = config_standard(simboli, timeframe, processi=int(processi), confini=confini, orizzonte=int(orizzonte),
                                  flusso=soglie_flusso(dfs))
     config = controlla_config(config)
@@ -469,19 +461,25 @@ def _studio(cartella_dati, simboli: list, timeframe: str, orizzonte: int, proces
     return config, pezzi, dfs
 
 
-def classifica(cartella_dati, exchange: str, mercato: str, monete: str, timeframe: str, orizzonte: int = 21,
-               processi: int = 3):
+def classifica(cartella_dati, profilo: str, simboli: str, timeframe: str, orizzonte: int = 21, processi: int = 3,
+               inizio: str = "2020-01-02"):
     """
-    Cella 1 · Dati e classifica (docs/89 §3 passi 1–4). Aggiorna i dati di ogni moneta della lista (aggiorna_dati),
-    prepara i tre pezzi (stesse date per tutte le monete), i confini dei filtri di flusso sul pezzo di ricerca, e la
-    classifica dei trigger all'H teorico `orizzonte` (in barre): per lato, il guadagno medio prima dei costi a H barre,
-    dal più alto (ricerca.studia, salvata nella cartella studio_<impronta> con le sue prove). Si ferma solo se mancano
-    i dati o se non resta un trigger o un'uscita. Ritorna lo Studio, che la cella 2 usa.
+    Cella 1 · Dati e classifica (docs/89 §3 passi 1–4). Con il profilo di mercato `profilo` (docs/95 §1: il file
+    profili/<profilo>.json, costi e specifiche) e i `simboli` scritti (vuoto = la lista di base del profilo), aggiorna i
+    dati di ogni simbolo della lista (aggiorna_dati), prepara i tre pezzi (stesse date per tutte le monete, dal campo
+    `inizio` o dalla prima mezzanotte con i dati), i confini dei filtri di flusso sul pezzo di ricerca, e la classifica
+    dei trigger all'H teorico `orizzonte` (in barre): per lato, il guadagno medio prima dei costi a H barre, dal più
+    alto (ricerca.studia, salvata nella cartella studio_<impronta> con le sue prove e la copia del profilo). Si ferma
+    solo se mancano i dati o se non resta un trigger o un'uscita. Ritorna lo Studio, che la cella 2 usa.
     """
     from engine.fabbrica.blocchi import MINUTI_TIMEFRAME
     from engine.fabbrica.config import blocchi_esclusi
     from engine.fabbrica.ricerca import studia
-    simboli = monete_da_testo(exchange, mercato, monete)
+    from engine.profili import leggi_profilo, profili_disponibili, simboli_da_testo
+    if str(profilo).upper() not in profili_disponibili():
+        raise ValueError(f"profilo {profilo!r}: usa uno di {', '.join(profili_disponibili())}.")
+    attuale = leggi_profilo(profilo)
+    simboli = simboli_da_testo(attuale, simboli)
     if timeframe not in MINUTI_TIMEFRAME:
         raise ValueError(f"timeframe {timeframe!r}: usa uno di {list(MINUTI_TIMEFRAME)}.")
     if isinstance(orizzonte, bool) or int(orizzonte) != orizzonte or int(orizzonte) < 1:
@@ -492,13 +490,14 @@ def classifica(cartella_dati, exchange: str, mercato: str, monete: str, timefram
     prima = min(d["prima_barra"] for d in dati.values() if d["prima_barra"] is not None)
     riga.scrivi("Indicatori e colonne di flusso sul pezzo di ricerca, una moneta alla volta…")
     config, pezzi, dfs = _studio(cartella_dati, simboli, timeframe, orizzonte, processi, prima,
-                                 min(d["ultima_barra"] for d in dati.values()))
+                                 min(d["ultima_barra"] for d in dati.values()), attuale, inizio)
     riga.scrivi("Valori degeneri e classifica dei trigger, una moneta alla volta…")
     st = studia(config, pezzi, cartella_dati, dfs)
     st.cartella_dati, st.esclusi = str(cartella_dati), blocchi_esclusi(timeframe, simboli)
     _titolo(f"{nome_monete(simboli)} · {timeframe} · classifica a {int(orizzonte)} barre "
             f"({'riletta' if st.letto else 'nuova'})")
-    _pezzi(config, pezzi, _riga_inizio(config, prima))
+    _profilo(st, attuale)
+    _pezzi(config, pezzi, _riga_inizio(config, prima, inizio))
     _mostra_classifica(st, riga)
     _flusso(config)
     _blocchi_esclusi(st.esclusi, timeframe)
@@ -508,6 +507,25 @@ def classifica(cartella_dati, exchange: str, mercato: str, monete: str, timefram
     riga.chiudi(f"Dati aggiornati al {_data(fine)} UTC, {n}." if all(d["aggiornati"] for d in dati.values())
                 else f"Dati fino al {_data(fine)} UTC, {n} (l'exchange non ha risposto: vedi sopra).")
     return st
+
+
+def _profilo(st, attuale: dict) -> None:
+    """
+    (docs/95 §1 e §14, K1) Il profilo di mercato della classifica in una sezione chiusa: per simbolo il costo tipico di
+    andata e ritorno in % (commissione sui due lati più lo spread di un passo, al prezzo mediano del pezzo di ricerca),
+    la leva massima e la data dei valori. Se il file del profilo è cambiato dopo la copia salvata, una riga di avviso:
+    la classifica usa la copia. Non ferma niente.
+    """
+    from engine.profili import costo_tipico_pct, data_simbolo, specifiche
+    copia = st.profilo
+    if copia != attuale:
+        _avviso(f"Il profilo è cambiato dal {attuale['data']}: questa ricerca usa la copia salvata "
+                f"({copia['profilo']}, valori del {copia['data']}).")
+    righe = [{"simbolo": _corta(m),
+              "costo andata e ritorno (%)": costo_tipico_pct(copia, m, float(st.pezzi[m].ricerca["Close"].median())),
+              "leva massima": specifiche(m, copia)["leva"], "valori del": data_simbolo(copia, m)}
+             for m in st.config["monete"]]
+    _dettaglio(f"Profilo {copia['profilo']}, valori del {copia['data']}", ("", pd.DataFrame(righe)))
 
 
 def _pezzi(config: dict, pezzi, titolo: str = "I tre pezzi (UTC), le stesse date per tutte le monete") -> None:
@@ -741,7 +759,8 @@ def ricerca(pf: Portafoglio, orizzonte_long: int, orizzonte_short: int, data: st
     _nota(f"Durata {_f(config['durata']['long'])} barre long, {_f(config['durata']['short'])} short · "
           f"{_minuti_da_a(da, a)}")
     try:
-        r = lancia(config, st.cartella_dati, verbose=False, data=data, avanzamento=_stampa_avanzamento())
+        r = lancia(config, st.cartella_dati, verbose=False, data=data, avanzamento=_stampa_avanzamento(),
+                   profilo=st.profilo)
     except KeyboardInterrupt:
         _avviso("Ricerca interrotta. Rilancia questa cella: riparte da dove era, senza rifare le teorie già finite.")
         return None
@@ -1011,13 +1030,14 @@ def ml(r, soglia_long=None, soglia_short=None) -> dict:
     from engine.fabbrica.dati import Confini, carica_pezzi
     from engine.fabbrica.generatore import NOME_LATO
     from engine.fabbrica.selezione import pezzo_selezione, valutatore_lista
+    from engine.profili import profilo_ricerca
     _controlla_versione(r)
     if r.selezione is None:
         raise ValueError("la ricerca non è finita: rilancia la 3 fino in fondo.")
     config = _config_ricerca(r)
     soglie = {1: _soglia(soglia_long, "long"), -1: _soglia(soglia_short, "short")}
     pezzi = carica_pezzi(config["monete"], config["timeframe"], Confini.da_config(config["confini"]),
-                         _cartella_dati(r))
+                         _cartella_dati(r), profilo_ricerca(r.cartella, config["monete"]))
     riga = _RigaCheCambia()                  # docs/93 voce 44: le righe di attesa non restano
     dati = ml_mod.leggi(r.cartella)
     if dati is None:

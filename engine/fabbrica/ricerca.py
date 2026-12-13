@@ -47,10 +47,14 @@ corrisponde (alfa 5% fisso) stanno nella tabella, solo da leggere (P7).
 Ripresa e processi. Ogni teoria finita si scrive su disco, nell'ordine delle teorie; alla ripresa si saltano quelle già
 scritte, e il risultato è identico bit per bit, con 1 o più processi. Le teorie del turno 2 nascono solo dai risultati
 del turno 1, che sono su disco: alla ripresa si ricalcolano uguali. Ogni processo imposta da sé il mercato crypto
-(dati.imposta_mercato_crypto) e legge da sé gli indicatori dal file del pezzo di ricerca (docs/91 §2: riceve il percorso
+(profili.imposta_mercato con il profilo della ricerca) e legge da sé gli indicatori dal file del pezzo di ricerca (docs/91 §2: riceve il percorso
 e l'impronta, non i DataFrame). I processi sono un gruppo solo per turno 1, turno 2 e altopiano (docs/91 §5): partono
 alla prima teoria da fare e si chiudono alla fine dell'altopiano, o prima se la ricerca si ferma. Nessuna lettura o
 scrittura fuori da dati/fabbrica/<LISTA>_<TIMEFRAME>/, a parte i file degli indicatori (dati.cartella_indicatori).
+
+Il profilo di mercato (docs/95 §1, K1): la classifica copia il profilo nella sua cartella studio_…, la ricerca nella
+sua (profili.copia_profilo: se la copia manca si scrive, se c'è si usa, anche per una ricerca fatta prima); costi,
+pip, rollover e giornata vengono dalla copia.
 
 Più monete (docs/82 §14): ogni processo tiene le monete della lista e una cache sola per la lista (cache.MemoriaComune)
 col tetto di oggi; una strategia è valutata su tutte le monete insieme (valutatore.ValutatoreLista): è una prova sola.
@@ -70,7 +74,7 @@ import numpy as np
 import pandas as pd
 
 from engine.giudizio import soglia_rumore
-from engine.simboli import pip_symbol
+from engine.profili import copia_profilo, imposta_mercato, leggi_profilo, nome_profilo, spread_barre, specifiche
 
 from . import registro
 from . import selezione as sel_mod
@@ -79,7 +83,7 @@ from .cache import Cache, MemoriaComune
 from .classifica import base_moneta, curva_orizzonte
 from .config import (budget_massimo, cartella_asset, controlla_budget, controlla_config, impronta_config,
                      impronta_studio, salva_config)
-from .dati import (Confini, carica_pezzi, impronta_indicatori, imposta_mercato_crypto, indicatori_pezzo,
+from .dati import (Confini, carica_pezzi, impronta_indicatori, indicatori_pezzo,
                    leggi_indicatori, percorso_indicatori)
 from .generatore import (LATI, NOME_LATO, ControlloDegenerazione, ControlloLista, SpazioTeoria, Teoria,
                          classifica_dei_trigger, disponibile, filtri_rimasti, lati_config, orizzonti_portafoglio,
@@ -334,11 +338,11 @@ class _Lavoro:
 _LAVORO: _Lavoro | None = None
 
 
-def _inizia(config, file_indicatori, costi, rimaste, esiti, orizzonti) -> None:
-    """Ogni processo imposta il mercato crypto e legge da sé gli indicatori di ogni moneta dal file che il processo
+def _inizia(config, file_indicatori, costi, rimaste, esiti, orizzonti, profilo) -> None:
+    """Ogni processo imposta il mercato del profilo e legge da sé gli indicatori di ogni moneta dal file che il processo
     principale ha appena scritto o riletto (docs/91 §2), controllando l'impronta: stesso DataFrame, al bit."""
     global _LAVORO
-    imposta_mercato_crypto()
+    imposta_mercato(profilo)
     dfs = {}
     for m in config["monete"]:
         percorso, impronta = file_indicatori[m]
@@ -417,6 +421,7 @@ class Studio:
     classifica: pd.DataFrame
     letto: bool
     durata_s: float
+    profilo: dict = field(default_factory=dict)        # docs/95: la copia del profilo nella cartella studio_…
 
 
 def cartella_studio(config: dict, cartella_dati) -> str:
@@ -479,13 +484,14 @@ def studia(config: dict, pezzi, cartella_dati, dfs: dict | None = None, caches: 
     """
     t0 = time.perf_counter()
     controlla_config(config)
-    imposta_mercato_crypto()
+    cartella = cartella_studio(config, cartella_dati)
+    pezzi.usa_profilo(copia_profilo(cartella, pezzi.profilo))       # docs/95: se la copia c'è, vale la copia
+    imposta_mercato(pezzi.profilo)
     monete = list(config["monete"])
     if dfs is None:
         dfs = {m: indicatori_pezzo(pezzi[m], PEZZO) for m in monete}
     costi = {m: pezzi[m].costi(PEZZO) for m in monete}
     blocchi = blocchi_da_config(config)
-    cartella = cartella_studio(config, cartella_dati)
     letto = _leggi_studio(cartella, config, pezzi)
     if letto is not None:
         rimaste, tolte, classifica = letto
@@ -501,8 +507,8 @@ def studia(config: dict, pezzi, cartella_dati, dfs: dict | None = None, caches: 
         for m in monete:                       # una moneta alla volta (docs/82 §14.7)
             controllo.controlli[m].esiti(richieste)
             segnali[m] = segnali_trigger(blocchi, caches[m], lati)
-            basi[m] = base_moneta(dfs[m], pip_symbol(m), [H], costi[m]["commission"],
-                                  costi[m].get("spread_passo_pips") or 0.0)
+            basi[m] = base_moneta(dfs[m], specifiche(m, pezzi.profilo)["pip"], [H], costi[m]["commission"],
+                                  spread_barre(dfs[m], costi[m]))
         rimaste, tolte = togli_degeneri(blocchi, caches, lati, controllo)
         classifica = classifica_dei_trigger(blocchi, lati, rimaste, basi, segnali, config["classifica"])
         classifica.attrs["orizzonte"] = H
@@ -510,7 +516,7 @@ def studia(config: dict, pezzi, cartella_dati, dfs: dict | None = None, caches: 
         _scrivi_studio(cartella, config, pezzi, rimaste, tolte, classifica)
     registro.FileProve(cartella).aggiungi(righe_prove_classifica(os.path.basename(cartella), classifica))
     return Studio(config, cartella, pezzi, dfs, costi, blocchi, rimaste, tolte, classifica, letto is not None,
-                  time.perf_counter() - t0)
+                  time.perf_counter() - t0, pezzi.profilo)
 
 
 def curva_portafoglio(studio: Studio, portafoglio: dict) -> pd.DataFrame:
@@ -525,7 +531,7 @@ def curva_portafoglio(studio: Studio, portafoglio: dict) -> pd.DataFrame:
     eventi = {lato: {m: (np.concatenate([barre[lato, n][m] for n in nomi]) if nomi else np.zeros(0, dtype=np.int64))
                      for m in monete} for lato, nomi in portafoglio.items()}
     costi = {m: Costi(studio.dfs[m], studio.costi[m]) for m in monete}
-    return curva_orizzonte(studio.dfs, {m: pip_symbol(m) for m in monete}, eventi,
+    return curva_orizzonte(studio.dfs, {m: specifiche(m, studio.profilo)["pip"] for m in monete}, eventi,
                            2 * int(studio.config["classifica"]["orizzonte"]), costi)
 
 
@@ -564,7 +570,7 @@ def curve_trigger(studio: Studio, trigger: dict) -> pd.DataFrame:
         if nomi:
             gruppi[lato, "tutti"] = (lato, {m: np.concatenate([barre[lato, n][m] for n in nomi]) for m in monete})
     costi = {m: Costi(studio.dfs[m], studio.costi[m]) for m in monete}
-    t = curve_gruppi(studio.dfs, {m: pip_symbol(m) for m in monete}, gruppi,
+    t = curve_gruppi(studio.dfs, {m: specifiche(m, studio.profilo)["pip"] for m in monete}, gruppi,
                      2 * int(studio.config["classifica"]["orizzonte"]), costi)
     t.insert(0, "trigger", [g[1] for g in t["gruppo"]])
     t.insert(0, "lato", ["long" if g[0] == 1 else "short" for g in t["gruppo"]])
@@ -622,10 +628,11 @@ class Preparazione:
     studio_letto: bool = False
     orizzonti: dict = field(default_factory=dict)
     file_indicatori: dict = field(default_factory=dict)   # docs/91 §2: {symbol: (percorso, impronta)} per i processi
+    profilo: dict = field(default_factory=dict)           # docs/95: il profilo della ricerca, per i processi
 
     def per_processi(self) -> tuple:
         return (self.config, self.file_indicatori, self.costi, self.rimaste, self.lavoro.controllo.stato(),
-                self.orizzonti)
+                self.orizzonti, self.profilo)
 
 
 def massimo_turno_2(config: dict, teorie_tf: int, filtri_lato_max: int) -> int:
@@ -642,7 +649,7 @@ def prepara(config: dict, pezzi, cartella_dati) -> Preparazione:
     budget massimo, che non deve superare il totale della config (controlla_budget).
     """
     t0 = time.perf_counter()
-    imposta_mercato_crypto()
+    imposta_mercato(pezzi.profilo)
     monete = list(config["monete"])
     dfs = {m: indicatori_pezzo(pezzi[m], PEZZO) for m in monete}
     comune = MemoriaComune(LIMITE_CACHE_MB)
@@ -663,7 +670,7 @@ def prepara(config: dict, pezzi, cartella_dati) -> Preparazione:
                        for m in monete}
     return Preparazione(config, dfs, studio.costi, blocchi, lati, rimaste, studio.tolte, teorie, resoconto, massimo,
                         lavoro, time.perf_counter() - t0, tenuti, studio.classifica, conti["turno_2_massimo"],
-                        studio.letto, orizzonti, file_indicatori)
+                        studio.letto, orizzonti, file_indicatori, pezzi.profilo)
 
 
 # ------------------------------------------------------------------ i file della ricerca
@@ -789,13 +796,16 @@ def _degeneri_altopiano(ris_2: list[dict], tolte: list[dict]) -> list[dict]:
 
 # ------------------------------------------------------------------ il lancio
 def lancia(config: dict, cartella_dati, *, ferma_dopo: int | None = None, verbose: bool = True,
-           data: str | None = None, avanzamento: Callable[[dict], None] | None = None) -> EsitoRicerca:
+           data: str | None = None, avanzamento: Callable[[dict], None] | None = None,
+           profilo: dict | None = None) -> EsitoRicerca:
     """
     La ricerca: studio (riletto), turno 1, turno 2, altopiano, selezione (vedi la testa del file). Se la stessa config è già stata
     lanciata, riprende da dove era. `ferma_dopo` = fermati dopo tante teorie, contate su turni e passo 2 (per i
     collaudi della ripresa). `avanzamento` (L5a, 08/11): chiamata dopo ogni teoria scritta con {fase («turno 1»,
     «turno 2», «altopiano»), numero, totale, prove, prove_ora, secondi, budget_massimo}; prove_ora = le prove di questa
-    chiamata, secondi = da quando è partita. Non cambia nulla della ricerca.
+    chiamata, secondi = da quando è partita. Non cambia nulla della ricerca. `profilo` (docs/95, K1): il profilo da
+    copiare nella cartella della ricerca se la copia manca (la cella 3 passa quello della classifica); senza, quello di
+    oggi in profili/. Se la copia c'è, vale la copia.
     """
     t_inizio = time.perf_counter()
     controlla_config(config)
@@ -803,7 +813,8 @@ def lancia(config: dict, cartella_dati, *, ferma_dopo: int | None = None, verbos
     id_ricerca = salva_config(config, cartella_dati, data)
     base = cartella_asset(cartella_dati, monete, timeframe)
     cartella = os.path.join(base, id_ricerca)
-    pezzi = carica_pezzi(monete, timeframe, Confini.da_config(config["confini"]), cartella_dati)
+    profilo = copia_profilo(cartella, profilo if profilo is not None else leggi_profilo(nome_profilo(monete)))
+    pezzi = carica_pezzi(monete, timeframe, Confini.da_config(config["confini"]), cartella_dati, profilo)
     prep = prepara(config, pezzi, cartella_dati)
     _registra_avvio(base, _evento_avvio(id_ricerca, config, pezzi, prep))
     prove = registro.FileProve(cartella)

@@ -326,9 +326,11 @@ def metti_segnali(vl, config: dict, strategie, inizio=None) -> dict:
 def _valutatore_ricerca(config: dict, pezzi):
     from types import SimpleNamespace
 
-    from .dati import imposta_mercato_crypto, indicatori_pezzo
+    from engine.profili import imposta_mercato
+
+    from .dati import indicatori_pezzo
     from .selezione import valutatore_lista
-    imposta_mercato_crypto()
+    imposta_mercato(pezzi.profilo)
     p = {m: SimpleNamespace(df=indicatori_pezzo(pezzi[m], "ricerca"), inizio=0, costi=pezzi[m].costi("ricerca"))
          for m in config["monete"]}
     return valutatore_lista(config, p)

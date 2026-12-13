@@ -2,11 +2,11 @@
 I dati della fabbrica in tre pezzi (docs/82 P1, lavoro L3a).
 
     confini = Confini.da_config(config["confini"])
-    lista = carica_pezzi(["BINANCE_PERP_BTCUSDT", "BINANCE_PERP_ETHUSDT"], "M15", confini, "dati")
+    lista = carica_pezzi(["BINANCE_PERP_BTCUSDT", "BINANCE_PERP_ETHUSDT"], "M15", confini, "dati", profilo)
     pezzi = lista["BINANCE_PERP_BTCUSDT"]  # i pezzi di una moneta (Pezzi)
     pezzi.ricerca, pezzi.selezione        # OHLCV con indice UTC, già tagliati
     pezzi.funding["ricerca"]              # il funding del pezzo (None sullo spot)
-    pezzi.costi("ricerca")                # i costi calcolati sul pezzo tagliato
+    pezzi.costi("ricerca")                # i costi del profilo (profili.costi_profilo) sul pezzo tagliato
     pezzi.apri_cassaforte(permesso)       # solo con il permesso che crea cassaforte.py (L4)
     orologio({m: df.index for m, df in ...}, minuti)   # docs/82 §14.2: il numero della barra dall'ora
 
@@ -27,6 +27,10 @@ I dati della fabbrica in tre pezzi (docs/82 P1, lavoro L3a).
   manca e su Bybit), che entra nell'impronta del pezzo (D12). indicatori_fabbrica(grezzo) = gli indicatori di sempre
   (aggiungi_indicatori sulle sole 5 colonne OHLCV) più le colonne di flusso (indicatori.colonne_flusso, finestre
   FINESTRE_ML), agganciate per data e ora: la usano ricerca, selezione, cassaforte e in-sample.
+- Il profilo di mercato (docs/95 §1, K1, 13/12): carica_pezzi riceve il profilo (di base quello di oggi in profili/,
+  dal nome dei symbol; le celle passano la copia della ricerca, profili.copia_profilo). I pezzi lo tengono
+  (Pezzi.profilo): costi, specifiche, rollover e giornata vengono da lì (profili.costi_profilo, imposta_mercato). Un
+  symbol che non è nel profilo si ferma.
 - Indicatori salvati su disco (docs/91 §2, F1, 11/12): tutti passano da indicatori_pezzo(pezzi, tipo), tipo =
   "ricerca", "ricerca+selezione" (anche l'in-sample della cella 8) o "tutto" (solo con le barre della cassaforte, cioè
   dopo il permesso). Un file per moneta, timeframe e tipo in dati_indicatori/ del progetto, con dentro l'impronta delle
@@ -43,10 +47,11 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from engine.exchange import controlla_storico, copertura_funding, ha_funding, leggi_csv, leggi_volume_comprato
+from engine.exchange import controlla_storico, copertura_funding, leggi_csv, leggi_volume_comprato
 from engine.livelli import GIORNATA_UTC, imposta_giornata
+from engine.profili import costi_profilo, ha_tenuta, imposta_mercato, leggi_profilo, nome_profilo, specifiche
 from engine.quarantena import imposta_rollover, passo_barre
-from engine.simboli import da_exchange, info_symbol
+from engine.simboli import info_symbol
 
 from .blocchi import MINUTI_TIMEFRAME
 
@@ -146,8 +151,10 @@ def _taglia(df: pd.DataFrame, da: pd.Timestamp, a: pd.Timestamp) -> pd.DataFrame
 
 
 def imposta_mercato_crypto() -> None:
-    """Mercato 24/7, prezzi degli scambi: nessun rollover e giornata delle 00:00 UTC. Sono impostazioni globali del
-    motore: ogni processo della ricerca le rifà da sé, se no quarantena e livelli cambierebbero con i processi."""
+    """Mercato 24/7, prezzi degli scambi: nessun rollover e giornata delle 00:00 UTC (le impostazioni di ogni profilo
+    crypto; la fabbrica chiama profili.imposta_mercato con il suo profilo, i collaudi anche questa). Sono impostazioni
+    globali del motore: ogni processo della ricerca le rifà da sé, se no quarantena e livelli cambierebbero con i
+    processi."""
     imposta_rollover(None)
     imposta_giornata(GIORNATA_UTC)
 
@@ -156,12 +163,13 @@ def percorso_storico(symbol: str, timeframe: str, cartella) -> str:
     return os.path.join(str(cartella), f"{symbol}_{timeframe}.csv")
 
 
-def _leggi(symbol: str, timeframe: str, cartella) -> pd.DataFrame:
+def _leggi(symbol: str, timeframe: str, cartella, profilo: dict) -> pd.DataFrame:
     """Lo storico intero, con i controlli di vetrina.carica_storico per i symbol da exchange, e il volume comprato a
-    mercato (exchange.leggi_volume_comprato: NaN dove manca)."""
-    if not da_exchange(symbol):
-        raise ValueError(f"{symbol!r} non è un symbol da exchange (SIMBOLI_EXCHANGE in engine/simboli.py): "
-                         "la fabbrica lavora solo sulle crypto da exchange.")
+    mercato (exchange.leggi_volume_comprato: NaN dove manca). Si ferma se il symbol non è nel profilo."""
+    try:
+        specifiche(symbol, profilo)
+    except KeyError as e:
+        raise ValueError(str(e).strip('"')) from e
     info_symbol(symbol)
     if timeframe not in MINUTI_TIMEFRAME:
         raise ValueError(f"timeframe {timeframe!r} non previsto: {sorted(MINUTI_TIMEFRAME)}")
@@ -169,7 +177,7 @@ def _leggi(symbol: str, timeframe: str, cartella) -> pd.DataFrame:
     if not os.path.exists(percorso):
         raise FileNotFoundError(f"Non trovo {percorso}: serve il CSV dello storico {timeframe} di {symbol} "
                                 "(scaricalo con scarica_dati_crypto.py).")
-    imposta_mercato_crypto()
+    imposta_mercato(profilo)
     df = leggi_csv(percorso)
     attesa = pd.Timedelta(minutes=MINUTI_TIMEFRAME[timeframe])
     if len(df) < 2 or passo_barre(df.index) != attesa:
@@ -178,9 +186,11 @@ def _leggi(symbol: str, timeframe: str, cartella) -> pd.DataFrame:
     return df
 
 
-def _funding(symbol: str, df: pd.DataFrame, da: pd.Timestamp, a: pd.Timestamp, cartella) -> pd.DataFrame | None:
-    """Il funding che copre le barre di `df`, tagliato al pezzo (da `da` compreso ad `a` escluso): None sullo spot."""
-    if not ha_funding(symbol):
+def _funding(symbol: str, df: pd.DataFrame, da: pd.Timestamp, a: pd.Timestamp, cartella,
+             profilo: dict) -> pd.DataFrame | None:
+    """Il funding che copre le barre di `df`, tagliato al pezzo (da `da` compreso ad `a` escluso): None se il profilo
+    non ha la tenuta (spot)."""
+    if not ha_tenuta(profilo):
         return None
     from engine.vetrina import carica_funding
     f = carica_funding(symbol, df, cartella)
@@ -195,8 +205,10 @@ def _funding(symbol: str, df: pd.DataFrame, da: pd.Timestamp, a: pd.Timestamp, c
 class Pezzi:
     """Ricerca e selezione aperte, la cassaforte sigillata (vedi la testa del file)."""
 
-    def __init__(self, symbol, timeframe, confini: Confini, cartella, ricerca, selezione, funding, controlli):
+    def __init__(self, symbol, timeframe, confini: Confini, cartella, ricerca, selezione, funding, controlli,
+                 profilo: dict):
         self.symbol, self.timeframe, self.confini, self.cartella = symbol, timeframe, confini, str(cartella)
+        self.profilo = profilo
         self.ricerca, self.selezione = ricerca, selezione
         self.funding = funding
         self.controlli = controlli
@@ -208,10 +220,8 @@ class Pezzi:
         return getattr(self, nome)
 
     def costi(self, nome: str) -> dict:
-        """I costi del pezzo, calcolati sul pezzo tagliato (vetrina.costi_storico con df_prezzo = il pezzo)."""
-        from engine.vetrina import costi_storico
-        df = self.df(nome)
-        return costi_storico(self.symbol, df, funding=self.funding[nome], df_prezzo=df)[0]
+        """I costi del pezzo, dal profilo (profili.costi_profilo), calcolati sul pezzo tagliato."""
+        return costi_profilo(self.profilo, self.symbol, self.df(nome), self.funding[nome])
 
     def verifica_impronte(self) -> None:
         """Si ferma se un pezzo aperto è cambiato dopo la lettura."""
@@ -227,13 +237,13 @@ class Pezzi:
                                                                         self.confini.tratto_cassaforte):
             raise PermissionError("il permesso è di un'altra cassaforte (symbol, timeframe o tratto diversi).")
         da, a = self.confini.tratto_cassaforte
-        df = _taglia(_leggi(self.symbol, self.timeframe, self.cartella), da, a)
-        return {"df": df, "funding": _funding(self.symbol, df, da, a, self.cartella)}
+        df = _taglia(_leggi(self.symbol, self.timeframe, self.cartella, self.profilo), da, a)
+        return {"df": df, "funding": _funding(self.symbol, df, da, a, self.cartella, self.profilo)}
 
 
-def _pezzi_moneta(symbol: str, timeframe: str, confini: Confini, cartella) -> Pezzi:
+def _pezzi_moneta(symbol: str, timeframe: str, confini: Confini, cartella, profilo: dict) -> Pezzi:
     """I pezzi di una moneta: legge lo storico, lo taglia subito, la cassaforte resta sigillata."""
-    df = _leggi(symbol, timeframe, cartella)
+    df = _leggi(symbol, timeframe, cartella, profilo)
     limiti = confini.limiti()
     idx = pd.DatetimeIndex(df.index)
     passo = pd.Timedelta(minutes=MINUTI_TIMEFRAME[timeframe])
@@ -248,17 +258,19 @@ def _pezzi_moneta(symbol: str, timeframe: str, confini: Confini, cartella) -> Pe
         if len(p) < 2:
             raise ValueError(f"{symbol}: il pezzo {nome} è vuoto (i dati partono dopo, o i confini sono sbagliati).")
     del cassaforte
-    funding = {nome: _funding(symbol, pezzi[nome], *limiti[nome], cartella) for nome in APERTI}
+    funding = {nome: _funding(symbol, pezzi[nome], *limiti[nome], cartella, profilo) for nome in APERTI}
     controlli = {nome: controlla_storico(pezzi[nome], timeframe) for nome in APERTI}
-    return Pezzi(symbol, timeframe, confini, cartella, pezzi["ricerca"], pezzi["selezione"], funding, controlli)
+    return Pezzi(symbol, timeframe, confini, cartella, pezzi["ricerca"], pezzi["selezione"], funding, controlli,
+                 profilo)
 
 
 class PezziLista:
     """I pezzi di ogni moneta della lista (docs/82 §14.1), con le stesse date di calendario: lista[symbol] = Pezzi."""
 
-    def __init__(self, monete, timeframe, confini: Confini, cartella, per_moneta: dict):
+    def __init__(self, monete, timeframe, confini: Confini, cartella, per_moneta: dict, profilo: dict):
         self.monete, self.timeframe, self.confini, self.cartella = list(monete), timeframe, confini, str(cartella)
         self.per_moneta = dict(per_moneta)
+        self.profilo = profilo
 
     def __getitem__(self, symbol: str) -> Pezzi:
         return self.per_moneta[symbol]
@@ -279,17 +291,26 @@ class PezziLista:
         for m in self.monete:
             self.per_moneta[m].verifica_impronte()
 
+    def usa_profilo(self, profilo: dict) -> None:
+        """Il profilo da usare da qui in poi, per tutte le monete (la copia della ricerca, profili.copia_profilo)."""
+        self.profilo = profilo
+        for m in self.monete:
+            self.per_moneta[m].profilo = profilo
 
-def carica_pezzi(monete, timeframe: str, confini: Confini, cartella="dati") -> PezziLista:
+
+def carica_pezzi(monete, timeframe: str, confini: Confini, cartella="dati", profilo: dict | None = None) -> PezziLista:
     """
     I pezzi di ogni moneta della lista (docs/82 §14.1): legge lo storico, lo taglia subito e tiene ricerca e selezione
     con il loro funding; la cassaforte resta sigillata. Si ferma se i dati di una moneta non arrivano alla fine della
-    cassaforte o se un suo pezzo resta senza barre. Una moneta più giovane ha solo meno barre.
+    cassaforte o se un suo pezzo resta senza barre. Una moneta più giovane ha solo meno barre. `profilo` (docs/95, K1):
+    il profilo di mercato da usare (le celle passano la copia della ricerca); senza, quello di oggi in profili/, dal
+    nome dei symbol.
     """
     if isinstance(monete, str):
         raise ValueError("carica_pezzi vuole la lista delle monete (docs/82 §14), anche di una moneta sola.")
+    profilo = profilo if profilo is not None else leggi_profilo(nome_profilo(monete))
     return PezziLista(monete, timeframe, confini, cartella,
-                      {m: _pezzi_moneta(m, timeframe, confini, cartella) for m in monete})
+                      {m: _pezzi_moneta(m, timeframe, confini, cartella, profilo) for m in monete}, profilo)
 
 
 def orologio(indici: dict, minuti: float) -> dict:

@@ -868,15 +868,21 @@ def trade_da_scheda(sc: dict, cartella_dati) -> dict:
     "cassaforte": {symbol: trade sulla cassaforte}}. Servono i CSV delle monete; si ferma se le impronte dei pezzi non
     sono quelle della scheda o se la strategia non è entrata nel tratto di cassaforte della scheda.
     """
+    from engine.profili import profilo_ricerca
+
     from .blocchi import blocchi_da_config
     from .cassaforte import trade_entrata
+    from .config import cartella_asset
     from .dati import APERTI, Confini, carica_pezzi
     from .sessione import in_sample
     st = strategia_da_scheda(sc)
     config = sc["config_strategia"]
     riga = {"teoria": st.teoria_id, "valori": {n: dict(v) for n, v in st.valori}, "id_strategia": sc["id_strategia"]}
-    trade_cas, impronte, segnali = trade_entrata(cartella_dati, config, riga, sc["impronte_dati"])
-    pezzi = carica_pezzi(config["monete"], config["timeframe"], Confini.da_config(config["confini"]), cartella_dati)
+    profilo = profilo_ricerca(os.path.join(cartella_asset(cartella_dati, config["monete"], config["timeframe"]),
+                                           sc["id_ricerca"]), config["monete"])
+    trade_cas, impronte, segnali = trade_entrata(cartella_dati, config, riga, sc["impronte_dati"], profilo)
+    pezzi = carica_pezzi(config["monete"], config["timeframe"], Confini.da_config(config["confini"]), cartella_dati,
+                         profilo)
     blocchi = {b.nome: b for b in blocchi_da_config(config)}
     ins = {}
     for m in config["monete"]:

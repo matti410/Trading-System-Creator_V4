@@ -1,0 +1,331 @@
+{
+  "profilo": "BINANCE_PERP",
+  "data": "05/12/2026",
+  "mercato": {
+    "dati": {
+      "valore": "ccxt, exchange binanceusdm",
+      "fonte": "engine/exchange.py, CCXT_ID; scarica_dati_crypto.py",
+      "data": "19/10/2026"
+    },
+    "ora_barre": {
+      "valore": "UTC",
+      "fonte": "engine/exchange.py: le candele dell'exchange hanno già l'ora UTC",
+      "data": "19/10/2026"
+    },
+    "giornata": {
+      "valore": "utc",
+      "fonte": "engine/livelli.py, GIORNATA_UTC: la giornata finisce alle 00:00 UTC",
+      "data": "19/10/2026"
+    },
+    "rollover": {
+      "valore": null,
+      "fonte": "engine/quarantena.py, imposta_rollover(None)",
+      "data": "19/10/2026",
+      "nota": "nessuno: mercato 24/7, prezzi degli scambi"
+    },
+    "volume_comprato": {
+      "valore": true,
+      "fonte": "engine/exchange.py, ha_volume_comprato (docs/87 §2): la candela di Binance ha il volume comprato a mercato",
+      "data": "05/12/2026"
+    },
+    "tenuta": {
+      "valore": "funding",
+      "fonte": "engine/exchange.py, ha_funding (docs/63 §5)",
+      "data": "21/10/2026"
+    },
+    "solo_long": {
+      "valore": false,
+      "fonte": "engine/exchange.py, solo_long: sullo spot lo short non esiste",
+      "data": "19/10/2026"
+    },
+    "lista_base": {
+      "valore": [
+        "BTC",
+        "ETH",
+        "XRP",
+        "SOL",
+        "ADA"
+      ],
+      "fonte": "engine/fabbrica/config.py, MONETE_STANDARD (docs/82 §14.1), le monete del profilo",
+      "data": "20/11/2026"
+    },
+    "commissione_lotto_lato": {
+      "valore": 0.0,
+      "fonte": "binance.com/en/support/articles/360033544231, agg. 1/5/2026, Regular User, taker (engine/exchange.py, COMMISSIONI)",
+      "data": "19/10/2026",
+      "nota": "non previsto"
+    }
+  },
+  "simboli": {
+    "BINANCE_PERP_BTCUSDT": {
+      "corto": "BTC",
+      "categoria": {
+        "valore": "crypto",
+        "fonte": "engine/simboli.py, SIMBOLI_EXCHANGE",
+        "data": "19/10/2026"
+      },
+      "valuta": {
+        "valore": "USDT",
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE)",
+        "data": "19/10/2026"
+      },
+      "contratto": {
+        "valore": 1.0,
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE): 1 lotto = 1 moneta",
+        "data": "19/10/2026"
+      },
+      "cifre": {
+        "valore": 1,
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE): decimali del passo di prezzo",
+        "data": "19/10/2026"
+      },
+      "passo": {
+        "valore": 0.1,
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE): 10^-cifre",
+        "data": "19/10/2026"
+      },
+      "lotti": {
+        "valore": {
+          "minimo": 0.001,
+          "passo": 0.001,
+          "massimo": 120.0
+        },
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, LOTTI_EXCHANGE): ordine a mercato",
+        "data": "19/10/2026"
+      },
+      "leva": {
+        "valore": 2,
+        "fonte": "Consob, delibera n. 20976 del 2019, allegato I (crypto: margine 50%, leva 2); ESMA, dichiarazione del 24/2/2026 sui perpetual; spot 1: si compra con i soldi del conto (engine/simboli.py, LEVA_EXCHANGE)",
+        "data": "19/10/2026"
+      },
+      "commissione_pct_lato": {
+        "valore": 0.0005,
+        "fonte": "binance.com/en/support/articles/360033544231, agg. 1/5/2026, Regular User, taker (engine/exchange.py, COMMISSIONI)",
+        "data": "19/10/2026",
+        "nota": "frazione del controvalore per lato (0.0005 = 0,05%): taker, livello base"
+      },
+      "spread_passi": {
+        "valore": 1,
+        "fonte": "engine/exchange.py, SPREAD_PASSI: il libro è quasi sempre largo un passo",
+        "data": "19/10/2026",
+        "nota": "lo spread è un passo a ogni barra"
+      }
+    },
+    "BINANCE_PERP_ETHUSDT": {
+      "corto": "ETH",
+      "categoria": {
+        "valore": "crypto",
+        "fonte": "engine/simboli.py, SIMBOLI_EXCHANGE",
+        "data": "19/10/2026"
+      },
+      "valuta": {
+        "valore": "USDT",
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE)",
+        "data": "19/10/2026"
+      },
+      "contratto": {
+        "valore": 1.0,
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE): 1 lotto = 1 moneta",
+        "data": "19/10/2026"
+      },
+      "cifre": {
+        "valore": 2,
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE): decimali del passo di prezzo",
+        "data": "19/10/2026"
+      },
+      "passo": {
+        "valore": 0.01,
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE): 10^-cifre",
+        "data": "19/10/2026"
+      },
+      "lotti": {
+        "valore": {
+          "minimo": 0.001,
+          "passo": 0.001,
+          "massimo": 2000.0
+        },
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, LOTTI_EXCHANGE): ordine a mercato",
+        "data": "19/10/2026"
+      },
+      "leva": {
+        "valore": 2,
+        "fonte": "Consob, delibera n. 20976 del 2019, allegato I (crypto: margine 50%, leva 2); ESMA, dichiarazione del 24/2/2026 sui perpetual; spot 1: si compra con i soldi del conto (engine/simboli.py, LEVA_EXCHANGE)",
+        "data": "19/10/2026"
+      },
+      "commissione_pct_lato": {
+        "valore": 0.0005,
+        "fonte": "binance.com/en/support/articles/360033544231, agg. 1/5/2026, Regular User, taker (engine/exchange.py, COMMISSIONI)",
+        "data": "19/10/2026",
+        "nota": "frazione del controvalore per lato (0.0005 = 0,05%): taker, livello base"
+      },
+      "spread_passi": {
+        "valore": 1,
+        "fonte": "engine/exchange.py, SPREAD_PASSI: il libro è quasi sempre largo un passo",
+        "data": "19/10/2026",
+        "nota": "lo spread è un passo a ogni barra"
+      }
+    },
+    "BINANCE_PERP_SOLUSDT": {
+      "corto": "SOL",
+      "categoria": {
+        "valore": "crypto",
+        "fonte": "engine/simboli.py, SIMBOLI_EXCHANGE",
+        "data": "19/10/2026"
+      },
+      "valuta": {
+        "valore": "USDT",
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE)",
+        "data": "19/10/2026"
+      },
+      "contratto": {
+        "valore": 1.0,
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE): 1 lotto = 1 moneta",
+        "data": "19/10/2026"
+      },
+      "cifre": {
+        "valore": 2,
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE): decimali del passo di prezzo",
+        "data": "19/10/2026"
+      },
+      "passo": {
+        "valore": 0.01,
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE): 10^-cifre",
+        "data": "19/10/2026"
+      },
+      "lotti": {
+        "valore": {
+          "minimo": 0.01,
+          "passo": 0.01,
+          "massimo": 80000.0
+        },
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, LOTTI_EXCHANGE): ordine a mercato",
+        "data": "19/10/2026"
+      },
+      "leva": {
+        "valore": 2,
+        "fonte": "Consob, delibera n. 20976 del 2019, allegato I (crypto: margine 50%, leva 2); ESMA, dichiarazione del 24/2/2026 sui perpetual; spot 1: si compra con i soldi del conto (engine/simboli.py, LEVA_EXCHANGE)",
+        "data": "19/10/2026"
+      },
+      "commissione_pct_lato": {
+        "valore": 0.0005,
+        "fonte": "binance.com/en/support/articles/360033544231, agg. 1/5/2026, Regular User, taker (engine/exchange.py, COMMISSIONI)",
+        "data": "19/10/2026",
+        "nota": "frazione del controvalore per lato (0.0005 = 0,05%): taker, livello base"
+      },
+      "spread_passi": {
+        "valore": 1,
+        "fonte": "engine/exchange.py, SPREAD_PASSI: il libro è quasi sempre largo un passo",
+        "data": "19/10/2026",
+        "nota": "lo spread è un passo a ogni barra"
+      }
+    },
+    "BINANCE_PERP_XRPUSDT": {
+      "corto": "XRP",
+      "categoria": {
+        "valore": "crypto",
+        "fonte": "engine/simboli.py, SIMBOLI_EXCHANGE",
+        "data": "19/10/2026"
+      },
+      "valuta": {
+        "valore": "USDT",
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE)",
+        "data": "19/10/2026"
+      },
+      "contratto": {
+        "valore": 1.0,
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE): 1 lotto = 1 moneta",
+        "data": "19/10/2026"
+      },
+      "cifre": {
+        "valore": 4,
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE): decimali del passo di prezzo",
+        "data": "19/10/2026"
+      },
+      "passo": {
+        "valore": 0.0001,
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE): 10^-cifre",
+        "data": "19/10/2026"
+      },
+      "lotti": {
+        "valore": {
+          "minimo": 0.1,
+          "passo": 0.1,
+          "massimo": 2000000.0
+        },
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, LOTTI_EXCHANGE): ordine a mercato",
+        "data": "19/10/2026"
+      },
+      "leva": {
+        "valore": 2,
+        "fonte": "Consob, delibera n. 20976 del 2019, allegato I (crypto: margine 50%, leva 2); ESMA, dichiarazione del 24/2/2026 sui perpetual; spot 1: si compra con i soldi del conto (engine/simboli.py, LEVA_EXCHANGE)",
+        "data": "19/10/2026"
+      },
+      "commissione_pct_lato": {
+        "valore": 0.0005,
+        "fonte": "binance.com/en/support/articles/360033544231, agg. 1/5/2026, Regular User, taker (engine/exchange.py, COMMISSIONI)",
+        "data": "19/10/2026",
+        "nota": "frazione del controvalore per lato (0.0005 = 0,05%): taker, livello base"
+      },
+      "spread_passi": {
+        "valore": 1,
+        "fonte": "engine/exchange.py, SPREAD_PASSI: il libro è quasi sempre largo un passo",
+        "data": "19/10/2026",
+        "nota": "lo spread è un passo a ogni barra"
+      }
+    },
+    "BINANCE_PERP_ADAUSDT": {
+      "corto": "ADA",
+      "categoria": {
+        "valore": "crypto",
+        "fonte": "engine/simboli.py, SIMBOLI_EXCHANGE",
+        "data": "20/11/2026"
+      },
+      "valuta": {
+        "valore": "USDT",
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE)",
+        "data": "20/11/2026"
+      },
+      "contratto": {
+        "valore": 1.0,
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE): 1 lotto = 1 moneta",
+        "data": "20/11/2026"
+      },
+      "cifre": {
+        "valore": 4,
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE): decimali del passo di prezzo",
+        "data": "20/11/2026"
+      },
+      "passo": {
+        "valore": 0.0001,
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, SIMBOLI_EXCHANGE): 10^-cifre",
+        "data": "20/11/2026"
+      },
+      "lotti": {
+        "valore": {
+          "minimo": 1.0,
+          "passo": 1.0,
+          "massimo": 3000000.0
+        },
+        "fonte": "ccxt load_markets, binanceusdm (engine/simboli.py, LOTTI_EXCHANGE): ordine a mercato",
+        "data": "20/11/2026"
+      },
+      "leva": {
+        "valore": 2,
+        "fonte": "Consob, delibera n. 20976 del 2019, allegato I (crypto: margine 50%, leva 2); ESMA, dichiarazione del 24/2/2026 sui perpetual; spot 1: si compra con i soldi del conto (engine/simboli.py, LEVA_EXCHANGE)",
+        "data": "19/10/2026"
+      },
+      "commissione_pct_lato": {
+        "valore": 0.0005,
+        "fonte": "binance.com/en/support/articles/360033544231, agg. 1/5/2026, Regular User, taker (engine/exchange.py, COMMISSIONI)",
+        "data": "19/10/2026",
+        "nota": "frazione del controvalore per lato (0.0005 = 0,05%): taker, livello base"
+      },
+      "spread_passi": {
+        "valore": 1,
+        "fonte": "engine/exchange.py, SPREAD_PASSI: il libro è quasi sempre largo un passo",
+        "data": "19/10/2026",
+        "nota": "lo spread è un passo a ogni barra"
+      }
+    }
+  }
+}

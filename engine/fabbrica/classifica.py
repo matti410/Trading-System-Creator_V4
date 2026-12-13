@@ -3,7 +3,7 @@ La classifica dei trigger su una lista di monete (docs/89 §3 passi 3–5, decis
 study della cella 1 e la curva dell'orizzonte della cella 2. Prima era rosa_lista.py (la rosa dei trigger, tolta: niente
 mercato della stessa ora, t, due metà, famiglie, rho, processi in parallelo).
 
-    basi = {m: base_moneta(df, pip, [H], commissione, passo_pips)}       # una moneta alla volta
+    basi = {m: base_moneta(df, pip, [H], commissione, spread_barre)}     # una moneta alla volta
     misura(basi, {m: maschera}, H)                                       # {1: {...}, -1: {...}}
     curva_orizzonte(dfs, pips, eventi, h_max, costi)                     # da 1 a h_max barre, per lato
     in_comune(eventi_in_fila)                                            # barre in comune con uno più in alto
@@ -14,8 +14,9 @@ mercato della stessa ora, t, due metà, famiglie, rho, processi in parallelo).
   prima dei costi. Long = il rendimento, short = il rendimento cambiato di segno.
 - Un evento conta se la barra è fuori dalla quarantena (maschera_segnali_puliti), l'uscita sta nel pezzo e l'ATR è
   noto. Le monete si sommano: la media è su tutti gli eventi di tutte le monete insieme.
-- Il costo accanto, solo da leggere: commissione taker × (prezzo d'ingresso + prezzo d'uscita) + un passo di prezzo,
-  la formula del valutatore (valutatore.Valutatore.netti). Nella curva anche il funding medio (valutatore.Costi).
+- Il costo accanto, solo da leggere: commissione taker × (prezzo d'ingresso + prezzo d'uscita) + lo spread della barra
+  d'ingresso (dal profilo, docs/95 §4: sul crypto un passo a ogni barra), la formula del valutatore
+  (valutatore.Valutatore.netti). Nella curva anche il funding medio (valutatore.Costi, la colonna del lato).
 - Nessun t, nessuna soglia: la classifica ordina, sceglie Mattia.
 - in_fila (le barre di più monete in fila) resta: la usa la selezione per le famiglie.
 """
@@ -45,29 +46,41 @@ def _prezzi(df: pd.DataFrame) -> tuple:
     return ingresso, close, atr, pulito
 
 
-def _a_orizzonte(ingresso, close, atr, pulito, pip: float, H: int, commissione: float, passo_pips: float) -> dict:
-    """Rendimento lordo (long) e costo di ogni barra a H barre, in ATR e in bp, e le barre che contano (ok)."""
+def _spread_ingresso(spread_barre, n: int) -> np.ndarray:
+    """Lo spread della barra d'ingresso di ogni barra (la barra dopo), in pips: `spread_barre` = lo spread di ogni barra
+    (un numero solo vale per tutte); NaN sull'ultima, che non ha la barra dopo."""
+    s = np.broadcast_to(np.asarray(spread_barre, dtype=float), (n,))
+    out = np.full(n, np.nan)
+    out[: n - 1] = s[1:]
+    return out
+
+
+def _a_orizzonte(ingresso, close, atr, pulito, pip: float, H: int, commissione: float, spread_in) -> dict:
+    """Rendimento lordo (long) e costo di ogni barra a H barre, in ATR e in bp, e le barre che contano (ok).
+    `spread_in` = lo spread della barra d'ingresso di ogni barra (_spread_ingresso)."""
     n = len(close)
     uscita = np.full(n, np.nan)
     if n > H:
         uscita[: n - H] = close[H:]
     pips = (uscita - ingresso) / pip
-    costo_pips = float(commissione) * (ingresso + uscita) / pip + (0.0 + float(passo_pips))
+    costo_pips = float(commissione) * (ingresso + uscita) / pip + (0.0 + spread_in)
     f = in_unita(pips, "atr", pip, atr=atr)
     ok = np.isfinite(f) & np.isfinite(ingresso) & (ingresso > 0) & pulito
     return dict(f=f, k=in_unita(costo_pips, "atr", pip, atr=atr), f_bp=in_unita(pips, "bp", pip, prezzo=ingresso),
                 k_bp=in_unita(costo_pips, "bp", pip, prezzo=ingresso), ok=ok)
 
 
-def base_moneta(df: pd.DataFrame, pip: float, orizzonti, commissione: float, passo_pips: float) -> dict:
+def base_moneta(df: pd.DataFrame, pip: float, orizzonti, commissione: float, spread_barre) -> dict:
     """
     Per ogni orizzonte H (in barre) i numeri di ogni barra di una moneta, come se fosse un evento: {"n": barre,
     "H": {H: {f, k, f_bp, k_bp, ok}}}. f = rendimento lordo long, k = costo di andata e ritorno, in ATR; f_bp e k_bp in
-    bp; ok = la barra conta (vedi la testa del file).
+    bp; ok = la barra conta (vedi la testa del file). `spread_barre` = lo spread di ogni barra in pips (profili.
+    spread_barre; un numero solo vale per tutte le barre).
     """
     ingresso, close, atr, pulito = _prezzi(df)
     pip = float(pip)
-    return {"n": len(df), "H": {int(H): _a_orizzonte(ingresso, close, atr, pulito, pip, int(H), commissione, passo_pips)
+    spread_in = _spread_ingresso(spread_barre, len(df))
+    return {"n": len(df), "H": {int(H): _a_orizzonte(ingresso, close, atr, pulito, pip, int(H), commissione, spread_in)
                                 for H in orizzonti}}
 
 
@@ -205,7 +218,8 @@ def _curve(dfs: dict, pips: dict, gruppi: dict, h_max: int, costi: dict) -> list
         for m, df in dfs.items():
             c = costi[m]
             ingresso, close, atr, pulito = prezzi[m]
-            C = _a_orizzonte(ingresso, close, atr, pulito, float(pips[m]), H, c.commission, c.spread_passo_pips or 0.0)
+            C = _a_orizzonte(ingresso, close, atr, pulito, float(pips[m]), H, c.commission,
+                             _spread_ingresso(c.spread_barre, len(df)))
             n = len(df)
             for g, (lato, barre) in gruppi.items():
                 e = np.asarray(barre.get(m, ()), dtype=np.int64)

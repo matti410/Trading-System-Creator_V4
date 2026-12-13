@@ -55,11 +55,12 @@ import numpy as np
 import pandas as pd
 
 from engine import registry as reg
-from engine.exchange import solo_long
 
 from .blocchi import MINUTI_TIMEFRAME, blocchi_da_config
 from .cache import BARRE_FINESTRA_SOGLIE, LAG_SOGLIE, Cache, MemoriaComune
-from .dati import Confini, imposta_mercato_crypto, indicatori_pezzo
+from engine.profili import costi_profilo, imposta_mercato, solo_long, specifiche
+
+from .dati import Confini, indicatori_pezzo
 from .selezione import strategia_da_riga
 from .valutatore import Costi, Valutatore, trade_completi
 
@@ -117,14 +118,12 @@ def in_sample(config: dict, pezzi, strategia, blocchi: dict | None = None,
     §5): gli indicatori di ricerca + selezione di questa moneta già letti (indicatori_pezzo), condivisi fra le strategie
     di un portafoglio e mai modificati; None = si leggono qui, come prima.
     """
-    from engine.vetrina import costi_storico
     symbol = pezzi.symbol
     blocchi = blocchi or {b.nome: b for b in blocchi_da_config(config)}
-    imposta_mercato_crypto()
+    imposta_mercato(pezzi.profilo)
     grezzo_is = pd.concat([pezzi.ricerca, pezzi.selezione])
     funding_is = [f for f in (pezzi.funding["ricerca"], pezzi.funding["selezione"]) if f is not None]
-    costi_is = dict(costi_storico(symbol, grezzo_is, funding=pd.concat(funding_is) if funding_is else None,
-                                  df_prezzo=grezzo_is)[0])
+    costi_is = dict(costi_profilo(pezzi.profilo, symbol, grezzo_is, pd.concat(funding_is) if funding_is else None))
     if df_is is None:
         df_is = indicatori_pezzo(pezzi, "ricerca+selezione")   # le barre di grezzo_is, dal file se c'è
     cache_is = Cache(df_is, LIMITE_CACHE_MB, comune)
@@ -195,12 +194,13 @@ def apri_sessione(esito, id_strategia: str, moneta: str, comune: MemoriaComune |
         u = st.valori_di(st.uscita)
         lato = "long" if st.lato == 1 else "short"
         s.symbol, s.timeframe, s.cartella = moneta, timeframe, pezzi.cartella
+        s.profilo = pezzi.profilo                # docs/95: specifiche e costi dalla copia del profilo
         s.df, s.df_is, s.df_oos = pezzo.df, df_is, df_oos
         s.trades_is, s.trades_oos = trades_is, trades_oos
         s.costi = dict(pezzo.costi)
         s.pip = float(pezzo.costi["pip_size"])
         s.spread_pips = 0.0                 # sui symbol da exchange lo spread è fuori dal prezzo di fill (docs/71)
-        s.da_exchange, s.solo_long, s.unita = True, solo_long(moneta), "bp"
+        s.da_exchange, s.solo_long, s.unita = True, solo_long(pezzi.profilo), "bp"
         s.H = int(u["durata_barre"])
         s.uscite = impostazioni_uscite(s.H, s.H, u["perc_stop"] or 0.0, u["target"] or 0.0, st.uscita)
         trigger = nomi[st.trigger]
@@ -230,7 +230,7 @@ def sessioni_portafoglio(esito, ids):
     aperte = {}
     comune = MemoriaComune(LIMITE_CACHE_MB)
     try:
-        imposta_mercato_crypto()
+        imposta_mercato(esito.pezzi.profilo)
         condivisi = {}
         for i in ids:
             aperte[i] = {}
@@ -257,14 +257,13 @@ def _tabella_moneta(s, m: str, misura: str, trades, df) -> pd.DataFrame:
     """engine/mm_adattatore.tabella_trade dei trade di una moneta, con i suoi pip, costi, lotti e ATR sullo storico
     intero (s.df, come il Lab con storia=s.df)."""
     from engine.indicatori import atr_giornaliero_chiuso
-    from engine.simboli import lotti_symbol
     u = s.uscite
     t = _originali["tabella_trade"](trades, df, symbol=m, pip=s.fs.pip_size, commission=s.fs.commission or 0.0,
                                      spread_pips=0.0, perc_sl=u["perc_sl"], n_barre_long=u["n_barre_long"],
                                      n_barre_short=u["n_barre_short"], finestra=s.fabbrica["finestra"],
                                      lag=s.fabbrica["lag"], cartella=s.cartella, misura=misura,
                                      atr=atr_giornaliero_chiuso(s.df))
-    lim = lotti_symbol(m)
+    lim = specifiche(m, s.profilo)["lotti"]
     return t.assign(moneta=m, lotto_minimo=float(lim["minimo"]), lotto_passo=float(lim["passo"]),
                     lotto_massimo=float(lim["massimo"]))
 
@@ -505,7 +504,6 @@ def stress_test(ss: dict, mm: dict | None = None, drawdown_max_usd: float = 10_0
     """
     from engine import vetrina as v
     from engine.montecarlo import montecarlo_completo, yardstick
-    from engine.simboli import info_symbol, lotti_symbol
     if mm is not None:
         drawdown_max_usd = mm["capitale"] * mm["drawdown_max_pct"] / 100.0
     tab = bp_lista(ss)
@@ -518,8 +516,9 @@ def stress_test(ss: dict, mm: dict | None = None, drawdown_max_usd: float = 10_0
     lotti = []
     for m, s in _una_per_moneta(ss).items():
         prezzo = float(s.df["Close"].iloc[-1])
-        passo = float(lotti_symbol(m)["passo"])
-        grezzi = esposizione / (prezzo * float(info_symbol(m)["contratto"])) if np.isfinite(esposizione) else np.nan
+        spec = specifiche(m, s.profilo)
+        passo = float(spec["lotti"]["passo"])
+        grezzi = esposizione / (prezzo * float(spec["contratto"])) if np.isfinite(esposizione) else np.nan
         consigliati = (round(np.floor(grezzi / passo + 1e-9) * passo, max(0, int(round(-np.log10(passo))) + 2))
                        if np.isfinite(grezzi) else np.nan)
         lotti.append({"moneta": m, "prezzo dell'ultima barra ($)": prezzo,
