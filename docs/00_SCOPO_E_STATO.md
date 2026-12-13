@@ -56,6 +56,7 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
   pareggio) nella cella 7, la riga del costo massimo nella cella 8 e nella scheda `.md`; nel grafico del conto la linea
   «senza MM e senza costi»; il rischio dei trade e il trade da vedere in %; nell'Avvio di nuovo l'avviso dei file di
   `dati/` più recenti di quelli su Drive, quando è vero.
+- **Profilo di mercato, lavoro K** (`95_PROPOSTA_PROFILO_MERCATO.md`, 13/12; PR in bozza): proposta in revisione, solo testo, per usare la fabbrica anche sui CFD di un broker MetaTrader 5 con un profilo scelto nella cella 1; con il profilo crypto i numeri restano identici al bit.
 - **Notebook sospesi**, in `archivio/`: Lab Crypto, Grid Search, Mappa delle anomalie, Collaudo del catalogo, Lab
   broker. Non si mantengono e non si fanno prove di identità. I moduli di `engine/` restano tutti.
 - Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`, `lightgbm==4.7.0` (la cella Avvio li installa se mancano).
