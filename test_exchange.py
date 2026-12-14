@@ -185,8 +185,8 @@ def esegui() -> int:
     check("A12. limiti_symbol con la leva scelta; senza, la massima (come prima per i CFD)",
           limiti_symbol("BINANCE_PERP_BTCUSDT", valore_leva=1.5)["leva"] == 1.5
           and limiti_symbol("EURUSD")["leva"] == 30)
-    check("A13. tabelle del broker intatte: 9 symbol, EURUSD 30, BTCUSD 2",
-          len(SIMBOLI) == 9 and LEVA["EURUSD"] == 30 and LEVA["BTCUSD"] == 2
+    check("A13. tabelle del broker intatte: 11 symbol (9 + NAS100 e GER40 del 14/12/2026), EURUSD 30, BTCUSD 2",
+          len(SIMBOLI) == 11 and LEVA["EURUSD"] == 30 and LEVA["BTCUSD"] == 2
           and not da_exchange("BTCUSD") and da_exchange("bybit_spot_solusdt"))
     check("A14. symbol sconosciuto: l'errore cita anche SIMBOLI_EXCHANGE",
           errore(lambda: info_symbol("KRAKEN_SPOT_BTCUSD"), KeyError, "SIMBOLI_EXCHANGE"))
