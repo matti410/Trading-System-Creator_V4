@@ -102,10 +102,12 @@ def _config_identiche() -> None:
 # ------------------------------------------------------------------ i file crypto uguali alle tabelle
 def _file_crypto() -> None:
     print("\nI quattro profili crypto: ogni campo uguale alle tabelle di oggi")
-    check("F1. profili_disponibili: i quattro profili crypto",
-          profili.profili_disponibili() == ["BINANCE_PERP", "BINANCE_SPOT", "BYBIT_PERP", "BYBIT_SPOT"],
+    check("F1. profili_disponibili: i quattro profili crypto e PEPPERSTONE_RAZOR (K2), mai i file dei valori a mano",
+          profili.profili_disponibili() == ["BINANCE_PERP", "BINANCE_SPOT", "BYBIT_PERP", "BYBIT_SPOT",
+                                            "PEPPERSTONE_RAZOR"]
+          and profili.nomi_crypto() == ["BINANCE_PERP", "BINANCE_SPOT", "BYBIT_PERP", "BYBIT_SPOT"],
           f"{profili.profili_disponibili()}")
-    nel_file = {nome: profili.leggi_profilo(nome) for nome in profili.profili_disponibili()}
+    nel_file = {nome: profili.leggi_profilo(nome) for nome in profili.nomi_crypto()}
     check("F2. il file di ogni profilo è quello che scrive profilo_crypto dalle tabelle di oggi (nessun valore a mano)",
           all(nel_file[n] == profili.profilo_crypto(n) for n in nel_file))
     simboli = {s: (nome, r) for nome, p in nel_file.items() for s, r in p["simboli"].items()}

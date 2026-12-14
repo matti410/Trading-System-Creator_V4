@@ -2,7 +2,7 @@
 Il profilo di mercato (docs/95 §1, lavoro K1): un file che dice da dove vengono i dati, quanto costa un trade, a che ora
 finisce la giornata e quanto si può tenere di leva. La fabbrica legge costi e specifiche solo da qui.
 
-    profili_disponibili()                          # ["BINANCE_PERP", "BINANCE_SPOT", "BYBIT_PERP", "BYBIT_SPOT"]
+    profili_disponibili()                          # ["BINANCE_PERP", …, "PEPPERSTONE_RAZOR"] (mai i *_a_mano.json)
     p = leggi_profilo("BINANCE_PERP")              # profili/BINANCE_PERP.json, controllato
     simbolo_intero(p, "BTC")                       # «BINANCE_PERP_BTCUSDT»
     specifiche("BINANCE_PERP_BTCUSDT", p)          # pip, contratto, cifre, passo, lotti, leva, categoria, valuta
@@ -15,8 +15,9 @@ finisce la giornata e quanto si può tenere di leva. La fabbrica legge costi e s
   previsto». Il notebook legge solo il file finito: non lo scrive e non lo corregge.
 - I quattro profili crypto si scrivono da qui (scrivi_profili_crypto, `python -m engine.profili`) con i valori delle
   tabelle di oggi: COMMISSIONI e SPREAD_PASSI in engine/exchange.py, SIMBOLI_EXCHANGE, LOTTI_EXCHANGE e LEVA_EXCHANGE
-  in engine/simboli.py. Le tabelle restano: le usa il Lab, e sono la fonte del file. Lo script dei costi di MT5 (docs/95
-  §8, lavoro K2) riusa profilo_crypto.
+  in engine/simboli.py. Le tabelle restano: le usa il Lab, e sono la fonte del file. Lo script dei costi
+  (compila_profilo.py, docs/95 §8, lavoro K2) riusa profilo_crypto per i crypto e scrive i profili MT5 da MT5 (tenuta
+  «swap»).
 - Il pip NON sta nel file: resta fisso in engine/simboli.py, unica fonte (regola del progetto); specifiche lo legge da lì.
 - La ricerca si porta dietro il suo profilo (copia_profilo): la cella 1 lo copia nella cartella della classifica, la
   cella 3 in quella della ricerca, le celle dopo leggono la copia. Una regola sola, anche per le ricerche fatte prima
@@ -42,7 +43,7 @@ CAMPI_MERCATO = ("dati", "ora_barre", "giornata", "rollover", "volume_comprato",
                  "commissione_lotto_lato")
 CAMPI_SIMBOLO = ("categoria", "valuta", "contratto", "cifre", "passo", "lotti", "leva", "commissione_pct_lato",
                  "spread_passi")
-TENUTE = ("funding", "nessuna")
+TENUTE = ("funding", "nessuna", "swap")      # swap: i CFD di MT5 (docs/95 §4, lavoro K2: il file del profilo)
 
 # ------------------------------------------------------------------ le fonti dei valori crypto (dalle tabelle di oggi)
 _FONTE_COMMISSIONI = {
@@ -211,10 +212,14 @@ def percorso_profilo(nome: str, cartella=None) -> str:
     return os.path.join(str(cartella or CARTELLA_PROFILI), f"{nome}.json")
 
 
+A_MANO = "_a_mano.json"      # i valori a mano dello script dei costi (compila_profilo.py): non sono un profilo
+
+
 def profili_disponibili(cartella=None) -> list[str]:
-    """I nomi dei file in profili/ (senza .json), in ordine."""
+    """I nomi dei file finiti in profili/ (senza .json), in ordine; mai i file dei valori a mano (*_a_mano.json)."""
     c = str(cartella or CARTELLA_PROFILI)
-    return sorted(n[:-5] for n in os.listdir(c) if n.endswith(".json")) if os.path.isdir(c) else []
+    return sorted(n[:-5] for n in os.listdir(c) if n.endswith(".json") and not n.endswith(A_MANO)) \
+        if os.path.isdir(c) else []
 
 
 def leggi_profilo(nome: str, cartella=None) -> dict:

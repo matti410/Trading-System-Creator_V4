@@ -407,17 +407,23 @@ commissione del deal non torna. Si ferma **lo script**, non il notebook: stampa 
 il file finito di prima. I campi che un mercato non prevede (la commissione % sui CFD, lo swap sullo spot) li mette lo
 script a 0 con la nota «non previsto».
 
-**Come si lancia** (sul PC, Windows):
+**Come si lancia** (sul PC, Windows; lavoro K2, 14/12/2026):
 
-1. Apri MetaTrader 5 e accedi al conto IC Markets del tipo scelto (domanda 1). Per il controllo della commissione serve
-   un conto con almeno un trade chiuso (anche demo).
+1. Apri MetaTrader 5 di Pepperstone e accedi al conto Razor del file a mano (`profili/PEPPERSTONE_RAZOR_a_mano.json`:
+   server `PepperstoneUK-Demo`, conto in USD). Per il controllo della commissione serve almeno un trade chiuso (anche
+   demo).
 2. In VS Code: menu Terminale → Nuovo terminale. Scrivi e premi Invio:
-   `python compila_profilo.py ICMARKETS_RAW`
-3. Cosa vedi: una riga per simbolo («EURUSD: letto da MT5, swap −9,5 / 1,2 punti, triplo mercoledì»), il fuso
-   («A_US_DST (NY+7h), match 97%»), il controllo («commissione: deal del 03/12/2026, 3,50 $ per lotto per lato: torna»)
-   e alla fine **«PROFILO SCRITTO: profili/ICMARKETS_RAW.json, 5 simboli, valori del 14/12/2026»**. Se vedi **«FERMO:»**
-   con l'elenco dei campi, copialo a Claude Code.
+   `python compila_profilo.py PEPPERSTONE_RAZOR`
+3. Cosa vedi: una riga per simbolo («EURUSD: letto da MT5, contratto 100.000, 5 cifre, lotti 0,01–100, swap -7,61 /
+   1,99 punti, triplo mercoledì, spread mediano 0,0 punti, leva 30, pausa tipica nessuna»), il fuso («Fuso del server:
+   A_US_DST (NY+7h), match EURUSD 96,2%, …»), il controllo («Commissione forex: deal EURUSD del 14/12/2026, 1,00 lotti,
+   3,50 $ per lotto per lato: torna»), la tabella dei costi tipici in % e alla fine **«PROFILO SCRITTO:
+   profili/PEPPERSTONE_RAZOR.json, 8 simboli, valori del 14/12/2026»**. Se vedi **«FERMO:»** con l'elenco dei campi,
+   copialo a Claude Code. Al primo giro MT5 scarica tick e barre (circa un minuto); dopo bastano una decina di secondi.
 4. Il file finito va su GitHub con una PR (così Colab lo vede); in «Files changed» si vede ogni valore cambiato.
+
+Lo stesso comando con un profilo crypto (`python compila_profilo.py BINANCE_PERP`) riscrive il file dalle tabelle di
+oggi, identico a quello di `python -m engine.profili`.
 
 Claude Code può lanciarlo lui, con MT5 aperto sul PC.
 
@@ -520,7 +526,12 @@ Decisione di Mattia del 13/12; vanno in K1.
 
 Le otto domande di §11 sono decise come il consiglio, tranne la 4, con una correzione. Il prossimo lavoro è K1.
 
-1. **Tipo di conto:** IC Markets **Raw Spread**, server `ICMarketsEU`.
+1. **Tipo di conto:** **Pepperstone Razor, conto in USD**, profilo `PEPPERSTONE_RAZOR` (decisione del 14/12, al posto
+   di IC Markets Raw Spread). Collaudo sul demo, server `PepperstoneUK-Demo` (società inglese). Commissione su forex e
+   oro (XAUUSD): 3,50 $ per lotto per lato (sito Pepperstone, 14/12/2026); confermata da un trade demo da 1 lotto su
+   EURUSD del 14/12: −7,00 $ andata e ritorno. Nessuna commissione su indici. Nomi del broker per la seconda lista:
+   US500, **NAS100** (= USTEC), **GER40** (= DE40). Un conto vero dall'Italia sarà di solito Pepperstone EU (altro
+   server): si rilancia lo script. Dove `docs/95` dice `ICMARKETS_RAW` vale `PEPPERSTONE_RAZOR`.
 2. **Primi simboli:** EURUSD, GBPUSD, USDJPY, NZDUSD, XAUUSD; poi US500, USTEC, DE40.
 3. **Orari diversi in una lista:** nessuna regola in più.
 4. **Spread:** il più alto fra la colonna dei dati e la **mediana** (non la media) dello spread dei tick degli ultimi 20

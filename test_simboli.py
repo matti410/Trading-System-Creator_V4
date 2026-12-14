@@ -10,7 +10,8 @@ scritta a mano, e viaggia nel dizionario dei costi fino ai motori.
   C  coerenza fra pip e passo di prezzo dei CSV in dati/ (saltato se manca):
      il pip deve essere il passo per una potenza di 10. Non un rapporto
      fisso: USTEC ha 2 cifre in MT5 ma nei dati quota sempre a passi di 0,1
-  D  coerenza fra la tabella e MT5: cifre, contratto, valuta (saltato se MT5 manca)
+  D  coerenza fra la tabella e MT5: cifre, contratto, valuta (saltato se MT5 manca, o se MT5 e' collegato a un
+     server diverso da quello delle tabelle, ICMarketsEU-Demo: dal 14/12/2026 sul PC c'e' anche Pepperstone)
   F  nozionale senza MT5: XAUUSD 100 once, EURUSD come prima (correzione 2)
   G  indici riconosciuti dal nome senza MT5 (correzione 3)
   H  valore di 1 pip per 1 lotto su oro e indici (correzione 4)
@@ -63,6 +64,11 @@ from engine.livelli import svuota_cache
 warnings.simplefilter("ignore")
 
 QUI = Path(__file__).resolve().parent
+# il server da cui vengono le tabelle di engine/simboli.py (letto il 10/10 e il 16/10/2026): il confronto D vale solo li'
+SERVER_TABELLE = "ICMarketsEU-Demo"
+# i nomi di Pepperstone (14/12/2026, profilo PEPPERSTONE_RAZOR, docs/95 §14): il Lab (sospeso) lavora con i nomi e il
+# listino di IC Markets, quindi non hanno la riga di listino (senza riga il Lab si ferma con la riga pronta, I2)
+SOLO_PEPPERSTONE = ("NAS100", "GER40")
 # pip / punto MT5 atteso per classe: "10 punti" forex e oro, "100 punti" indici e crypto
 MOLTIPLICATORE = {"forex": 10, "metalli": 10, "indici": 100, "crypto": 100}
 
@@ -153,7 +159,7 @@ def esegui() -> int:
           set(LEVA) == set(SIMBOLI)
           and {s: leva_symbol(s) for s in LEVA} == {
               "EURUSD": 30, "GBPUSD": 30, "USDJPY": 30, "NZDUSD": 20, "XAUUSD": 20,
-              "US500": 20, "USTEC": 20, "DE40": 20, "BTCUSD": 2})
+              "US500": 20, "USTEC": 20, "DE40": 20, "BTCUSD": 2, "NAS100": 20, "GER40": 20})
     try:
         leva_symbol("XYZABC")
         fermo = False
@@ -198,7 +204,7 @@ def esegui() -> int:
     for sym, (classe, pip, *_resto) in SIMBOLI.items():
         f = QUI / "dati" / f"{sym}_M15.csv"
         if not f.exists():
-            saltato(f"C {sym}", "dati/ non c'e' (es. Colab)")
+            saltato(f"C {sym}", f"manca dati/{sym}_M15.csv (es. Colab)")
             continue
         close = pd.read_csv(f, usecols=["Close"])["Close"]
         punto = _punto_da_prezzi(close)
@@ -216,8 +222,16 @@ def esegui() -> int:
             mt5 = None
     except Exception:
         mt5 = None
+    server = None
+    if mt5 is not None:
+        conto = mt5.account_info()
+        server = conto.server if conto is not None else None
+        if server != SERVER_TABELLE:
+            mt5.shutdown()      # chiude la connessione di Python, non il terminale
+            mt5 = None
     if mt5 is None:
-        saltato("D", "MT5 non disponibile")
+        saltato("D", "MT5 non disponibile" if server is None else
+                f"MT5 e' collegato a {server}: le tabelle vengono da {SERVER_TABELLE}, il confronto non vale")
     else:
         try:
             for sym in SIMBOLI:
@@ -384,8 +398,9 @@ def esegui() -> int:
     _vetrina.SPREAD_LISTINO_PIPS["GBPUSD"] = riga_gbp
     svuota_cache()
     righe = _vetrina.SPREAD_LISTINO_PIPS
-    check("I6. ogni symbol di engine/simboli.py ha la riga di listino, rollover >= normale o None",
-          all(s in righe for s in SIMBOLI)
+    check("I6. ogni symbol di engine/simboli.py ha la riga di listino (tranne i nomi di Pepperstone), "
+          "rollover >= normale o None",
+          all(s in righe for s in SIMBOLI if s not in SOLO_PEPPERSTONE)
           and all(v["rollover"] is None or v["rollover"] >= v["normale"] for v in righe.values()),
           " · ".join(f"{s} {v['normale']:g}/{v['rollover']}" for s, v in righe.items()))
     check("I7. EURUSD invariato: 0,8 normale e 1,5 rollover",

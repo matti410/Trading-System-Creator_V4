@@ -13,7 +13,7 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 > collaudo, non come verdetto. Non si commenta se un sistema «tiene», non si propone di cambiare asset o approccio. La
 > decisione di ricerca è di Mattia.
 
-## Stato al 13/12/2026
+## Stato al 14/12/2026
 
 - **La fabbrica di strategie** (`81_FABBRICA_STRATEGIE.md`, notebook `Fabbrica_Strategie_Crypto.ipynb`) è il lavoro
   vivo: lavora su 5 monete insieme (Binance perp BTC, ETH, XRP, SOL, ADA) e decide l'ATR.
@@ -56,7 +56,7 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
   pareggio) nella cella 7, la riga del costo massimo nella cella 8 e nella scheda `.md`; nel grafico del conto la linea
   «senza MM e senza costi»; il rischio dei trade e il trade da vedere in %; nell'Avvio di nuovo l'avviso dei file di
   `dati/` più recenti di quelli su Drive, quando è vero.
-- **Profilo di mercato, lavoro K** (`95_PROPOSTA_PROFILO_MERCATO.md`, 13/12; in main, PR #144 e #145): proposta decisa il 13/12 (§14), per usare la fabbrica anche sui CFD di un broker MetaTrader 5 con un profilo scelto nella cella 1; con il profilo crypto i numeri restano identici al bit. **K1, il profilo per le crypto** (PR in bozza): i quattro file `profili/BINANCE_PERP.json`, `BINANCE_SPOT`, `BYBIT_PERP`, `BYBIT_SPOT` scritti dalle tabelle di oggi, `engine/profili.py`; la fabbrica legge costi e specifiche solo dal profilo, la ricerca si porta dietro la sua copia; nella cella 1 il menu `profilo`, il campo `simboli` (era `monete`) e il campo `inizio`. Poi K2 (lo script dei costi), K3 (i dati MT5), K4 (i costi CFD), K5 (testi).
+- **Profilo di mercato, lavoro K** (`95_PROPOSTA_PROFILO_MERCATO.md`, 13/12; in main, PR #144 e #145): proposta decisa il 13/12 (§14), per usare la fabbrica anche sui CFD di un broker MetaTrader 5 con un profilo scelto nella cella 1; con il profilo crypto i numeri restano identici al bit. Broker deciso il 14/12: **Pepperstone Razor, conto in USD** (`docs/95` §14, voce 1). **K1, il profilo per le crypto** (in main, PR #146): i quattro file `profili/BINANCE_PERP.json`, `BINANCE_SPOT`, `BYBIT_PERP`, `BYBIT_SPOT` scritti dalle tabelle di oggi, `engine/profili.py`; la fabbrica legge costi e specifiche solo dal profilo, la ricerca si porta dietro la sua copia; nella cella 1 il menu `profilo`, il campo `simboli` (era `monete`) e il campo `inizio`. **K2, lo script dei costi** (PR in bozza): `python compila_profilo.py PEPPERSTONE_RAZOR` legge i valori a mano (`profili/PEPPERSTONE_RAZOR_a_mano.json`, con fonte e data) e MT5 in sola lettura (specifiche, swap, mediana dello spread dei tick, fuso, commissione sul deal vero) e scrive `profili/PEPPERSTONE_RAZOR.json`; NAS100 e GER40 in `engine/simboli.py`. La fabbrica non cambia: il menu della cella 1 resta con i quattro profili crypto fino a K3. Poi K3 (i dati MT5), K4 (i costi CFD), K5 (testi).
 - **Notebook sospesi**, in `archivio/`: Lab Crypto, Grid Search, Mappa delle anomalie, Collaudo del catalogo, Lab
   broker. Non si mantengono e non si fanno prove di identità. I moduli di `engine/` restano tutti.
 - Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`, `lightgbm==4.7.0` (la cella Avvio li installa se mancano).
@@ -73,4 +73,5 @@ exchange (Binance e Bybit, spot e perpetual). Il lato broker è sospeso dal 20/1
 
 ## Prossimo passo
 
-Il merge della PR di K1 (profilo per le crypto) da parte di Mattia; poi K2, lo script dei costi (`docs/95` §8, §12).
+Il merge della PR di K2 (lo script dei costi) da parte di Mattia; poi K3, i dati MT5 nella cella 1, la giornata delle
+17:00 di New York e il volume (`docs/95` §2, §12).
