@@ -118,9 +118,9 @@
       },
       "passo": {
         "valore": 1e-05,
-        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_size",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): point",
         "data": "14/12/2026",
-        "nota": "il passo di prezzo (punto MT5)"
+        "nota": "il passo di prezzo: un punto MT5, 10^-cifre (lo spread è in punti)"
       },
       "valore_passo": {
         "valore": 1.0,
@@ -236,9 +236,9 @@
       },
       "passo": {
         "valore": 1e-05,
-        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_size",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): point",
         "data": "14/12/2026",
-        "nota": "il passo di prezzo (punto MT5)"
+        "nota": "il passo di prezzo: un punto MT5, 10^-cifre (lo spread è in punti)"
       },
       "valore_passo": {
         "valore": 1.0,
@@ -354,12 +354,12 @@
       },
       "passo": {
         "valore": 0.001,
-        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_size",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): point",
         "data": "14/12/2026",
-        "nota": "il passo di prezzo (punto MT5)"
+        "nota": "il passo di prezzo: un punto MT5, 10^-cifre (lo spread è in punti)"
       },
       "valore_passo": {
-        "valore": 0.617775883265,
+        "valore": 0.617752985291,
         "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_value",
         "data": "14/12/2026",
         "nota": "in USD per 1 lotto, al cambio del giorno"
@@ -475,9 +475,9 @@
       },
       "passo": {
         "valore": 1e-05,
-        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_size",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): point",
         "data": "14/12/2026",
-        "nota": "il passo di prezzo (punto MT5)"
+        "nota": "il passo di prezzo: un punto MT5, 10^-cifre (lo spread è in punti)"
       },
       "valore_passo": {
         "valore": 1.0,
@@ -593,9 +593,9 @@
       },
       "passo": {
         "valore": 0.01,
-        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_size",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): point",
         "data": "14/12/2026",
-        "nota": "il passo di prezzo (punto MT5)"
+        "nota": "il passo di prezzo: un punto MT5, 10^-cifre (lo spread è in punti)"
       },
       "valore_passo": {
         "valore": 1.0,
@@ -711,9 +711,9 @@
       },
       "passo": {
         "valore": 0.1,
-        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_size",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): point",
         "data": "14/12/2026",
-        "nota": "il passo di prezzo (punto MT5)"
+        "nota": "il passo di prezzo: un punto MT5, 10^-cifre (lo spread è in punti)"
       },
       "valore_passo": {
         "valore": 0.1,
@@ -829,9 +829,9 @@
       },
       "passo": {
         "valore": 0.1,
-        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_size",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): point",
         "data": "14/12/2026",
-        "nota": "il passo di prezzo (punto MT5)"
+        "nota": "il passo di prezzo: un punto MT5, 10^-cifre (lo spread è in punti)"
       },
       "valore_passo": {
         "valore": 0.1,
@@ -947,12 +947,12 @@
       },
       "passo": {
         "valore": 0.1,
-        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_size",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): point",
         "data": "14/12/2026",
-        "nota": "il passo di prezzo (punto MT5)"
+        "nota": "il passo di prezzo: un punto MT5, 10^-cifre (lo spread è in punti)"
       },
       "valore_passo": {
-        "valore": 0.107576,
+        "valore": 0.107594,
         "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_value",
         "data": "14/12/2026",
         "nota": "in USD per 1 lotto, al cambio del giorno"

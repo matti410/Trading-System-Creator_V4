@@ -197,7 +197,7 @@ def controlla_pip(simboli: dict, mt5_info: dict) -> None:
                     "e una riga anche in LOTTI e in LEVA.")
 
 
-def traduci_swap(info: dict, prezzo: float | None = None) -> dict:
+def traduci_swap(info: dict) -> dict:
     """
     Lo swap di MT5 tradotto (docs/95 §4), con + = pagato (in MT5 uno swap negativo si paga):
       punti                → prezzo per unità di contratto (swap × punto);
@@ -417,6 +417,9 @@ def profilo_mt5(nome: str, a_mano: dict, mt5, oggi: dt.date | None = None, stamp
     stampa(f"Collegato a MT5 (sola lettura): server {server}, conto in {conto['valuta']}.")
     info = da_mt5(list(simboli), mt5)
     controlla_pip(simboli, info)
+    swap = {s: traduci_swap({**info[s], "name": s}) for s in simboli}       # i controlli veloci prima dei tick
+    cambi = {s: cambio_dollari(s, info[s], simboli, v["valuta_conto"]) for s in simboli}
+    leve = {s: leva_simbolo(s, simboli[s], info[s], a_mano) for s in simboli}
     fonte_mt5 = f"MT5 symbol_info, server {server} (sola lettura)"
     tempi["simboli"] = time.perf_counter() - t0
 
@@ -441,8 +444,6 @@ def profilo_mt5(nome: str, a_mano: dict, mt5, oggi: dt.date | None = None, stamp
     righe = {}
     for s, categoria in simboli.items():
         i = info[s]
-        swap = traduci_swap({**i, "name": s})
-        cambio = cambio_dollari(s, i, simboli, v["valuta_conto"])
         mediano = spread[s]
         righe[f"{nome}_{s}"] = {
             "corto": s,
@@ -453,13 +454,13 @@ def profilo_mt5(nome: str, a_mano: dict, mt5, oggi: dt.date | None = None, stamp
             "contratto": _voce(float(i["trade_contract_size"]), f"{fonte_mt5}: trade_contract_size", data,
                                "unità di contratto per 1 lotto"),
             "cifre": _voce(int(i["digits"]), f"{fonte_mt5}: digits", data),
-            "passo": _voce(float(i["trade_tick_size"]), f"{fonte_mt5}: trade_tick_size", data,
-                           "il passo di prezzo (punto MT5)"),
+            "passo": _voce(float(i["point"]), f"{fonte_mt5}: point", data,
+                           "il passo di prezzo: un punto MT5, 10^-cifre (lo spread è in punti)"),
             "valore_passo": _voce(_pulito(i["trade_tick_value"]), f"{fonte_mt5}: trade_tick_value", data,
                                   f"in {v['valuta_conto']} per 1 lotto, al cambio del giorno"),
             "lotti": _voce({"minimo": float(i["volume_min"]), "passo": float(i["volume_step"]),
                             "massimo": float(i["volume_max"])}, f"{fonte_mt5}: volume_min, _step, _max", data),
-            "leva": _voce(leva_simbolo(s, categoria, i, a_mano), a_mano["leva"]["fonte"], a_mano["leva"]["data"],
+            "leva": _voce(leve[s], a_mano["leva"]["fonte"], a_mano["leva"]["data"],
                           "leva massima retail della categoria"),
             "commissione_pct_lato": _voce(float(v["commissione_pct_lato"]), a_mano["commissione_pct_lato"]["fonte"],
                                           a_mano["commissione_pct_lato"]["data"], _profili.NON_PREVISTO),
@@ -468,14 +469,14 @@ def profilo_mt5(nome: str, a_mano: dict, mt5, oggi: dt.date | None = None, stamp
                                   f"al {mediano['al']}", data,
                                   "il pavimento dello spread: per ogni barra vale il più alto fra la colonna spread dei "
                                   "dati e questo valore (docs/95 §4, decisione 4)"),
-            "swap": _voce(swap, f"{fonte_mt5}: swap_long, swap_short, swap_mode, swap_rollover3days", data,
+            "swap": _voce(swap[s], f"{fonte_mt5}: swap_long, swap_short, swap_mode, swap_rollover3days", data,
                           "+ = pagato; lo swap di oggi, usato su tutta la storia (docs/95 §4, decisione 5)"),
             "calcolo": _voce(CALCOLO.get(int(i["trade_calc_mode"]), f"codice {int(i['trade_calc_mode'])}"),
                              f"{fonte_mt5}: trade_calc_mode", data),
             "margine": _voce({"iniziale": float(i["margin_initial"]), "mantenimento": float(i["margin_maintenance"]),
                               "coperto": float(i["margin_hedged"])}, f"{fonte_mt5}: margin_initial, "
                              "_maintenance, _hedged", data, "0 = MT5 lo calcola dal tipo di calcolo e dalla leva"),
-            "cambio_dollari": _voce(cambio, "la valuta di profitto e i simboli da compilare (docs/95 §4)", data,
+            "cambio_dollari": _voce(cambi[s], "la valuta di profitto e i simboli da compilare (docs/95 §4)", data,
                                     "null: già in dollari; inverso: si usa 1 ÷ prezzo"),
             "pausa_tipica": _voce(pause_[s], f"MT5 copy_rates_range, un anno di barre M15 (scarica_dati.pause)", data,
                                   "la chiusura regolare più frequente, in ora di New York"),
