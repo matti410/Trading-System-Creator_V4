@@ -47,6 +47,11 @@ La config della fabbrica (docs/82 P2 e §6, lavoro L3a).
 - Dal 10/12 (lavoro D, decisione B di Mattia) la versione 10: il t non decide più, né in selezione né in cassaforte
   (decide l'EV netto in ATR sopra zero); esce il campo `test_individuale`, e la soglia da leggere del conto delle prove
   usa alfa 5% fisso. Le ricerche della 9 non si rileggono con l'esito vecchio.
+- Dal 14/12 (docs/95 §3 e §6, lavoro K3) la lista e il mercato si leggono dal profilo (profili/<PROFILO>.json, non più
+  dalle tabelle di engine/simboli.py): i simboli della lista stanno nel profilo del loro nome, lo spot è solo long,
+  senza volume comprato a mercato i 10 filtri di flusso escono con il motivo del profilo. La giornata è del profilo:
+  inizio e fine dei pezzi cadono a un inizio di giornata (crypto la mezzanotte UTC, come prima; CFD le 17:00 di New
+  York), con livelli.prima_giornata e livelli.ultima_giornata. Sul crypto stessa config, stessa impronta.
 """
 from __future__ import annotations
 
@@ -57,9 +62,9 @@ import json
 import math
 import os
 
-from engine.exchange import simboli_exchange, solo_long
+from engine.livelli import GIORNATA_UTC, NOMI_GIORNATA, prima_giornata, ultima_giornata
 
-from .blocchi import (FILTRI_FLUSSO, LIMITE_LOGICO, MINUTI_TIMEFRAME, MOTIVI_ESCLUSIONE, MOTIVO_SENZA_FLUSSO,
+from .blocchi import (FILTRI_FLUSSO, LIMITE_LOGICO, MINUTI_TIMEFRAME, MOTIVI_ESCLUSIONE,
                       ORIZZONTE_STANDARD, USCITE_CATALOGO, VALORI_STANDARD, VALORI_STANDARD_USCITA, blocchi_da_config,
                       trigger_generati)
 from .dati import Confini
@@ -153,16 +158,36 @@ def _mercato(symbol: str) -> str:
     return symbol.rsplit("_", 1)[0]
 
 
+_PROFILI_LETTI: dict = {}           # nome -> (data di modifica del file, profilo): il file si rilegge solo se cambia
+
+
+def profilo_lista(monete) -> dict | None:
+    """
+    (14/12, K3) Il profilo della lista, dal nome della prima moneta (profili/<PROFILO>.json, letto una volta e riletto
+    solo se il file cambia); None se il file non c'è.
+    """
+    from engine.profili import leggi_profilo, percorso_profilo
+    nome = _mercato(list(monete)[0]) if not isinstance(monete, str) else _mercato(monete)
+    percorso = percorso_profilo(nome)
+    if not os.path.exists(percorso):
+        return None
+    quando = os.path.getmtime(percorso)
+    if _PROFILI_LETTI.get(nome, (None,))[0] != quando:
+        _PROFILI_LETTI[nome] = (quando, leggi_profilo(nome))
+    return _PROFILI_LETTI[nome][1]
+
+
 def controlla_monete(monete) -> list[str]:
-    """La lista di monete (docs/82 §14.1): non vuota, senza doppioni, tutte in SIMBOLI_EXCHANGE, stesso exchange e mercato."""
+    """La lista di monete (docs/82 §14.1): non vuota, senza doppioni, ognuna nel profilo del suo nome (14/12, K3: prima
+    SIMBOLI_EXCHANGE), tutte dello stesso profilo (exchange e mercato, o broker)."""
     if isinstance(monete, str) or not isinstance(monete, (list, tuple)) or not monete:
         _errore(f"monete deve essere una lista non vuota di symbol, non {monete!r}")
     monete = list(monete)
     if len(set(monete)) != len(monete):
         _errore(f"una moneta compare due volte in {monete}")
-    fuori = [m for m in monete if m not in simboli_exchange()]
+    fuori = [m for m in monete if m not in ((profilo_lista([m]) or {}).get("simboli") or {})]
     if fuori:
-        _errore(f"{fuori} fuori da SIMBOLI_EXCHANGE (engine/simboli.py)")
+        _errore(f"{fuori} fuori dal profilo (profili/<PROFILO>.json)")
     if len({_mercato(m) for m in monete}) != 1:
         _errore(f"le monete di una lista stanno sullo stesso exchange e mercato: {monete}")
     return monete
@@ -175,8 +200,9 @@ def nome_lista(monete) -> str:
 
 
 def solo_long_lista(monete) -> bool:
-    """Spot: solo long (lo stesso mercato per tutta la lista)."""
-    return any(solo_long(m) for m in monete)
+    """Spot: solo long (lo stesso mercato per tutta la lista); dal profilo (14/12, K3)."""
+    from engine.profili import solo_long
+    return solo_long(profilo_lista(controlla_monete(monete)))
 
 
 def controlla_config(config: dict) -> dict:
@@ -373,37 +399,43 @@ def salva_config(config: dict, cartella_dati, data: str | None = None) -> str:
     return id_ricerca
 
 
-def inizio_dati(prima_barra=None, inizio=None) -> str:
+def inizio_dati(prima_barra=None, inizio=None, giornata: str = GIORNATA_UTC) -> str:
     """
     (14/11, Mattia, scelta B) L'inizio della ricerca: il 02/01/2020 00:00 UTC (CONFINI_STANDARD), oppure la prima
     mezzanotte UTC che ha già i dati, se viene dopo (un symbol nato dopo, per esempio XRP perp: dati dal 06/01/2020
     08:15, la ricerca parte dal 07/01/2020). `prima_barra` = l'inizio della prima barra del CSV (UTC).
     (13/12, docs/95 §1, K1) `inizio` = il campo «inizio» della cella 1 (anno-mese-giorno; None o «2020-01-02» = il
     02/01/2020, lo stesso testo di prima): la prima mezzanotte UTC da lì, o la prima con i dati se viene dopo.
+    (14/12, docs/95 §3, K3) `giornata` = la giornata del profilo (livelli.GIORNATA_UTC o GIORNATA_FX): la regola è la
+    stessa con «inizio di giornata» al posto di «mezzanotte UTC»; sul forex il 02/01/2020 diventa le 17:00 di New York
+    di quel giorno, le 22:00 UTC. Con la giornata UTC tutto come prima.
     """
     import pandas as pd
-    testo = CONFINI_STANDARD["inizio"] if inizio is None else _testo_inizio(inizio)
+    testo = _testo_inizio(CONFINI_STANDARD["inizio"] if inizio is None else inizio, giornata)
     if prima_barra is None:
         return testo
     fisso = pd.Timestamp(testo, tz="UTC")
-    t = pd.Timestamp(prima_barra)
-    t = t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
-    mezzanotte = t.ceil("D")
-    return testo if mezzanotte <= fisso else mezzanotte.strftime("%Y-%m-%d %H:%M")
+    primo = prima_giornata(prima_barra, giornata)
+    return testo if primo <= fisso else primo.strftime("%Y-%m-%d %H:%M")
 
 
-def _testo_inizio(inizio) -> str:
-    """Il campo «inizio» come la config lo scrive: la prima mezzanotte UTC da quel momento, «AAAA-MM-GG 00:00»."""
+def _testo_inizio(inizio, giornata: str = GIORNATA_UTC) -> str:
+    """Il campo «inizio» come la config lo scrive: il primo inizio di giornata da quel momento (crypto la mezzanotte
+    UTC, «AAAA-MM-GG 00:00»; CFD le 17:00 di New York, in UTC)."""
     import pandas as pd
     try:
         t = pd.Timestamp(str(inizio).strip())
     except (ValueError, TypeError) as e:
         raise ValueError(f"inizio {inizio!r}: scrivi una data anno-mese-giorno, per esempio 2020-01-02.") from e
-    t = t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
-    return t.ceil("D").strftime("%Y-%m-%d %H:%M")
+    return prima_giornata(t, giornata).strftime("%Y-%m-%d %H:%M")
 
 
-def confini_standard(timeframe: str, ultima_barra, prima_barra=None, inizio=None) -> dict:
+def testo_giornata(giornata: str = GIORNATA_UTC) -> str:
+    """Dove comincia la giornata, in parole: «mezzanotte UTC», «17:00 di New York» (le righe della cella 1)."""
+    return NOMI_GIORNATA[giornata]
+
+
+def confini_standard(timeframe: str, ultima_barra, prima_barra=None, inizio=None, giornata: str = GIORNATA_UTC) -> dict:
     """
     (09/11, decisioni di Mattia) I confini standard sui dati di oggi: inizio fisso (CONFINI_STANDARD), fine = l'ultima
     mezzanotte UTC chiusa, cioè la mezzanotte alla chiusura dell'ultima barra chiusa del CSV o quella prima
@@ -417,19 +449,23 @@ def confini_standard(timeframe: str, ultima_barra, prima_barra=None, inizio=None
     02/01/2020 o prima, tutto come prima: stessi confini, stessa impronta. Con più monete `prima_barra` è la prima barra
     della moneta più vecchia (docs/82 §14.1: stesse date per tutte, una moneta più giovane ha solo meno barre).
     (13/12, K1) `inizio` = il campo della cella 1 (inizio_dati); None o «2020-01-02» = come prima.
+    (14/12, docs/95 §3, K3) `giornata` = la giornata del profilo: i pezzi finiscono alla fine dell'ultima giornata
+    chiusa del profilo (crypto la mezzanotte UTC, come prima; CFD le 17:00 di New York, anche nella settimana del cambio
+    d'ora) e partono dal primo inizio di giornata (inizio_dati). La cella 1 la chiede a livelli.giornata_attiva(), dopo
+    profili.imposta_mercato.
     """
     import pandas as pd
     if timeframe not in MINUTI_TIMEFRAME:
         raise ValueError(f"timeframe {timeframe!r} non previsto: {list(MINUTI_TIMEFRAME)}")
     passo = pd.Timedelta(minutes=MINUTI_TIMEFRAME[timeframe])
-    testo_inizio = inizio_dati(prima_barra, inizio)
+    testo_inizio = inizio_dati(prima_barra, inizio, giornata)
     inizio = pd.Timestamp(testo_inizio, tz="UTC")
     t = pd.Timestamp(ultima_barra)
     chiusura = (t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")) + passo
     if (chiusura - inizio) % passo != pd.Timedelta(0):
         raise ValueError(f"l'ultima barra ({t}) non cade all'inizio di una barra {timeframe} contata dal "
                          f"{testo_inizio} UTC.")
-    fine = chiusura.floor("D")                   # l'ultima mezzanotte UTC chiusa (09/11)
+    fine = ultima_giornata(chiusura, giornata)   # la fine dell'ultima giornata chiusa (09/11; 14/12 del profilo)
     barre = (fine - inizio) // passo
     ore = [float(CONFINI_STANDARD[k]) for k in ("ricerca_ore", "selezione_ore", "cassaforte_ore")]
     totale = sum(ore)
@@ -535,6 +571,8 @@ def blocchi_esclusi(timeframe: str, monete=None) -> list[dict]:
     motivo (limite logico, approssimazione esclusa per scelta, escluso solo dall'elenco) e spiegazione. Si ferma se un
     blocco tolto non ha il suo motivo in blocchi.MOTIVI_ESCLUSIONE: nessun blocco esce in silenzio. Con `monete` su
     Bybit (docs/89 §3 passo 8) anche i 10 filtri di flusso, con il motivo: Bybit non dà il volume comprato a mercato.
+    (14/12, K3) Se il volume comprato c'è o no, e il motivo, li dice il profilo della lista (profili.motivo_senza_flusso):
+    su Bybit «Bybit non dà…», sui CFD «il broker MT5 non dà…».
     """
     if timeframe not in MINUTI_TIMEFRAME:
         raise ValueError(f"timeframe {timeframe!r} non previsto: {sorted(MINUTI_TIMEFRAME)}")
@@ -548,9 +586,10 @@ def blocchi_esclusi(timeframe: str, monete=None) -> list[dict]:
         tipo, motivo = MOTIVI_ESCLUSIONE[(nome, timeframe)]
         out.append({"blocco": nome, "tipo": tipo, "motivo": motivo})
     if monete is not None:
-        from engine.exchange import ha_volume_comprato
-        if not ha_volume_comprato(list(monete)[0]):
-            out += [{"blocco": nome, "tipo": LIMITE_LOGICO, "motivo": MOTIVO_SENZA_FLUSSO} for nome in FILTRI_FLUSSO]
+        from engine.profili import motivo_senza_flusso
+        motivo = motivo_senza_flusso(profilo_lista(controlla_monete(monete)))
+        if motivo is not None:
+            out += [{"blocco": nome, "tipo": LIMITE_LOGICO, "motivo": motivo} for nome in FILTRI_FLUSSO]
     return out
 
 

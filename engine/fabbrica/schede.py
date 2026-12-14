@@ -469,18 +469,19 @@ def esclusi_dalla_config(config: dict) -> list[dict]:
     I blocchi standard che non sono nella config, con il motivo (08/11): quelli tolti sul timeframe hanno il motivo di
     blocchi.MOTIVI_ESCLUSIONE (limite logico, approssimazione esclusa per scelta, escluso solo dall'elenco); gli altri
     sono «tolto dalla config». I filtri di flusso fuori dalla config su Bybit hanno il motivo «Bybit non dà il volume
-    comprato a mercato» (docs/89 §3 passo 8). Sulla config standard è config.blocchi_esclusi(timeframe, monete).
+    comprato a mercato» (docs/89 §3 passo 8; dal 14/12 il motivo del profilo, profili.motivo_senza_flusso). Sulla config
+    standard è config.blocchi_esclusi(timeframe, monete).
     """
-    from engine.exchange import ha_volume_comprato
-    from .blocchi import FILTRI_FLUSSO, LIMITE_LOGICO, MOTIVO_SENZA_FLUSSO
-    from .config import BLOCCHI_STANDARD
+    from engine.profili import motivo_senza_flusso
+    from .blocchi import FILTRI_FLUSSO, LIMITE_LOGICO
+    from .config import BLOCCHI_STANDARD, profilo_lista
     tf = config["timeframe"]
-    senza_flusso = not ha_volume_comprato(config["monete"][0])
+    senza_flusso = motivo_senza_flusso(profilo_lista(config["monete"]))      # 14/12, K3: dal profilo
     out = []
     for nome in (*BLOCCHI_STANDARD, *FILTRI_FLUSSO):
         if nome in config["blocchi"]:
             continue
-        altro = ((LIMITE_LOGICO, MOTIVO_SENZA_FLUSSO) if nome in FILTRI_FLUSSO and senza_flusso
+        altro = ((LIMITE_LOGICO, senza_flusso) if nome in FILTRI_FLUSSO and senza_flusso
                  else (TOLTO_DALLA_CONFIG, "non è nella config di questa ricerca"))
         tipo, motivo = MOTIVI_ESCLUSIONE.get((nome, tf), altro)
         out.append({"blocco": nome, "tipo": tipo, "motivo": motivo})
