@@ -20,6 +20,12 @@ una per cella:
   i confini dei filtri di flusso sul pezzo di ricerca di tutte le monete (config.soglie_flusso); poi la classifica dei
   trigger all'H teorico scritto da Mattia (ricerca.studia), salvata con le sue prove nella cartella studio_<impronta>.
   I blocchi tolti sul timeframe si elencano con il motivo.
+  (14/12, docs/95 §2–§5, K3) Su un profilo MT5 (i CFD) i dati vengono da MetaTrader 5 (engine/dati_mt5.py), in sola
+  lettura: per ogni simbolo della lista, più quelli per il cambio in dollari, scarica dal campo «inizio» a oggi,
+  converte l'ora del server in UTC e sovrascrive dati/<PROFILO>_<SIMBOLO>_<TF>.csv; i controlli in una sezione chiusa;
+  MT5 chiuso o Colab: l'ultimo CSV, con l'avviso. I pezzi finiscono alla fine dell'ultima giornata chiusa del profilo
+  (17:00 di New York sui CFD), timeframe da M1 a H1, i 10 filtri di flusso fuori con il motivo del profilo. Fino a K4
+  (i costi dei CFD nei trade) la cella si ferma dopo la tabella dei pezzi: un punto solo, _studio.
 - Cella 2: i primi trigger della classifica per lato (il portafoglio) e la curva dell'orizzonte, da 1 a 2 × H teorico,
   con il costo accanto.
 - Cella 3: la config con portafoglio e durata dei due lati, il tetto del budget, poi la ricerca (turno 1, turno 2,
@@ -225,13 +231,19 @@ def avvio(cartella_dati, macchina: str = "pc") -> dict:
     Avvio: il nome della macchina nei file della fabbrica, i dati trovati (symbol, timeframe, ultima barra) e, per
     ogni symbol e timeframe con ricerche, le ricerche fatte e la fine dell'ultima cassaforte usata. Non scarica niente:
     i dati si aggiornano alla cella 1 (09/11). Ritorna {"macchina", "dati", "ricerche"}.
+    (14/12, K3) I dati trovati sono quelli dei simboli di tutti i profili (anche i CSV dei CFD); sul PC con MetaTrader 5
+    aperto, in una sezione chiusa, i simboli del broker (nome, descrizione, gruppo: docs/95 §2, decisione 3 del 12/12).
     """
     from engine.exchange import simboli_exchange
     from engine.fabbrica.blocchi import MINUTI_TIMEFRAME
+    from engine.profili import leggi_profilo, profili_disponibili
     nome = registro.imposta_macchina(macchina)
     cartella = str(cartella_dati)
+    simboli = list(simboli_exchange())
+    for profilo in profili_disponibili():
+        simboli += [s for s in leggi_profilo(profilo)["simboli"] if s not in simboli]
     righe = []
-    for sym in simboli_exchange():
+    for sym in simboli:
         for tf in MINUTI_TIMEFRAME:
             p = os.path.join(cartella, f"{sym}_{tf}.csv")
             if os.path.exists(p):
@@ -272,7 +284,18 @@ def avvio(cartella_dati, macchina: str = "pc") -> dict:
     else:
         _avviso(f"Nella cartella {cartella} non ci sono ancora CSV dei symbol da exchange: la cella 1 scarica quelli "
                 "delle monete e del timeframe scelti.")
+    _simboli_del_broker()
     return {"macchina": nome, "dati": dati, "ricerche": ric}
+
+
+def _simboli_del_broker() -> None:
+    """(docs/95 §2, K3) Sul PC con MetaTrader 5 aperto: i simboli del broker in una sezione chiusa; se no niente."""
+    from engine import dati_mt5
+    tab = dati_mt5.simboli_broker()
+    if tab is None:
+        return
+    dati_mt5.scollega()
+    _dettaglio(f"Simboli del broker (server {tab.attrs.get('server', '?')}, {_f(len(tab))})", ("", tab))
 
 
 # ------------------------------------------------------------------ 1 · Dati e classifica
@@ -348,6 +371,126 @@ def aggiorna_dati(cartella_dati, symbol: str, timeframe: str, riga: _RigaCheCamb
             "ohlcv_diversi": candele.get("ohlcv_diversi", 0)}
 
 
+def _simboli_mt5(profilo: dict, testo: str) -> list[str]:
+    """
+    (docs/95 §2, decisione 3 del 12/12, K3) I simboli scritti nella cella 1 su un profilo MT5 (vuoto = la lista di base):
+    un nome che non è nel profilo ferma la cella. Con MetaTrader 5 aperto: se il broker ce l'ha, il comando dello script
+    dei costi per aggiungerlo; se no i nomi vicini del broker. Senza MT5 i nomi vicini del profilo.
+    """
+    import re
+    from engine import dati_mt5
+    from engine.profili import simbolo_intero, simboli_da_testo
+    nomi = [n for n in re.split(r"[,\s;]+", str(testo or "").upper()) if n]
+    fuori = []
+    for n in nomi:
+        try:
+            simbolo_intero(profilo, n)
+        except ValueError:
+            fuori.append(n)
+    if fuori:
+        nome, p = fuori[0], profilo["profilo"]
+        broker = dati_mt5.simboli_broker()
+        dati_mt5.scollega()
+        if broker is not None and nome in set(broker["nome"].str.upper()):
+            raise ValueError(f"{nome} non è nel profilo {p}: va aggiunto con lo script dei costi (scrivilo nei "
+                             f"«simboli» di profili/{p}_a_mano.json, poi nel terminale: python compila_profilo.py {p}).")
+        corti = [r["corto"] for r in profilo["simboli"].values()]
+        dove, elenco = ("nel broker", list(broker["nome"])) if broker is not None else (f"nel profilo {p}", corti)
+        vicini = dati_mt5.nomi_vicini(nome, elenco)
+        raise ValueError(f"{nome} non c'è {dove}: " + (f"forse {', '.join(vicini)}." if vicini else
+                                                       f"i simboli del profilo sono {', '.join(corti)}."))
+    return simboli_da_testo(profilo, testo)
+
+
+def _durata_buco(t) -> str:
+    """«2h15m»; «—» senza buchi (come scarica_dati.py)."""
+    if t is None or pd.Timedelta(t) == pd.Timedelta(0):
+        return "—"
+    ore, resto = divmod(int(pd.Timedelta(t).total_seconds()) // 60, 60)
+    return f"{ore}h{resto:02d}m"
+
+
+def _controlli_mt5(dati: dict, timeframe: str) -> None:
+    """(docs/95 §2, K3) I controlli di docs/10 e docs/11 dei dati appena scaricati, una riga per simbolo, chiusi."""
+    righe = []
+    for m, d in dati.items():
+        r = d.get("controlli")
+        if r is None:
+            continue
+        righe.append({"simbolo": _corta(m), "prima barra (UTC)": _data(d["prima_barra"]),
+                      "ultima barra (UTC)": _data(d["ultima_barra"]), "barre": _f(d["barre"]),
+                      "pause regolari": _f(r["pause_ricorrenti"]), "pausa tipica (New York)": r["pausa_tipica"],
+                      "buchi oltre 1 ora": _f(r["buchi"]), "buco più lungo": _durata_buco(r["buco_max"]),
+                      "fuso (diagnosi)": r["fuso"], "match": "—" if r["match"] is None else f"{_f(100 * r['match'], 1)}%",
+                      "tolte nei cambi d'ora": _f(r["scartate_dst"]),
+                      "in quarantena": f"{_f(r['quarantena_pct'])}%"})
+    if righe:
+        _dettaglio(f"Controlli dei dati ({timeframe}, {len(righe)} simboli; docs/10 e docs/11)",
+                   ("", pd.DataFrame(righe)))
+
+
+def _dati_mt5(cartella_dati, simboli: list, timeframe: str, inizio, profilo: dict, riga: _RigaCheCambia) -> dict:
+    """
+    (docs/95 §2, K3) Cella 1 su un profilo MT5: per ogni simbolo della lista e del cambio in dollari
+    (profili.simboli_cambio) dati_mt5.aggiorna_mt5 (scarica da `inizio`, UTC, sovrascrive il CSV). MT5 non
+    raggiungibile (Colab, terminale chiuso, un altro server): l'ultimo CSV e la riga «MT5 non raggiungibile: uso i dati
+    fino al …»; si ferma solo se il CSV non c'è. Poi, da leggere: la storia più corta di `inizio`, le barre del passato
+    cambiate dal broker, i «Controlli dei dati» chiusi e la riga «Dati aggiornati al …». Nessun controllo ferma la
+    cella. Ritorna, per i simboli della lista, i campi di aggiorna_dati usati dalla cella 1 (prima_barra, ultima_barra,
+    fine, aggiornati) più barre_cambiate e controlli.
+    """
+    from engine import dati_mt5
+    from engine.fabbrica.blocchi import MINUTI_TIMEFRAME
+    from engine.profili import simboli_cambio
+    cartella = str(cartella_dati)
+    os.makedirs(cartella, exist_ok=True)
+    passo = pd.Timedelta(minutes=MINUTI_TIMEFRAME[timeframe])
+    da = pd.Timestamp(str(inizio or "2020-01-02").strip(), tz="UTC")
+    dati, motivo = {}, None
+    try:
+        for m in list(simboli) + simboli_cambio(profilo, simboli):
+            if motivo is None:
+                riga.scrivi(f"Scarico {_corta(m)} {timeframe} da MT5 dal {da:%d/%m/%Y}…")
+                try:
+                    dati[m] = dati_mt5.aggiorna_mt5(m, timeframe, cartella, inizio, profilo)
+                    continue
+                except dati_mt5.MT5NonRaggiungibile as e:
+                    motivo = str(e)
+            percorso = os.path.join(cartella, f"{m}_{timeframe}.csv")
+            if not os.path.exists(percorso):
+                raise ValueError(f"La cella si ferma: MT5 non raggiungibile ({motivo}) e non c'è {percorso}. Apri "
+                                 "MetaTrader 5 sul PC, collegato al conto del profilo, e rilancia la cella.")
+            ultima = _ultima_data_csv(percorso)
+            if ultima is None:
+                raise ValueError(f"La cella si ferma: non riesco a leggere l'ultima barra di {percorso}.")
+            prima = _prima_data_csv(percorso)
+            dati[m] = {"aggiornati": False, "prima_barra": prima, "ultima_barra": ultima, "fine": ultima + passo,
+                       "barre_cambiate": None, "controlli": None,
+                       "storia_corta": prima is not None and prima > da + dati_mt5.STORIA_TOLLERANZA}
+    finally:
+        dati_mt5.scollega()
+    fine = min(dati[m]["fine"] for m in simboli)
+    if motivo is not None:
+        _avviso(f"MT5 non raggiungibile: uso i dati fino al {_data(fine)} UTC.")
+        _nota(f"Motivo: {motivo}")
+    corte = [m for m in dati if dati[m]["storia_corta"]]
+    for m in corte:
+        _avviso(f"{_corta(m)}: il broker ha le barre {timeframe} dal {_data(dati[m]['prima_barra'])} UTC (chiesto il "
+                f"{da:%d/%m/%Y}).")
+    if corte:
+        _nota(f"Se il broker ha più storia: {dati_mt5.AIUTO_STORIA}, poi rilancia la cella.")
+    cambiate = {m: d["barre_cambiate"] for m, d in dati.items() if d["barre_cambiate"] is not None}
+    if cambiate:
+        diverse = [f"{_corta(m)} {_f(n)}" for m, n in cambiate.items() if n]
+        _nota("Barre del passato cambiate dal broker dall'ultimo download: "
+              + (", ".join(diverse) if diverse else "nessuna") + " (il file ha i valori di oggi).")
+    _controlli_mt5(dati, timeframe)
+    n = f"{len(simboli)} {'simbolo' if len(simboli) == 1 else 'simboli'}"
+    riga.chiudi(f"Dati aggiornati al {_data(fine)} UTC, {n}." if motivo is None
+                else f"Dati fino al {_data(fine)} UTC, {n} (MT5 non ha risposto: vedi sopra).")
+    return {m: dati[m] for m in simboli}
+
+
 def _volume_comprato(dati: dict) -> None:
     """
     (05/12, docs/87 §2) Cella 1, una riga: il volume comprato a mercato delle monete (la colonna TakerBuyVolume dei
@@ -381,12 +524,15 @@ def _volume_comprato(dati: dict) -> None:
 def _riga_inizio(config: dict, prima_barra, inizio_cella=None) -> str:
     """(14/11) Il titolo della tabella dei tre pezzi (docs/93 voce 15: l'inizio della ricerca è il «da» della ricerca);
     se l'inizio non è quello del campo «inizio» della cella 1 (di base il 02/01/2020), il perché (i dati partono dopo)."""
-    from engine.fabbrica.config import inizio_dati
+    from engine.fabbrica.config import inizio_dati, testo_giornata
+    from engine.livelli import giornata_attiva
+    giornata = giornata_attiva()               # (14/12, K3) la giornata del profilo, da profili.imposta_mercato
     inizio = pd.Timestamp(config["confini"]["inizio"], tz="UTC")
     testo = "I tre pezzi (UTC), le stesse date per tutte le monete"
-    if config["confini"]["inizio"] != inizio_dati(None, inizio_cella) and prima_barra is not None:
-        testo += (f"; i dati partono dal {_data(prima_barra)} UTC: la ricerca parte dal {inizio:%d/%m/%Y}, la prima "
-                  "mezzanotte UTC con i dati")
+    if config["confini"]["inizio"] != inizio_dati(None, inizio_cella, giornata) and prima_barra is not None:
+        quando = f"{inizio:%d/%m/%Y}" if (inizio.hour, inizio.minute) == (0, 0) else _data(inizio)
+        testo += (f"; i dati partono dal {_data(prima_barra)} UTC: la ricerca parte dal {quando}, la prima "
+                  f"{testo_giornata(giornata)} con i dati")
     if len(config["monete"]) > 1:
         testo += "; una moneta più giovane ha solo meno barre"
     return testo
@@ -439,19 +585,34 @@ def _stampa_avanzamento():
     return avanza
 
 
+# (docs/95 §12, K3) Fino a K4 i costi dei CFD non sono nei trade: su un profilo MT5 la cella 1 si ferma qui (_studio).
+FERMO_K4 = ("I costi dei CFD (commissione, spread, swap) arrivano con il lavoro K4: la classifica e la ricerca non "
+            "partono prima.")
+
+
 def _studio(cartella_dati, simboli: list, timeframe: str, orizzonte: int, processi: int, prima, ultima,
-            profilo: dict, inizio=None):
+            profilo: dict, inizio=None, riga: _RigaCheCambia | None = None):
     """Confini, pezzi, indicatori, confini del flusso e config della cella 1 (docs/89 §3 passi 1, 2 e 8), con il
-    profilo di mercato (docs/95) e il campo «inizio»."""
-    from engine.fabbrica.config import (config_standard, confini_standard, controlla_config, controlla_tipi_rimasti,
-                                        soglie_flusso)
+    profilo di mercato (docs/95) e il campo «inizio». (14/12, K3) I confini con la giornata del profilo
+    (livelli.giornata_attiva, dopo profili.imposta_mercato); su un profilo MT5, fino a K4, la tabella dei pezzi, i
+    blocchi tolti e lo stop FERMO_K4."""
+    from engine.fabbrica.config import (blocchi_esclusi, config_standard, confini_standard, controlla_config,
+                                        controlla_tipi_rimasti, soglie_flusso)
     from engine.fabbrica.dati import Confini, carica_pezzi, indicatori_pezzo
-    confini = confini_standard(timeframe, ultima, prima, inizio)
+    from engine.livelli import giornata_attiva
+    from engine.profili import da_mt5
+    confini = confini_standard(timeframe, ultima, prima, inizio, giornata_attiva())
     config = config_standard(simboli, timeframe, processi=int(processi), confini=confini, orizzonte=int(orizzonte))
     try:
         pezzi = carica_pezzi(simboli, timeframe, Confini.da_config(confini), cartella_dati, profilo)
     except (FileNotFoundError, ValueError) as e:
         raise ValueError(f"La cella si ferma: {e}") from e
+    if da_mt5(profilo):                      # via in K4: i costi dei CFD non sono ancora nei trade (docs/95 §12)
+        _pezzi(config, pezzi, _riga_inizio(config, prima, inizio))
+        _blocchi_esclusi(blocchi_esclusi(timeframe, simboli), timeframe)
+        raise ValueError(FERMO_K4)
+    if riga is not None:
+        riga.scrivi("Indicatori e colonne di flusso sul pezzo di ricerca, una moneta alla volta…")
     dfs = {m: indicatori_pezzo(pezzi[m], "ricerca") for m in simboli}
     if profilo["mercato"]["volume_comprato"]["valore"]:
         config = config_standard(simboli, timeframe, processi=int(processi), confini=confini, orizzonte=int(orizzonte),
@@ -475,22 +636,30 @@ def classifica(cartella_dati, profilo: str, simboli: str, timeframe: str, orizzo
     from engine.fabbrica.blocchi import MINUTI_TIMEFRAME
     from engine.fabbrica.config import blocchi_esclusi
     from engine.fabbrica.ricerca import studia
-    from engine.profili import leggi_profilo, profili_disponibili, simboli_da_testo
+    from engine.profili import (MOTIVO_TIMEFRAME_MT5, TIMEFRAME_MT5, da_mt5, imposta_mercato, leggi_profilo,
+                                profili_disponibili, simboli_da_testo)
     if str(profilo).upper() not in profili_disponibili():
         raise ValueError(f"profilo {profilo!r}: usa uno di {', '.join(profili_disponibili())}.")
     attuale = leggi_profilo(profilo)
-    simboli = simboli_da_testo(attuale, simboli)
+    mt5 = da_mt5(attuale)                    # (14/12, K3) i dati da MetaTrader 5 (i CFD) o da ccxt (le crypto)
+    simboli = _simboli_mt5(attuale, simboli) if mt5 else simboli_da_testo(attuale, simboli)
     if timeframe not in MINUTI_TIMEFRAME:
         raise ValueError(f"timeframe {timeframe!r}: usa uno di {list(MINUTI_TIMEFRAME)}.")
+    if mt5 and timeframe not in TIMEFRAME_MT5:
+        raise ValueError(f"timeframe {timeframe}: {MOTIVO_TIMEFRAME_MT5}. Usa uno di {', '.join(TIMEFRAME_MT5)}.")
     if isinstance(orizzonte, bool) or int(orizzonte) != orizzonte or int(orizzonte) < 1:
         raise ValueError(f"H teorico {orizzonte!r}: un numero intero di barre, da 1 in su.")
+    imposta_mercato(attuale)                 # (14/12, K3) giornata e rollover del profilo: i confini dei pezzi li usano
     riga = _RigaCheCambia()
-    dati = {m: aggiorna_dati(cartella_dati, m, timeframe, riga) for m in simboli}
-    _volume_comprato(dati)
+    if mt5:
+        dati = _dati_mt5(cartella_dati, simboli, timeframe, inizio, attuale, riga)
+        riga = _RigaCheCambia()              # la riga dei dati resta («Dati aggiornati al …»): una nuova per il resto
+    else:
+        dati = {m: aggiorna_dati(cartella_dati, m, timeframe, riga) for m in simboli}
+        _volume_comprato(dati)
     prima = min(d["prima_barra"] for d in dati.values() if d["prima_barra"] is not None)
-    riga.scrivi("Indicatori e colonne di flusso sul pezzo di ricerca, una moneta alla volta…")
     config, pezzi, dfs = _studio(cartella_dati, simboli, timeframe, orizzonte, processi, prima,
-                                 min(d["ultima_barra"] for d in dati.values()), attuale, inizio)
+                                 min(d["ultima_barra"] for d in dati.values()), attuale, inizio, riga)
     riga.scrivi("Valori degeneri e classifica dei trigger, una moneta alla volta…")
     st = studia(config, pezzi, cartella_dati, dfs)
     st.cartella_dati, st.esclusi = str(cartella_dati), blocchi_esclusi(timeframe, simboli)
@@ -546,9 +715,12 @@ def _pezzi(config: dict, pezzi, titolo: str = "I tre pezzi (UTC), le stesse date
 def _flusso(config: dict) -> None:
     """(docs/89 §3 passo 8) I confini dei filtri di flusso in una riga, o perché non ci sono."""
     from engine.fabbrica.blocchi import FILTRI_FLUSSO, MOTIVO_SENZA_FLUSSO
+    from engine.fabbrica.config import profilo_lista
+    from engine.profili import motivo_senza_flusso
     b = config["blocchi"]
-    if "FLUSSO_SBIL_BASSO" not in b:
-        _nota(f"Filtri di flusso: non ci sono ({MOTIVO_SENZA_FLUSSO}).")
+    if "FLUSSO_SBIL_BASSO" not in b:                 # (14/12, K3) il motivo del profilo: Bybit, o il broker MT5
+        _nota(f"Filtri di flusso: non ci sono "
+              f"({motivo_senza_flusso(profilo_lista(config['monete'])) or MOTIVO_SENZA_FLUSSO}).")
         return
     v = lambda x: _f(float(x), 3)          # noqa: E731
     confini = pd.DataFrame({

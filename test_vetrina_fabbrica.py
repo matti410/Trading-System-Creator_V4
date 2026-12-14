@@ -36,6 +36,9 @@ from engine.fabbrica.dati import Confini
 from engine.fabbrica.ricerca import FASE_CLASSIFICA, Studio, lancia
 
 warnings.simplefilter("ignore")
+# (14/12, K3) l'Avvio mostra i simboli del broker se MetaTrader 5 è aperto sul PC: la suite non chiede MT5
+from engine import dati_mt5 as _dati_mt5  # noqa: E402
+_dati_mt5.mt5_aperto = lambda: False
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
