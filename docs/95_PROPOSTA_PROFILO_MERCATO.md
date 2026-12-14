@@ -520,7 +520,12 @@ Decisione di Mattia del 13/12; vanno in K1.
 
 Le otto domande di §11 sono decise come il consiglio, tranne la 4, con una correzione. Il prossimo lavoro è K1.
 
-1. **Tipo di conto:** IC Markets **Raw Spread**, server `ICMarketsEU`.
+1. **Tipo di conto:** **Pepperstone Razor, conto in USD**, profilo `PEPPERSTONE_RAZOR` (decisione del 14/12, al posto
+   di IC Markets Raw Spread). Collaudo sul demo, server `PepperstoneUK-Demo` (società inglese). Commissione su forex e
+   oro (XAUUSD): 3,50 $ per lotto per lato (sito Pepperstone, 14/12/2026); confermata da un trade demo da 1 lotto su
+   EURUSD del 14/12: −7,00 $ andata e ritorno. Nessuna commissione su indici. Nomi del broker per la seconda lista:
+   US500, **NAS100** (= USTEC), **GER40** (= DE40). Un conto vero dall'Italia sarà di solito Pepperstone EU (altro
+   server): si rilancia lo script. Dove `docs/95` dice `ICMARKETS_RAW` vale `PEPPERSTONE_RAZOR`.
 2. **Primi simboli:** EURUSD, GBPUSD, USDJPY, NZDUSD, XAUUSD; poi US500, USTEC, DE40.
 3. **Orari diversi in una lista:** nessuna regola in più.
 4. **Spread:** il più alto fra la colonna dei dati e la **mediana** (non la media) dello spread dei tick degli ultimi 20
