@@ -1,0 +1,1037 @@
+{
+  "profilo": "PEPPERSTONE_RAZOR",
+  "data": "14/12/2026",
+  "mercato": {
+    "dati": {
+      "valore": "MT5, server PepperstoneUK-Demo",
+      "fonte": "MT5 account_info (sola lettura)",
+      "data": "14/12/2026"
+    },
+    "ora_barre": {
+      "valore": "A_US_DST (NY+7h)",
+      "fonte": "broker_tz_diagnostic.diagnose_broker_offset su un anno di barre M15 dei forex, match EURUSD 96,2%, GBPUSD 91,5%, USDJPY 87,7%, NZDUSD 96,2%",
+      "data": "14/12/2026"
+    },
+    "giornata": {
+      "valore": "fx",
+      "fonte": "engine/livelli.py, GIORNATA_FX: la giornata finisce alle 17:00 di New York (docs/95 §1)",
+      "data": "14/12/2026"
+    },
+    "rollover": {
+      "valore": [
+        "16:45",
+        "18:00"
+      ],
+      "fonte": "engine/quarantena.py, ROLLOVER_DEFAULT (docs/11): 16:45–18:00 New York",
+      "data": "14/12/2026"
+    },
+    "volume_comprato": {
+      "valore": false,
+      "fonte": "MT5 non dà il volume comprato a mercato (docs/95 §5)",
+      "data": "14/12/2026"
+    },
+    "tenuta": {
+      "valore": "swap",
+      "fonte": "MT5: lo swap di ogni simbolo (docs/95 §4)",
+      "data": "14/12/2026"
+    },
+    "solo_long": {
+      "valore": false,
+      "fonte": "CFD: long e short",
+      "data": "14/12/2026"
+    },
+    "lista_base": {
+      "valore": [
+        "EURUSD",
+        "GBPUSD",
+        "USDJPY",
+        "NZDUSD",
+        "XAUUSD"
+      ],
+      "fonte": "decisione di Mattia del 13/12/2026 (docs/95 §14, voce 2)",
+      "data": "14/12/2026"
+    },
+    "commissione_lotto_lato": {
+      "valore": {
+        "forex": 3.5,
+        "metalli": 3.5,
+        "indici": 0.0
+      },
+      "fonte": "pepperstone.com, pagine «pricing» e «trade gold on razor», 14/12/2026: 3,50 $ per lotto per lato su forex e oro, sotto 1 lotto in proporzione; trade demo da 1 lotto su EURUSD del 14/12/2026: −7,00 $ andata e ritorno",
+      "data": "14/12/2026",
+      "nota": "in dollari (valuta del conto); indici: non previsto su Razor (0); controllo sui deal del conto: forex: torna (deal EURUSD del 14/12/2026, 1,00 lotti, 3,50 $); metalli: torna (deal XAUUSD del 14/12/2026, 1,00 lotti, 3,50 $); indici: nessun deal da controllare"
+    },
+    "broker": {
+      "valore": "Pepperstone",
+      "fonte": "decisione di Mattia del 14/12/2026 (docs/95 §14, voce 1)",
+      "data": "14/12/2026"
+    },
+    "tipo_conto": {
+      "valore": "Razor",
+      "fonte": "decisione di Mattia del 14/12/2026 (docs/95 §14, voce 1)",
+      "data": "14/12/2026"
+    },
+    "valuta_conto": {
+      "valore": "USD",
+      "fonte": "file a mano e MT5 account_info",
+      "data": "14/12/2026"
+    },
+    "server": {
+      "valore": "PepperstoneUK-Demo",
+      "fonte": "file a mano e MT5 account_info",
+      "data": "14/12/2026"
+    }
+  },
+  "simboli": {
+    "PEPPERSTONE_RAZOR_EURUSD": {
+      "corto": "EURUSD",
+      "categoria": {
+        "valore": "forex",
+        "fonte": "file a mano, «simboli»",
+        "data": "14/12/2026"
+      },
+      "valuta": {
+        "valore": "USD",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): currency_profit",
+        "data": "14/12/2026",
+        "nota": "valuta di profitto"
+      },
+      "valute": {
+        "valore": {
+          "base": "EUR",
+          "profitto": "USD",
+          "margine": "EUR"
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): currency_base, _profit, _margin",
+        "data": "14/12/2026"
+      },
+      "contratto": {
+        "valore": 100000.0,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_contract_size",
+        "data": "14/12/2026",
+        "nota": "unità di contratto per 1 lotto"
+      },
+      "cifre": {
+        "valore": 5,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): digits",
+        "data": "14/12/2026"
+      },
+      "passo": {
+        "valore": 1e-05,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_size",
+        "data": "14/12/2026",
+        "nota": "il passo di prezzo (punto MT5)"
+      },
+      "valore_passo": {
+        "valore": 1.0,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_value",
+        "data": "14/12/2026",
+        "nota": "in USD per 1 lotto, al cambio del giorno"
+      },
+      "lotti": {
+        "valore": {
+          "minimo": 0.01,
+          "passo": 0.01,
+          "massimo": 100.0
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): volume_min, _step, _max",
+        "data": "14/12/2026"
+      },
+      "leva": {
+        "valore": 30,
+        "fonte": "ESMA, decisione (UE) 2018/796, e FCA, PS19/18 (leve massime retail: 30 coppie principali; 20 altre coppie, oro e indici principali); lo schema di engine/simboli.py, tabella LEVA (decisione di Mattia del 16/10/2026; docs/95 §14, voce 6)",
+        "data": "14/12/2026",
+        "nota": "leva massima retail della categoria"
+      },
+      "commissione_pct_lato": {
+        "valore": 0.0,
+        "fonte": "pepperstone.com, pagina «pricing», 14/12/2026: sui CFD Razor la commissione è per lotto, non in % del controvalore",
+        "data": "14/12/2026",
+        "nota": "non previsto"
+      },
+      "spread_passi": {
+        "valore": 0.0,
+        "fonte": "MT5 copy_ticks_range, server PepperstoneUK-Demo: mediana di ask − bid su 2.478.898 tick, 20 giorni di mercato dal 20/11/2026 al 12/12/2026",
+        "data": "14/12/2026",
+        "nota": "il pavimento dello spread: per ogni barra vale il più alto fra la colonna spread dei dati e questo valore (docs/95 §4, decisione 4)"
+      },
+      "swap": {
+        "valore": {
+          "modo": "punti",
+          "long": 7.61e-05,
+          "short": -1.99e-05,
+          "unita": "prezzo per unità di contratto, a notte (swap × punto)",
+          "triplo": "mercoledì",
+          "mt5": {
+            "swap_mode": 1,
+            "swap_long": -7.61,
+            "swap_short": 1.99,
+            "swap_rollover3days": 3
+          }
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): swap_long, swap_short, swap_mode, swap_rollover3days",
+        "data": "14/12/2026",
+        "nota": "+ = pagato; lo swap di oggi, usato su tutta la storia (docs/95 §4, decisione 5)"
+      },
+      "calcolo": {
+        "valore": "forex senza leva",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_calc_mode",
+        "data": "14/12/2026"
+      },
+      "margine": {
+        "valore": {
+          "iniziale": 0.0,
+          "mantenimento": 0.0,
+          "coperto": 100000.0
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): margin_initial, _maintenance, _hedged",
+        "data": "14/12/2026",
+        "nota": "0 = MT5 lo calcola dal tipo di calcolo e dalla leva"
+      },
+      "cambio_dollari": {
+        "valore": null,
+        "fonte": "la valuta di profitto e i simboli da compilare (docs/95 §4)",
+        "data": "14/12/2026",
+        "nota": "null: già in dollari; inverso: si usa 1 ÷ prezzo"
+      },
+      "pausa_tipica": {
+        "valore": "nessuna",
+        "fonte": "MT5 copy_rates_range, un anno di barre M15 (scarica_dati.pause)",
+        "data": "14/12/2026",
+        "nota": "la chiusura regolare più frequente, in ora di New York"
+      }
+    },
+    "PEPPERSTONE_RAZOR_GBPUSD": {
+      "corto": "GBPUSD",
+      "categoria": {
+        "valore": "forex",
+        "fonte": "file a mano, «simboli»",
+        "data": "14/12/2026"
+      },
+      "valuta": {
+        "valore": "USD",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): currency_profit",
+        "data": "14/12/2026",
+        "nota": "valuta di profitto"
+      },
+      "valute": {
+        "valore": {
+          "base": "GBP",
+          "profitto": "USD",
+          "margine": "GBP"
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): currency_base, _profit, _margin",
+        "data": "14/12/2026"
+      },
+      "contratto": {
+        "valore": 100000.0,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_contract_size",
+        "data": "14/12/2026",
+        "nota": "unità di contratto per 1 lotto"
+      },
+      "cifre": {
+        "valore": 5,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): digits",
+        "data": "14/12/2026"
+      },
+      "passo": {
+        "valore": 1e-05,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_size",
+        "data": "14/12/2026",
+        "nota": "il passo di prezzo (punto MT5)"
+      },
+      "valore_passo": {
+        "valore": 1.0,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_value",
+        "data": "14/12/2026",
+        "nota": "in USD per 1 lotto, al cambio del giorno"
+      },
+      "lotti": {
+        "valore": {
+          "minimo": 0.01,
+          "passo": 0.01,
+          "massimo": 100.0
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): volume_min, _step, _max",
+        "data": "14/12/2026"
+      },
+      "leva": {
+        "valore": 30,
+        "fonte": "ESMA, decisione (UE) 2018/796, e FCA, PS19/18 (leve massime retail: 30 coppie principali; 20 altre coppie, oro e indici principali); lo schema di engine/simboli.py, tabella LEVA (decisione di Mattia del 16/10/2026; docs/95 §14, voce 6)",
+        "data": "14/12/2026",
+        "nota": "leva massima retail della categoria"
+      },
+      "commissione_pct_lato": {
+        "valore": 0.0,
+        "fonte": "pepperstone.com, pagina «pricing», 14/12/2026: sui CFD Razor la commissione è per lotto, non in % del controvalore",
+        "data": "14/12/2026",
+        "nota": "non previsto"
+      },
+      "spread_passi": {
+        "valore": 2.0,
+        "fonte": "MT5 copy_ticks_range, server PepperstoneUK-Demo: mediana di ask − bid su 3.051.655 tick, 20 giorni di mercato dal 20/11/2026 al 12/12/2026",
+        "data": "14/12/2026",
+        "nota": "il pavimento dello spread: per ogni barra vale il più alto fra la colonna spread dei dati e questo valore (docs/95 §4, decisione 4)"
+      },
+      "swap": {
+        "valore": {
+          "modo": "punti",
+          "long": 3.48e-05,
+          "short": 1.62e-05,
+          "unita": "prezzo per unità di contratto, a notte (swap × punto)",
+          "triplo": "mercoledì",
+          "mt5": {
+            "swap_mode": 1,
+            "swap_long": -3.48,
+            "swap_short": -1.62,
+            "swap_rollover3days": 3
+          }
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): swap_long, swap_short, swap_mode, swap_rollover3days",
+        "data": "14/12/2026",
+        "nota": "+ = pagato; lo swap di oggi, usato su tutta la storia (docs/95 §4, decisione 5)"
+      },
+      "calcolo": {
+        "valore": "forex senza leva",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_calc_mode",
+        "data": "14/12/2026"
+      },
+      "margine": {
+        "valore": {
+          "iniziale": 0.0,
+          "mantenimento": 0.0,
+          "coperto": 100000.0
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): margin_initial, _maintenance, _hedged",
+        "data": "14/12/2026",
+        "nota": "0 = MT5 lo calcola dal tipo di calcolo e dalla leva"
+      },
+      "cambio_dollari": {
+        "valore": null,
+        "fonte": "la valuta di profitto e i simboli da compilare (docs/95 §4)",
+        "data": "14/12/2026",
+        "nota": "null: già in dollari; inverso: si usa 1 ÷ prezzo"
+      },
+      "pausa_tipica": {
+        "valore": "nessuna",
+        "fonte": "MT5 copy_rates_range, un anno di barre M15 (scarica_dati.pause)",
+        "data": "14/12/2026",
+        "nota": "la chiusura regolare più frequente, in ora di New York"
+      }
+    },
+    "PEPPERSTONE_RAZOR_USDJPY": {
+      "corto": "USDJPY",
+      "categoria": {
+        "valore": "forex",
+        "fonte": "file a mano, «simboli»",
+        "data": "14/12/2026"
+      },
+      "valuta": {
+        "valore": "JPY",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): currency_profit",
+        "data": "14/12/2026",
+        "nota": "valuta di profitto"
+      },
+      "valute": {
+        "valore": {
+          "base": "USD",
+          "profitto": "JPY",
+          "margine": "USD"
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): currency_base, _profit, _margin",
+        "data": "14/12/2026"
+      },
+      "contratto": {
+        "valore": 100000.0,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_contract_size",
+        "data": "14/12/2026",
+        "nota": "unità di contratto per 1 lotto"
+      },
+      "cifre": {
+        "valore": 3,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): digits",
+        "data": "14/12/2026"
+      },
+      "passo": {
+        "valore": 0.001,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_size",
+        "data": "14/12/2026",
+        "nota": "il passo di prezzo (punto MT5)"
+      },
+      "valore_passo": {
+        "valore": 0.617775883265,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_value",
+        "data": "14/12/2026",
+        "nota": "in USD per 1 lotto, al cambio del giorno"
+      },
+      "lotti": {
+        "valore": {
+          "minimo": 0.01,
+          "passo": 0.01,
+          "massimo": 100.0
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): volume_min, _step, _max",
+        "data": "14/12/2026"
+      },
+      "leva": {
+        "valore": 30,
+        "fonte": "ESMA, decisione (UE) 2018/796, e FCA, PS19/18 (leve massime retail: 30 coppie principali; 20 altre coppie, oro e indici principali); lo schema di engine/simboli.py, tabella LEVA (decisione di Mattia del 16/10/2026; docs/95 §14, voce 6)",
+        "data": "14/12/2026",
+        "nota": "leva massima retail della categoria"
+      },
+      "commissione_pct_lato": {
+        "valore": 0.0,
+        "fonte": "pepperstone.com, pagina «pricing», 14/12/2026: sui CFD Razor la commissione è per lotto, non in % del controvalore",
+        "data": "14/12/2026",
+        "nota": "non previsto"
+      },
+      "spread_passi": {
+        "valore": 2.0,
+        "fonte": "MT5 copy_ticks_range, server PepperstoneUK-Demo: mediana di ask − bid su 3.027.356 tick, 20 giorni di mercato dal 20/11/2026 al 12/12/2026",
+        "data": "14/12/2026",
+        "nota": "il pavimento dello spread: per ogni barra vale il più alto fra la colonna spread dei dati e questo valore (docs/95 §4, decisione 4)"
+      },
+      "swap": {
+        "valore": {
+          "modo": "punti",
+          "long": -0.00427,
+          "short": 0.01741,
+          "unita": "prezzo per unità di contratto, a notte (swap × punto)",
+          "triplo": "mercoledì",
+          "mt5": {
+            "swap_mode": 1,
+            "swap_long": 4.27,
+            "swap_short": -17.41,
+            "swap_rollover3days": 3
+          }
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): swap_long, swap_short, swap_mode, swap_rollover3days",
+        "data": "14/12/2026",
+        "nota": "+ = pagato; lo swap di oggi, usato su tutta la storia (docs/95 §4, decisione 5)"
+      },
+      "calcolo": {
+        "valore": "forex senza leva",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_calc_mode",
+        "data": "14/12/2026"
+      },
+      "margine": {
+        "valore": {
+          "iniziale": 0.0,
+          "mantenimento": 0.0,
+          "coperto": 100000.0
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): margin_initial, _maintenance, _hedged",
+        "data": "14/12/2026",
+        "nota": "0 = MT5 lo calcola dal tipo di calcolo e dalla leva"
+      },
+      "cambio_dollari": {
+        "valore": {
+          "simbolo": "USDJPY",
+          "inverso": true
+        },
+        "fonte": "la valuta di profitto e i simboli da compilare (docs/95 §4)",
+        "data": "14/12/2026",
+        "nota": "null: già in dollari; inverso: si usa 1 ÷ prezzo"
+      },
+      "pausa_tipica": {
+        "valore": "nessuna",
+        "fonte": "MT5 copy_rates_range, un anno di barre M15 (scarica_dati.pause)",
+        "data": "14/12/2026",
+        "nota": "la chiusura regolare più frequente, in ora di New York"
+      }
+    },
+    "PEPPERSTONE_RAZOR_NZDUSD": {
+      "corto": "NZDUSD",
+      "categoria": {
+        "valore": "forex",
+        "fonte": "file a mano, «simboli»",
+        "data": "14/12/2026"
+      },
+      "valuta": {
+        "valore": "USD",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): currency_profit",
+        "data": "14/12/2026",
+        "nota": "valuta di profitto"
+      },
+      "valute": {
+        "valore": {
+          "base": "NZD",
+          "profitto": "USD",
+          "margine": "NZD"
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): currency_base, _profit, _margin",
+        "data": "14/12/2026"
+      },
+      "contratto": {
+        "valore": 100000.0,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_contract_size",
+        "data": "14/12/2026",
+        "nota": "unità di contratto per 1 lotto"
+      },
+      "cifre": {
+        "valore": 5,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): digits",
+        "data": "14/12/2026"
+      },
+      "passo": {
+        "valore": 1e-05,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_size",
+        "data": "14/12/2026",
+        "nota": "il passo di prezzo (punto MT5)"
+      },
+      "valore_passo": {
+        "valore": 1.0,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_value",
+        "data": "14/12/2026",
+        "nota": "in USD per 1 lotto, al cambio del giorno"
+      },
+      "lotti": {
+        "valore": {
+          "minimo": 0.01,
+          "passo": 0.01,
+          "massimo": 100.0
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): volume_min, _step, _max",
+        "data": "14/12/2026"
+      },
+      "leva": {
+        "valore": 20,
+        "fonte": "ESMA, decisione (UE) 2018/796, e FCA, PS19/18 (leve massime retail: 30 coppie principali; 20 altre coppie, oro e indici principali); lo schema di engine/simboli.py, tabella LEVA (decisione di Mattia del 16/10/2026; docs/95 §14, voce 6)",
+        "data": "14/12/2026",
+        "nota": "leva massima retail della categoria"
+      },
+      "commissione_pct_lato": {
+        "valore": 0.0,
+        "fonte": "pepperstone.com, pagina «pricing», 14/12/2026: sui CFD Razor la commissione è per lotto, non in % del controvalore",
+        "data": "14/12/2026",
+        "nota": "non previsto"
+      },
+      "spread_passi": {
+        "valore": 2.0,
+        "fonte": "MT5 copy_ticks_range, server PepperstoneUK-Demo: mediana di ask − bid su 1.526.922 tick, 20 giorni di mercato dal 20/11/2026 al 12/12/2026",
+        "data": "14/12/2026",
+        "nota": "il pavimento dello spread: per ogni barra vale il più alto fra la colonna spread dei dati e questo valore (docs/95 §4, decisione 4)"
+      },
+      "swap": {
+        "valore": {
+          "modo": "punti",
+          "long": 3.09e-05,
+          "short": -6e-06,
+          "unita": "prezzo per unità di contratto, a notte (swap × punto)",
+          "triplo": "mercoledì",
+          "mt5": {
+            "swap_mode": 1,
+            "swap_long": -3.09,
+            "swap_short": 0.6,
+            "swap_rollover3days": 3
+          }
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): swap_long, swap_short, swap_mode, swap_rollover3days",
+        "data": "14/12/2026",
+        "nota": "+ = pagato; lo swap di oggi, usato su tutta la storia (docs/95 §4, decisione 5)"
+      },
+      "calcolo": {
+        "valore": "forex senza leva",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_calc_mode",
+        "data": "14/12/2026"
+      },
+      "margine": {
+        "valore": {
+          "iniziale": 0.0,
+          "mantenimento": 0.0,
+          "coperto": 100000.0
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): margin_initial, _maintenance, _hedged",
+        "data": "14/12/2026",
+        "nota": "0 = MT5 lo calcola dal tipo di calcolo e dalla leva"
+      },
+      "cambio_dollari": {
+        "valore": null,
+        "fonte": "la valuta di profitto e i simboli da compilare (docs/95 §4)",
+        "data": "14/12/2026",
+        "nota": "null: già in dollari; inverso: si usa 1 ÷ prezzo"
+      },
+      "pausa_tipica": {
+        "valore": "nessuna",
+        "fonte": "MT5 copy_rates_range, un anno di barre M15 (scarica_dati.pause)",
+        "data": "14/12/2026",
+        "nota": "la chiusura regolare più frequente, in ora di New York"
+      }
+    },
+    "PEPPERSTONE_RAZOR_XAUUSD": {
+      "corto": "XAUUSD",
+      "categoria": {
+        "valore": "metalli",
+        "fonte": "file a mano, «simboli»",
+        "data": "14/12/2026"
+      },
+      "valuta": {
+        "valore": "USD",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): currency_profit",
+        "data": "14/12/2026",
+        "nota": "valuta di profitto"
+      },
+      "valute": {
+        "valore": {
+          "base": "XAU",
+          "profitto": "USD",
+          "margine": "XAU"
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): currency_base, _profit, _margin",
+        "data": "14/12/2026"
+      },
+      "contratto": {
+        "valore": 100.0,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_contract_size",
+        "data": "14/12/2026",
+        "nota": "unità di contratto per 1 lotto"
+      },
+      "cifre": {
+        "valore": 2,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): digits",
+        "data": "14/12/2026"
+      },
+      "passo": {
+        "valore": 0.01,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_size",
+        "data": "14/12/2026",
+        "nota": "il passo di prezzo (punto MT5)"
+      },
+      "valore_passo": {
+        "valore": 1.0,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_value",
+        "data": "14/12/2026",
+        "nota": "in USD per 1 lotto, al cambio del giorno"
+      },
+      "lotti": {
+        "valore": {
+          "minimo": 0.01,
+          "passo": 0.01,
+          "massimo": 50.0
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): volume_min, _step, _max",
+        "data": "14/12/2026"
+      },
+      "leva": {
+        "valore": 20,
+        "fonte": "ESMA, decisione (UE) 2018/796, e FCA, PS19/18 (leve massime retail: 30 coppie principali; 20 altre coppie, oro e indici principali); lo schema di engine/simboli.py, tabella LEVA (decisione di Mattia del 16/10/2026; docs/95 §14, voce 6)",
+        "data": "14/12/2026",
+        "nota": "leva massima retail della categoria"
+      },
+      "commissione_pct_lato": {
+        "valore": 0.0,
+        "fonte": "pepperstone.com, pagina «pricing», 14/12/2026: sui CFD Razor la commissione è per lotto, non in % del controvalore",
+        "data": "14/12/2026",
+        "nota": "non previsto"
+      },
+      "spread_passi": {
+        "valore": 12.0,
+        "fonte": "MT5 copy_ticks_range, server PepperstoneUK-Demo: mediana di ask − bid su 5.364.675 tick, 20 giorni di mercato dal 19/11/2026 al 12/12/2026",
+        "data": "14/12/2026",
+        "nota": "il pavimento dello spread: per ogni barra vale il più alto fra la colonna spread dei dati e questo valore (docs/95 §4, decisione 4)"
+      },
+      "swap": {
+        "valore": {
+          "modo": "punti",
+          "long": 0.7581,
+          "short": -0.2329,
+          "unita": "prezzo per unità di contratto, a notte (swap × punto)",
+          "triplo": "mercoledì",
+          "mt5": {
+            "swap_mode": 1,
+            "swap_long": -75.81,
+            "swap_short": 23.29,
+            "swap_rollover3days": 3
+          }
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): swap_long, swap_short, swap_mode, swap_rollover3days",
+        "data": "14/12/2026",
+        "nota": "+ = pagato; lo swap di oggi, usato su tutta la storia (docs/95 §4, decisione 5)"
+      },
+      "calcolo": {
+        "valore": "forex senza leva",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_calc_mode",
+        "data": "14/12/2026"
+      },
+      "margine": {
+        "valore": {
+          "iniziale": 0.0,
+          "mantenimento": 0.0,
+          "coperto": 100.0
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): margin_initial, _maintenance, _hedged",
+        "data": "14/12/2026",
+        "nota": "0 = MT5 lo calcola dal tipo di calcolo e dalla leva"
+      },
+      "cambio_dollari": {
+        "valore": null,
+        "fonte": "la valuta di profitto e i simboli da compilare (docs/95 §4)",
+        "data": "14/12/2026",
+        "nota": "null: già in dollari; inverso: si usa 1 ÷ prezzo"
+      },
+      "pausa_tipica": {
+        "valore": "17:00-18:00 NY",
+        "fonte": "MT5 copy_rates_range, un anno di barre M15 (scarica_dati.pause)",
+        "data": "14/12/2026",
+        "nota": "la chiusura regolare più frequente, in ora di New York"
+      }
+    },
+    "PEPPERSTONE_RAZOR_US500": {
+      "corto": "US500",
+      "categoria": {
+        "valore": "indici",
+        "fonte": "file a mano, «simboli»",
+        "data": "14/12/2026"
+      },
+      "valuta": {
+        "valore": "USD",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): currency_profit",
+        "data": "14/12/2026",
+        "nota": "valuta di profitto"
+      },
+      "valute": {
+        "valore": {
+          "base": "USD",
+          "profitto": "USD",
+          "margine": "USD"
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): currency_base, _profit, _margin",
+        "data": "14/12/2026"
+      },
+      "contratto": {
+        "valore": 1.0,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_contract_size",
+        "data": "14/12/2026",
+        "nota": "unità di contratto per 1 lotto"
+      },
+      "cifre": {
+        "valore": 1,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): digits",
+        "data": "14/12/2026"
+      },
+      "passo": {
+        "valore": 0.1,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_size",
+        "data": "14/12/2026",
+        "nota": "il passo di prezzo (punto MT5)"
+      },
+      "valore_passo": {
+        "valore": 0.1,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_value",
+        "data": "14/12/2026",
+        "nota": "in USD per 1 lotto, al cambio del giorno"
+      },
+      "lotti": {
+        "valore": {
+          "minimo": 0.1,
+          "passo": 0.1,
+          "massimo": 500.0
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): volume_min, _step, _max",
+        "data": "14/12/2026"
+      },
+      "leva": {
+        "valore": 20,
+        "fonte": "ESMA, decisione (UE) 2018/796, e FCA, PS19/18 (leve massime retail: 30 coppie principali; 20 altre coppie, oro e indici principali); lo schema di engine/simboli.py, tabella LEVA (decisione di Mattia del 16/10/2026; docs/95 §14, voce 6)",
+        "data": "14/12/2026",
+        "nota": "leva massima retail della categoria"
+      },
+      "commissione_pct_lato": {
+        "valore": 0.0,
+        "fonte": "pepperstone.com, pagina «pricing», 14/12/2026: sui CFD Razor la commissione è per lotto, non in % del controvalore",
+        "data": "14/12/2026",
+        "nota": "non previsto"
+      },
+      "spread_passi": {
+        "valore": 4.0,
+        "fonte": "MT5 copy_ticks_range, server PepperstoneUK-Demo: mediana di ask − bid su 3.283.533 tick, 20 giorni di mercato dal 19/11/2026 al 12/12/2026",
+        "data": "14/12/2026",
+        "nota": "il pavimento dello spread: per ogni barra vale il più alto fra la colonna spread dei dati e questo valore (docs/95 §4, decisione 4)"
+      },
+      "swap": {
+        "valore": {
+          "modo": "interesse",
+          "long": 0.0644,
+          "short": -0.0144,
+          "unita": "frazione del prezzo all'anno; a notte: prezzo × valore ÷ 360",
+          "triplo": "venerdì",
+          "mt5": {
+            "swap_mode": 5,
+            "swap_long": -6.44,
+            "swap_short": 1.44,
+            "swap_rollover3days": 5
+          }
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): swap_long, swap_short, swap_mode, swap_rollover3days",
+        "data": "14/12/2026",
+        "nota": "+ = pagato; lo swap di oggi, usato su tutta la storia (docs/95 §4, decisione 5)"
+      },
+      "calcolo": {
+        "valore": "CFD",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_calc_mode",
+        "data": "14/12/2026"
+      },
+      "margine": {
+        "valore": {
+          "iniziale": 0.0,
+          "mantenimento": 0.0,
+          "coperto": 1.0
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): margin_initial, _maintenance, _hedged",
+        "data": "14/12/2026",
+        "nota": "0 = MT5 lo calcola dal tipo di calcolo e dalla leva"
+      },
+      "cambio_dollari": {
+        "valore": null,
+        "fonte": "la valuta di profitto e i simboli da compilare (docs/95 §4)",
+        "data": "14/12/2026",
+        "nota": "null: già in dollari; inverso: si usa 1 ÷ prezzo"
+      },
+      "pausa_tipica": {
+        "valore": "17:00-18:00 NY",
+        "fonte": "MT5 copy_rates_range, un anno di barre M15 (scarica_dati.pause)",
+        "data": "14/12/2026",
+        "nota": "la chiusura regolare più frequente, in ora di New York"
+      }
+    },
+    "PEPPERSTONE_RAZOR_NAS100": {
+      "corto": "NAS100",
+      "categoria": {
+        "valore": "indici",
+        "fonte": "file a mano, «simboli»",
+        "data": "14/12/2026"
+      },
+      "valuta": {
+        "valore": "USD",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): currency_profit",
+        "data": "14/12/2026",
+        "nota": "valuta di profitto"
+      },
+      "valute": {
+        "valore": {
+          "base": "USD",
+          "profitto": "USD",
+          "margine": "USD"
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): currency_base, _profit, _margin",
+        "data": "14/12/2026"
+      },
+      "contratto": {
+        "valore": 1.0,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_contract_size",
+        "data": "14/12/2026",
+        "nota": "unità di contratto per 1 lotto"
+      },
+      "cifre": {
+        "valore": 1,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): digits",
+        "data": "14/12/2026"
+      },
+      "passo": {
+        "valore": 0.1,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_size",
+        "data": "14/12/2026",
+        "nota": "il passo di prezzo (punto MT5)"
+      },
+      "valore_passo": {
+        "valore": 0.1,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_value",
+        "data": "14/12/2026",
+        "nota": "in USD per 1 lotto, al cambio del giorno"
+      },
+      "lotti": {
+        "valore": {
+          "minimo": 0.1,
+          "passo": 0.1,
+          "massimo": 100.0
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): volume_min, _step, _max",
+        "data": "14/12/2026"
+      },
+      "leva": {
+        "valore": 20,
+        "fonte": "ESMA, decisione (UE) 2018/796, e FCA, PS19/18 (leve massime retail: 30 coppie principali; 20 altre coppie, oro e indici principali); lo schema di engine/simboli.py, tabella LEVA (decisione di Mattia del 16/10/2026; docs/95 §14, voce 6)",
+        "data": "14/12/2026",
+        "nota": "leva massima retail della categoria"
+      },
+      "commissione_pct_lato": {
+        "valore": 0.0,
+        "fonte": "pepperstone.com, pagina «pricing», 14/12/2026: sui CFD Razor la commissione è per lotto, non in % del controvalore",
+        "data": "14/12/2026",
+        "nota": "non previsto"
+      },
+      "spread_passi": {
+        "valore": 10.0,
+        "fonte": "MT5 copy_ticks_range, server PepperstoneUK-Demo: mediana di ask − bid su 5.732.573 tick, 20 giorni di mercato dal 19/11/2026 al 12/12/2026",
+        "data": "14/12/2026",
+        "nota": "il pavimento dello spread: per ogni barra vale il più alto fra la colonna spread dei dati e questo valore (docs/95 §4, decisione 4)"
+      },
+      "swap": {
+        "valore": {
+          "modo": "interesse",
+          "long": 0.0644,
+          "short": -0.0144,
+          "unita": "frazione del prezzo all'anno; a notte: prezzo × valore ÷ 360",
+          "triplo": "venerdì",
+          "mt5": {
+            "swap_mode": 5,
+            "swap_long": -6.44,
+            "swap_short": 1.44,
+            "swap_rollover3days": 5
+          }
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): swap_long, swap_short, swap_mode, swap_rollover3days",
+        "data": "14/12/2026",
+        "nota": "+ = pagato; lo swap di oggi, usato su tutta la storia (docs/95 §4, decisione 5)"
+      },
+      "calcolo": {
+        "valore": "CFD",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_calc_mode",
+        "data": "14/12/2026"
+      },
+      "margine": {
+        "valore": {
+          "iniziale": 0.0,
+          "mantenimento": 0.0,
+          "coperto": 1.0
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): margin_initial, _maintenance, _hedged",
+        "data": "14/12/2026",
+        "nota": "0 = MT5 lo calcola dal tipo di calcolo e dalla leva"
+      },
+      "cambio_dollari": {
+        "valore": null,
+        "fonte": "la valuta di profitto e i simboli da compilare (docs/95 §4)",
+        "data": "14/12/2026",
+        "nota": "null: già in dollari; inverso: si usa 1 ÷ prezzo"
+      },
+      "pausa_tipica": {
+        "valore": "17:00-18:00 NY",
+        "fonte": "MT5 copy_rates_range, un anno di barre M15 (scarica_dati.pause)",
+        "data": "14/12/2026",
+        "nota": "la chiusura regolare più frequente, in ora di New York"
+      }
+    },
+    "PEPPERSTONE_RAZOR_GER40": {
+      "corto": "GER40",
+      "categoria": {
+        "valore": "indici",
+        "fonte": "file a mano, «simboli»",
+        "data": "14/12/2026"
+      },
+      "valuta": {
+        "valore": "EUR",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): currency_profit",
+        "data": "14/12/2026",
+        "nota": "valuta di profitto"
+      },
+      "valute": {
+        "valore": {
+          "base": "EUR",
+          "profitto": "EUR",
+          "margine": "EUR"
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): currency_base, _profit, _margin",
+        "data": "14/12/2026"
+      },
+      "contratto": {
+        "valore": 1.0,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_contract_size",
+        "data": "14/12/2026",
+        "nota": "unità di contratto per 1 lotto"
+      },
+      "cifre": {
+        "valore": 1,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): digits",
+        "data": "14/12/2026"
+      },
+      "passo": {
+        "valore": 0.1,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_size",
+        "data": "14/12/2026",
+        "nota": "il passo di prezzo (punto MT5)"
+      },
+      "valore_passo": {
+        "valore": 0.107576,
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_tick_value",
+        "data": "14/12/2026",
+        "nota": "in USD per 1 lotto, al cambio del giorno"
+      },
+      "lotti": {
+        "valore": {
+          "minimo": 0.1,
+          "passo": 0.1,
+          "massimo": 100.0
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): volume_min, _step, _max",
+        "data": "14/12/2026"
+      },
+      "leva": {
+        "valore": 20,
+        "fonte": "ESMA, decisione (UE) 2018/796, e FCA, PS19/18 (leve massime retail: 30 coppie principali; 20 altre coppie, oro e indici principali); lo schema di engine/simboli.py, tabella LEVA (decisione di Mattia del 16/10/2026; docs/95 §14, voce 6)",
+        "data": "14/12/2026",
+        "nota": "leva massima retail della categoria"
+      },
+      "commissione_pct_lato": {
+        "valore": 0.0,
+        "fonte": "pepperstone.com, pagina «pricing», 14/12/2026: sui CFD Razor la commissione è per lotto, non in % del controvalore",
+        "data": "14/12/2026",
+        "nota": "non previsto"
+      },
+      "spread_passi": {
+        "valore": 9.0,
+        "fonte": "MT5 copy_ticks_range, server PepperstoneUK-Demo: mediana di ask − bid su 2.775.447 tick, 20 giorni di mercato dal 20/11/2026 al 12/12/2026",
+        "data": "14/12/2026",
+        "nota": "il pavimento dello spread: per ogni barra vale il più alto fra la colonna spread dei dati e questo valore (docs/95 §4, decisione 4)"
+      },
+      "swap": {
+        "valore": {
+          "modo": "interesse",
+          "long": 0.0494,
+          "short": 0.0006,
+          "unita": "frazione del prezzo all'anno; a notte: prezzo × valore ÷ 360",
+          "triplo": "venerdì",
+          "mt5": {
+            "swap_mode": 5,
+            "swap_long": -4.94,
+            "swap_short": -0.06,
+            "swap_rollover3days": 5
+          }
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): swap_long, swap_short, swap_mode, swap_rollover3days",
+        "data": "14/12/2026",
+        "nota": "+ = pagato; lo swap di oggi, usato su tutta la storia (docs/95 §4, decisione 5)"
+      },
+      "calcolo": {
+        "valore": "CFD",
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): trade_calc_mode",
+        "data": "14/12/2026"
+      },
+      "margine": {
+        "valore": {
+          "iniziale": 0.0,
+          "mantenimento": 0.0,
+          "coperto": 1.0
+        },
+        "fonte": "MT5 symbol_info, server PepperstoneUK-Demo (sola lettura): margin_initial, _maintenance, _hedged",
+        "data": "14/12/2026",
+        "nota": "0 = MT5 lo calcola dal tipo di calcolo e dalla leva"
+      },
+      "cambio_dollari": {
+        "valore": {
+          "simbolo": "EURUSD",
+          "inverso": false
+        },
+        "fonte": "la valuta di profitto e i simboli da compilare (docs/95 §4)",
+        "data": "14/12/2026",
+        "nota": "null: già in dollari; inverso: si usa 1 ÷ prezzo"
+      },
+      "pausa_tipica": {
+        "valore": "16:00-20:15 NY",
+        "fonte": "MT5 copy_rates_range, un anno di barre M15 (scarica_dati.pause)",
+        "data": "14/12/2026",
+        "nota": "la chiusura regolare più frequente, in ora di New York"
+      }
+    }
+  }
+}
