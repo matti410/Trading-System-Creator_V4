@@ -57,6 +57,11 @@ SIMBOLI = {
     "USTEC":  ("indici",  1.0,    1.0,       "USD", 2),
     "DE40":   ("indici",  1.0,    1.0,       "EUR", 2),
     "BTCUSD": ("crypto",  1.0,    1.0,       "USD", 2),
+    # 14/12/2026 (docs/95 §14, lavoro K2): i nomi di Pepperstone per il profilo PEPPERSTONE_RAZOR, NAS100 = USTEC e
+    # GER40 = DE40. Pip 1,0 come US500 e DE40; contratto, valuta e cifre letti con MetaTrader5.symbol_info() in sola
+    # lettura il 14/12/2026, server PepperstoneUK-Demo, conto in USD.
+    "NAS100": ("indici",  1.0,    1.0,       "USD", 1),
+    "GER40":  ("indici",  1.0,    1.0,       "EUR", 1),
 }
 
 
@@ -166,6 +171,8 @@ LOTTI = {
     "USTEC":  (0.1,  0.1,  250.0),
     "DE40":   (0.1,  0.1,  250.0),
     "BTCUSD": (0.01, 0.01, 10.0),
+    "NAS100": (0.1,  0.1,  100.0),    # 14/12/2026, symbol_info, server PepperstoneUK-Demo (docs/95 §14)
+    "GER40":  (0.1,  0.1,  100.0),    # 14/12/2026, symbol_info, server PepperstoneUK-Demo (docs/95 §14)
 }
 
 
@@ -238,6 +245,8 @@ LEVA = {
     "USTEC":  20,
     "DE40":   20,
     "BTCUSD": 2,
+    "NAS100": 20,     # 14/12/2026: indice principale (NASDAQ 100), come USTEC
+    "GER40":  20,     # 14/12/2026: indice principale (DAX), come DE40
 }
 
 
