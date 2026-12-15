@@ -12,7 +12,7 @@ test superati».
 Cosa si collauda: l'ora del server → UTC nelle settimane dei cambi d'ora (marzo e novembre); la sovrascrittura del CSV
 e le barre cambiate dal broker; la storia più corta di «inizio» (e quella che MT5 sta ancora scaricando); i nomi vicini e
 i nomi fuori dal profilo; senza MetaTrader5 (o con MT5 chiuso, o su un altro server) l'ultimo CSV con l'avviso; la
-guardia di K4 (la cella si ferma dopo la tabella dei pezzi, in un punto solo); H4 e D1 fermi sui CFD; i 10 filtri di
+cella 1 dei CFD che arriva alla classifica (dal 15/12, K4: via la guardia di K3); H4 e D1 fermi sui CFD; i 10 filtri di
 flusso esclusi con il motivo del profilo e le colonne di flusso vuote per il ML; giornata e ATR del profilo (la fine dei
 pezzi all'ultima 17:00 di New York chiusa, anche nella settimana del cambio d'ora; l'ATR del lunedì dalle 5 giornate
 prima; sul crypto confini e ATR come prima); scarica_dati.py con le funzioni spostate; solo funzioni MT5 di lettura.
@@ -30,8 +30,11 @@ import time
 import types
 import warnings
 
+import matplotlib
 import numpy as np
 import pandas as pd
+
+matplotlib.use("Agg")      # (K4) la cella 1 arriva ai grafici della classifica: niente finestre
 
 # l'MT5 finto, prima di ogni modulo che importa MetaTrader5 (engine/mt5_interaction.py lo lega quando si carica)
 _MODULO = types.ModuleType("MetaTrader5")
@@ -370,26 +373,21 @@ def _cambio(radice: str) -> None:
 
 
 def _guardia_e_cella(radice: str) -> None:
-    print("\nLa cella 1 sul profilo MT5: dati, controlli, tabella dei pezzi, poi la guardia di K4")
+    print("\nLa cella 1 sul profilo MT5: dati, controlli, tabella dei pezzi e (15/12, K4) la classifica come le crypto")
     barre, _ = barre_forex("2024-01-01", "2024-03-01", seme=11)
     gbp, _ = barre_forex("2024-01-15", "2024-03-01", seme=12, prezzo=1.27)
     usa(MT5Finto({"EURUSD": barre, "GBPUSD": gbp}))
     d = os.path.join(radice, "cella1")
     r, testo = _uscita(vf.classifica, d, PROFILO, "EURUSD, GBPUSD", "M15", orizzonte=16, processi=1,
                        inizio="2024-01-02")
-    check("G1. la cella si ferma con la riga di K4, dopo i dati e la tabella dei pezzi",
-          isinstance(r, ValueError) and str(r) == vf.FERMO_K4 and "I tre pezzi (UTC)" in testo
-          and testo.index("Dati aggiornati al") < testo.index("I tre pezzi"), repr(r))
-    check("G2. la tabella dei pezzi in UTC: la ricerca dal 02/01/2024 22:00 (le 17:00 di New York), le barre di ogni "
-          "simbolo", "02/01/2024 22:00" in testo and "barre EURUSD" in testo and "barre GBPUSD" in testo, testo[-1500:])
-    check("G3. nessuna classifica e nessuna cartella di ricerca: la guardia viene prima di indicatori e classifica",
-          not os.path.isdir(os.path.join(d, "fabbrica")))
-    check("G4. i blocchi tolti, con i 10 filtri di flusso e il motivo «il broker MT5 non dà il volume comprato a "
+    # (15/12, K4) via la guardia di K3 (FERMO_K4) e i suoi collaudi G1–G5: la cella va avanti fino alla classifica
+    check("G1. (K4) la cella va fino alla classifica, come le crypto: lo Studio, la tabella dei pezzi in UTC (ricerca "
+          "dal 02/01/2024 22:00, le 17:00 di New York) e la classifica",
+          not isinstance(r, Exception) and "I tre pezzi (UTC)" in testo and "02/01/2024 22:00" in testo
+          and "Classifica a 16 barre" in testo and len(r.classifica) > 0, repr(r)[:300])
+    check("G2. i blocchi tolti, con i 10 filtri di flusso e il motivo «il broker MT5 non dà il volume comprato a "
           "mercato»", "il broker MT5 non dà il volume comprato a mercato" in testo and "FLUSSO_SBIL_BASSO" in testo)
-    with open(os.path.join(os.path.dirname(os.path.abspath(vf.__file__)), "vetrina_fabbrica.py"), encoding="utf-8") as f:
-        sorgente = f.read()
-    check("G5. la guardia sta in un punto solo del codice, con il commento «via in K4»",
-          sorgente.count("via in K4") == 1 and sorgente.count("raise ValueError(FERMO_K4)") == 1)
+    check("G3. nessuna guardia di K3 rimasta nel codice", not hasattr(vf, "FERMO_K4"))
     for tf in ("H4", "D1"):
         check(f"G6. {tf} sui CFD: la cella si ferma subito con il motivo (barre dalle 17:00 di New York)",
               errore(lambda: _zitto(vf.classifica, d, PROFILO, "EURUSD", tf), ValueError, "da M1 a H1"))

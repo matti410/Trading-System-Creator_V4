@@ -60,6 +60,10 @@ Senza queste colonne tutto come prima. La fabbrica su piu' monete le aggiunge:
     lotto_minimo, lotto_passo, lotto_massimo
                        i limiti dei lotti della moneta di ogni trade, al posto di
                        quelli del dizionario `limiti` (che resta per la leva).
+    lotto_leva         (15/12/2026, docs/95 §7) facoltativa: la leva di ogni
+                       trade (CFD di categorie diverse nello stesso conto), al
+                       posto di quella del dizionario; il tetto resta quello di
+                       sempre, nozionale <= capitale x leva del trade - aperto.
 
 NESSUN LOOKAHEAD: i lotti del trade k usano solo il capitale dopo il trade
 k-1 e le colonne «al momento della decisione» del trade k.
@@ -153,7 +157,8 @@ def _limite(limiti, nome):
     return None if v is None or (isinstance(v, (int, float)) and v <= 0) else float(v)
 
 
-COLONNE_LIMITI = {"minimo": "lotto_minimo", "passo": "lotto_passo", "massimo": "lotto_massimo"}
+COLONNE_LIMITI = {"minimo": "lotto_minimo", "passo": "lotto_passo", "massimo": "lotto_massimo",
+                  "leva": "lotto_leva"}     # 15/12/2026 (docs/95 §7): la leva di ogni trade, se la tabella la porta
 
 
 def _limiti_tabella(tabella: pd.DataFrame, limiti: dict | None) -> dict | None:

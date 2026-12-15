@@ -5332,7 +5332,7 @@ def money_management_trade(symbol: str, trades_is, df_is, trades_oos, df_oos, pi
                     color="#c26a1b", label="senza MM e senza costi")
         if buy_hold is not None:
             out["buy_hold"] = np.r_[float(capitale), np.asarray(buy_hold(tab_oos), dtype=float)]
-            ax.plot(n, out["buy_hold"], lw=1.2, color="#2e8b57", label="buy & hold, parti uguali")
+            ax.plot(n, out["buy_hold"], lw=1.2, color="#2e8b57", label="buy & hold, parti uguali, solo prezzi (senza funding né swap)")
         ax.axhline(capitale, color="black", lw=.8)
         if inizio_cassaforte is not None:
             dopo = (pd.DatetimeIndex(tab_oos["entrata"]) > pd.Timestamp(inizio_cassaforte))
