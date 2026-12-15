@@ -331,6 +331,29 @@ funding per lato = `funding_per_trade` di oggi e netti identici al bit (foto).
 **Cosa vede Mattia.** Le stesse colonne e righe di oggi; nei testi «funding / swap» al posto di «funding» e «spread» al
 posto di «passo»; nel glossario le voci CFD, lotto, swap.
 
+**Fatto in K4 (15/12/2026).** Come scritto sopra, con queste differenze:
+
+- **Le chiavi nuove solo se servono.** Il dizionario dei costi (`profili.costi_profilo`, che ora riceve anche
+  `cartella` e `timeframe`) ha `commissione_lotto_pips` solo se la commissione per lotto non è 0, `spread_serie` solo
+  con i dati da MT5, `swap` solo con la tenuta «swap»: lo stesso schema del funding. Sul crypto il dizionario resta
+  quello di prima, che va anche ai motori del Lab.
+- **La commissione per lotto** sta in `CostoExtraPips` (`exchange.aggiungi_commissione_lotto`): quella della barra
+  d'ingresso più quella della barra d'uscita, ognuna con il cambio di quella barra. Il cambio è il Close dell'ultima
+  barra del simbolo del cambio (`profili.in_dollari`; USDJPY al contrario per lo yen, EURUSD per GER40).
+- **Lo spread:** il più alto fra la colonna e il pavimento `spread_passi` del file, per il passo. Nella classifica
+  (cella 1) e nella curva (cella 2) il costo accanto è per lato: il long paga lo spread della barra dell'evento, lo
+  short quello della barra all'H. Sul crypto i due numeri sono gli stessi di prima.
+- **`tabella_swap(df, swap)`, senza `cambi`:** lo script dei costi (K2) scrive solo i modi «punti» e «interesse», già
+  in prezzo; il modo «interesse» usa l'Open della prima barra dalla notte in poi. Un altro modo ferma la cella («modo
+  dello swap non previsto»).
+- **Un costo che manca ferma la cella con il motivo:** commissione per lotto della categoria, pavimento dello spread,
+  swap, il CSV del cambio.
+- **Il costo tipico** nella sezione chiusa del profilo (cella 1) comprende la commissione per lotto (con il cambio
+  mediano) e il pavimento dello spread, in %.
+- Via la guardia di K3 (`FERMO_K4`): sul profilo MT5 la cella 1 va fino alla classifica, come sul crypto.
+- Collaudi: `test_costi_cfd.py` (trade scritti a mano: commissione con il cambio, spread per lato, notti e giorno
+  triplo, valutatore uguale al motore, costo massimo con lo swap, valori mancanti, money management).
+
 ## §5 · Il volume
 
 MT5 dà il **volume dei tick** (quante volte il prezzo è cambiato nella barra), non il volume scambiato né il volume
@@ -410,6 +433,18 @@ capitale e lo stress test, come oggi; i pips restano nel codice (lotti per il li
 parametro facoltativo; il Lab le chiama senza, e resta com'è.
 **Come si collauda.** Valore del pip e lotti di EURUSD, USDJPY e DE40 fatti a mano; leva per categoria; sul crypto la
 cella 8 identica al bit (foto).
+
+**Fatto in K4 (15/12/2026).** Come scritto sopra:
+
+- `mm_adattatore.limiti_symbol` e `tabella_trade` hanno il parametro facoltativo `specifiche` (`profili.specifiche`
+  più la serie dei dollari del profilo): contratto, lotti, leva della categoria e cambio vengono dal profilo; il Lab le
+  chiama senza e resta com'è.
+- **La leva:** `leva = 0` vuol dire la massima di ogni simbolo; un numero vale per tutti e deve stare fra 1 e la
+  massima di ogni simbolo della lista (se no la cella si ferma dicendo quale). Ogni trade porta la leva del suo
+  simbolo (colonna `lotto_leva` della tabella del MM, solo quando le leve della lista sono diverse: sul crypto la
+  tabella resta identica). Il tetto è quello di oggi (decisione 6).
+- Lo stress test dà i lotti anche per i simboli non in dollari (con il cambio dell'ultima barra).
+- Buy & hold: la stessa linea, con la scritta «solo prezzi (senza funding né swap)» (decisione 7).
 
 ## §8 · Lo script dei costi
 
