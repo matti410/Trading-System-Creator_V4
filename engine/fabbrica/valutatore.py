@@ -14,6 +14,8 @@ Il valutatore della fabbrica (docs/82 P4, lavoro L3a; più monete, §14): da una
   profilo con la forma che servirà ai CFD: lo spread di ogni barra (profili.spread_barre: il long paga quello della barra
   d'ingresso, lo short quello della barra d'uscita; sul crypto un passo a ogni barra) e la tenuta con una colonna per
   lato (profili.tenuta: il funding, long = + importo, short = − importo). Stessi numeri, al bit. Non costruisce le tabelle del motore completo.
+  Dal 15/12 (K4) anche i CFD, con le stesse colonne: la commissione per lotto dei due lati (profili.commissione_barre)
+  con lo spread nel costo del trade, lo swap nella colonna della tenuta (profili.tabella_swap).
   Il collaudo più importante della fabbrica è che dia gli stessi bp di MotoreVeloce.run + bp_per_trade.
 - Il segnale è quello di exit_search_bt: trigger E filtri, né la barra del segnale né quella d'ingresso in quarantena
   (mercato_nullo.barre_utili, che toglie anche l'ultima barra), e uno stop o un target acceso devono avere la soglia
@@ -46,14 +48,14 @@ from dataclasses import asdict, dataclass
 import numpy as np
 import pandas as pd
 
-from engine.exchange import aggiungi_spread_barre, aggiungi_tenuta, cumulate_tenuta
+from engine.exchange import aggiungi_commissione_lotto, aggiungi_spread_barre, aggiungi_tenuta, cumulate_tenuta
 from engine.giudizio import t_stat
 from engine.indicatori import atr_giornaliero_chiuso
 from engine.mercato_nullo import barre_utili
 from engine.metriche import bp_per_trade, pips_per_trade
 from engine.montecarlo import drawdown_da_zero
 from engine.motore_veloce import MotoreVeloce, _ciclo, stop_dalla_barra_dopo
-from engine.profili import spread_barre, tenuta
+from engine.profili import commissione_barre, spread_barre, tenuta
 from engine.quarantena_trade import costo_extra_pips
 from engine.stagionalita import barre_settimana, errore_sovrapposti
 
@@ -127,6 +129,7 @@ class Costi:
         self.commission = float(costi["commission"])
         self.pip = float(costi["pip_size"])
         self.spread_barre = spread_barre(df, costi)
+        self.commissione_barre = commissione_barre(df, costi)      # (15/12, K4) per lotto per lato: 0 sul crypto
         self.funding = costi.get("funding")
         self.tenuta = tenuta(df, costi)
         self._pos = self._cumulate = None
@@ -139,6 +142,11 @@ class Costi:
         """Lo spread di ogni trade, in pips: il long quello della barra d'ingresso, lo short quello della barra
         d'uscita (exchange.spread_dei_trade)."""
         return np.where(np.asarray(lato) > 0, self.spread_barre[eb], self.spread_barre[xb])
+
+    def commissione_pips(self, eb: np.ndarray, xb: np.ndarray) -> np.ndarray:
+        """(15/12, K4) La commissione per lotto di ogni trade, in pips: quella della barra d'ingresso più quella della
+        barra d'uscita (il cambio al momento di ogni lato; 0 sul crypto)."""
+        return self.commissione_barre[eb] + self.commissione_barre[xb]
 
     def funding_pips(self, lato, eb: np.ndarray, xb: np.ndarray) -> np.ndarray:
         """La tenuta (il funding) di ogni trade dalla colonna del suo lato, come exchange.tenuta_per_trade: gli istanti
@@ -397,10 +405,11 @@ class Valutatore:
 
 def netti_pips(c: Costi, lato, eb, xb, ep, xp) -> np.ndarray:
     """I pips netti dei trade con i costi `c`, con le operazioni di metriche.bp_per_trade nello stesso ordine:
-    commissione taker sui due lati, lo spread della barra (un passo sul crypto), la tenuta fra ingresso e uscita."""
+    commissione taker sui due lati, la commissione per lotto dei due lati (0 sul crypto) e lo spread della barra (un
+    passo sul crypto), come CostoExtraPips; la tenuta fra ingresso e uscita."""
     segno = np.where(lato > 0, 1, -1)
     netti = (xp - ep) / c.pip * segno - c.commission * (ep + xp) / c.pip
-    netti = netti - (0.0 + c.spread_pips(lato, eb, xb))
+    netti = netti - ((0.0 + c.commissione_pips(eb, xb)) + c.spread_pips(lato, eb, xb))
     if c.tenuta is not None:
         netti = netti - c.funding_pips(lato, eb, xb)
     return netti
@@ -476,6 +485,7 @@ def trade_completi(s: Strategia, valutatore: Valutatore, costi: dict) -> pd.Data
     pip = float(costi["pip_size"])
     trades = costo_extra_pips(stats["_trades"], df, False, 0.0, None, pip)
     trades = aggiungi_tenuta(trades, df, tenuta(df, costi), pip)
+    trades = aggiungi_commissione_lotto(trades, commissione_barre(df, costi))
     trades = aggiungi_spread_barre(trades, spread_barre(df, costi))
     lordi, netti = bp_per_trade(trades, pip, float(costi["commission"]))
     trades["BpLordi"], trades["BpNetti"] = lordi.to_numpy(), netti.to_numpy()

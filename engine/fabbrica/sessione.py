@@ -123,7 +123,8 @@ def in_sample(config: dict, pezzi, strategia, blocchi: dict | None = None,
     imposta_mercato(pezzi.profilo)
     grezzo_is = pd.concat([pezzi.ricerca, pezzi.selezione])
     funding_is = [f for f in (pezzi.funding["ricerca"], pezzi.funding["selezione"]) if f is not None]
-    costi_is = dict(costi_profilo(pezzi.profilo, symbol, grezzo_is, pd.concat(funding_is) if funding_is else None))
+    costi_is = dict(costi_profilo(pezzi.profilo, symbol, grezzo_is, pd.concat(funding_is) if funding_is else None,
+                                  pezzi.cartella, pezzi.timeframe))
     if df_is is None:
         df_is = indicatori_pezzo(pezzi, "ricerca+selezione")   # le barre di grezzo_is, dal file se c'è
     cache_is = Cache(df_is, LIMITE_CACHE_MB, comune)
@@ -253,19 +254,35 @@ def sessioni(esito, id_strategia: str):
 
 
 # ------------------------------------------------------------------ money management (schermata 7, §14.4)
-def _tabella_moneta(s, m: str, misura: str, trades, df) -> pd.DataFrame:
+def specifiche_mm(s) -> dict:
+    """(15/12, docs/95 §7, K4) Le specifiche del profilo per il money management di una Sessione: contratto, lotti,
+    leva della categoria e «dollari», i dollari per 1 unità della valuta di profitto barra per barra (profili.
+    in_dollari; None in dollari). Calcolate una volta per Sessione."""
+    if getattr(s, "_specifiche_mm", None) is None:
+        from engine.profili import in_dollari
+        spec = specifiche(s.symbol, s.profilo)
+        s._specifiche_mm = {**spec, "dollari": in_dollari(spec["valuta"], s.profilo, s.cartella, s.timeframe)}
+    return s._specifiche_mm
+
+
+def _tabella_moneta(s, m: str, misura: str, trades, df, leva: dict | None = None) -> pd.DataFrame:
     """engine/mm_adattatore.tabella_trade dei trade di una moneta, con i suoi pip, costi, lotti e ATR sullo storico
-    intero (s.df, come il Lab con storia=s.df)."""
+    intero (s.df, come il Lab con storia=s.df). (15/12, K4) Contratto, cambio, lotti e leva dal profilo
+    (specifiche_mm); `leva` = {symbol: leva} scelta nella cella 8 (profili.leva_scelta; None = la massima di ogni
+    simbolo), nella colonna lotto_leva."""
     from engine.indicatori import atr_giornaliero_chiuso
+    from engine.profili import leva_scelta
     u = s.uscite
+    spec = specifiche_mm(s)
     t = _originali["tabella_trade"](trades, df, symbol=m, pip=s.fs.pip_size, commission=s.fs.commission or 0.0,
                                      spread_pips=0.0, perc_sl=u["perc_sl"], n_barre_long=u["n_barre_long"],
                                      n_barre_short=u["n_barre_short"], finestra=s.fabbrica["finestra"],
                                      lag=s.fabbrica["lag"], cartella=s.cartella, misura=misura,
-                                     atr=atr_giornaliero_chiuso(s.df))
-    lim = specifiche(m, s.profilo)["lotti"]
+                                     atr=atr_giornaliero_chiuso(s.df), specifiche=spec)
+    lim = spec["lotti"]
+    leva_m = (leva or leva_scelta(s.profilo, [m]))[m]
     return t.assign(moneta=m, lotto_minimo=float(lim["minimo"]), lotto_passo=float(lim["passo"]),
-                    lotto_massimo=float(lim["massimo"]))
+                    lotto_massimo=float(lim["massimo"]), lotto_leva=float(leva_m))
 
 
 def _dalla_selezione(t: pd.DataFrame, inizio) -> pd.DataFrame:
@@ -308,18 +325,23 @@ def tabella_lista(ss: dict, misura: str, periodo: str) -> pd.DataFrame:
     return _lista(ss, misura, periodo)[0]
 
 
-def _lista(ss: dict, misura: str, periodo: str) -> tuple[pd.DataFrame, np.ndarray, pd.DataFrame]:
+def _lista(ss: dict, misura: str, periodo: str, leva: dict | None = None) -> tuple[pd.DataFrame, np.ndarray,
+                                                                                  pd.DataFrame]:
     """tabella_lista e, riga per riga, l'id della strategia del trade (docs/92 §3.5) e i costi del trade (_costi_moneta,
-    docs/94): fuori dalla tabella, che resta quella di prima."""
+    docs/94): fuori dalla tabella, che resta quella di prima. (15/12, docs/95 §7) La leva di ogni trade (lotto_leva):
+    se è la stessa per tutti i trade (le crypto, un simbolo solo, o una leva scelta) la colonna esce e vale il numero
+    del dizionario dei limiti, come prima; con leve diverse resta, una per trade (il tetto di sempre, con la leva del
+    trade)."""
     _salva_originali()
     parti = []
     for s in ss.values():
         m, i = s.symbol, s.fabbrica["id_strategia"]
         inizio = s.fabbrica["inizio_selezione"]
-        parti.append((_dalla_selezione(_tabella_moneta(s, m, misura, s.trades_is, s.df_is), inizio), i,
+        parti.append((_dalla_selezione(_tabella_moneta(s, m, misura, s.trades_is, s.df_is, leva), inizio), i,
                       _dalla_selezione(_costi_moneta(s, s.trades_is), inizio)))
         if periodo == "oos":
-            parti.append((_tabella_moneta(s, m, misura, s.trades_oos, s.df_oos), i, _costi_moneta(s, s.trades_oos)))
+            parti.append((_tabella_moneta(s, m, misura, s.trades_oos, s.df_oos, leva), i,
+                          _costi_moneta(s, s.trades_oos)))
     parti = [p for p in parti if len(p[0])] or parti[:1]
     tab = pd.concat([p for p, _, _ in parti], ignore_index=True) if parti else pd.DataFrame()
     chi = (np.concatenate([np.full(len(p), i, dtype=object) for p, i, _ in parti]) if parti
@@ -333,6 +355,8 @@ def _lista(ss: dict, misura: str, periodo: str) -> tuple[pd.DataFrame, np.ndarra
         chi = chi[tab.index.to_numpy()]
         costi = costi.iloc[tab.index.to_numpy()].reset_index(drop=True)
         tab = tab.reset_index(drop=True)
+    if "lotto_leva" in tab.columns and tab["lotto_leva"].nunique() <= 1:
+        tab = tab.drop(columns="lotto_leva")
     tab["ingresso"] = tab["entrata"] if len(tab) else pd.Series(dtype="datetime64[ns, UTC]")
     tab["giorno"] = pd.DatetimeIndex(tab["entrata"]).floor("D") if len(tab) else pd.Series(dtype="datetime64[ns, UTC]")
     return tab, chi, costi
@@ -358,13 +382,17 @@ def _tabelle_lista(ss: dict):
     quelle di prima.
     """
     from engine import mm_adattatore as ad
+    from engine.profili import leva_scelta
     _salva_originali()
     tabelle, strategie, costi = {}, {}, {}
+    primo = next(iter(ss.values()))
+    monete = list(dict.fromkeys(s.symbol for s in ss.values()))
+    leve = {"per_simbolo": None}
 
     def tabella(trades, df, **k):
         chiave = ("volatilita" if str(k["misura"]).lower().startswith("volatilit") else "stop", trades)
         if chiave not in tabelle:
-            tabelle[chiave], strategie[chiave], costi[chiave] = _lista(ss, chiave[0], trades)
+            tabelle[chiave], strategie[chiave], costi[chiave] = _lista(ss, chiave[0], trades, leve["per_simbolo"])
         return tabelle[chiave]
 
     def per_anno(trades, df):
@@ -375,7 +403,10 @@ def _tabelle_lista(ss: dict):
         return n / anni if anni > 0 else float("nan")
 
     def limiti(symbol, leva=True, valore_leva=None):
-        return _originali["limiti_symbol"](next(iter(ss.values())).symbol, leva=leva, valore_leva=valore_leva)
+        # (15/12, docs/95 §7) dal profilo; la leva scelta si controlla su ogni simbolo della lista
+        leve["per_simbolo"] = leva_scelta(primo.profilo, monete, valore_leva)
+        return _originali["limiti_symbol"](primo.symbol, leva=leva, valore_leva=valore_leva,
+                                           specifiche=specifiche(primo.symbol, primo.profilo))
 
     ad.tabella_trade, ad.trade_per_anno, ad.limiti_symbol = tabella, per_anno, limiti
     try:
@@ -410,7 +441,7 @@ def money_management(ss: dict, capitale: float = 10_000.0, drawdown_max_pct: flo
     primo = next(iter(ss.values()))
     u = primo.uscite
     monete = list(dict.fromkeys(s.symbol for s in ss.values()))
-    titolo = ", ".join(m.rsplit("_", 1)[1][:-4] for m in monete)      # solo le monete: le strategie non vanno sui grafici
+    titolo = ", ".join(m.rsplit("_", 1)[1].removesuffix("USDT") for m in monete)   # solo le monete, non le strategie
     chiusure = {s.symbol: s.df["Close"] for s in ss.values()}
     with _tabelle_lista(ss) as lista:
         def costi_oos(tab):
@@ -443,7 +474,8 @@ def buy_hold(chiusure: dict, entrate, uscite, capitale: float) -> np.ndarray:
     (10/12) La linea del buy & hold sul grafico del conto della cella 8, solo da leggere. `chiusure` = {moneta: serie
     Close con le date}: `capitale` diviso a parti uguali fra le monete, comprate alla chiusura della barra del primo
     trade (la prima di `entrate`) e tenute. Il valore in dollari alla data di ogni uscita (`uscite`, nell'ordine dei
-    trade): la chiusura dell'ultima barra fino a quella data. Senza costi né funding.
+    trade): la chiusura dell'ultima barra fino a quella data. Solo prezzi: senza costi, funding né swap (docs/95 §14,
+    decisione 7: la stessa linea per tutti i profili).
     """
     uscite = pd.DatetimeIndex(uscite)
     if not len(uscite):
@@ -516,9 +548,11 @@ def stress_test(ss: dict, mm: dict | None = None, drawdown_max_usd: float = 10_0
     lotti = []
     for m, s in _una_per_moneta(ss).items():
         prezzo = float(s.df["Close"].iloc[-1])
-        spec = specifiche(m, s.profilo)
+        spec = specifiche_mm(s)
         passo = float(spec["lotti"]["passo"])
-        grezzi = esposizione / (prezzo * float(spec["contratto"])) if np.isfinite(esposizione) else np.nan
+        dollari = 1.0 if spec["dollari"] is None else float(spec["dollari"].loc[:s.df.index[-1]].iloc[-1])
+        grezzi = (esposizione / (prezzo * float(spec["contratto"]) * dollari) if np.isfinite(esposizione)
+                  else np.nan)
         consigliati = (round(np.floor(grezzi / passo + 1e-9) * passo, max(0, int(round(-np.log10(passo))) + 2))
                        if np.isfinite(grezzi) else np.nan)
         lotti.append({"moneta": m, "prezzo dell'ultima barra ($)": prezzo,
@@ -663,6 +697,8 @@ def costi_in_percento(ss: dict, per: dict) -> pd.DataFrame | None:
     (docs/93 §9, voce 67) La tabella del costo medio per trade di tutte le monete insieme, in %: per ogni riga della
     tabella del Lab (vetrina._tabella_costi, in bp per moneta) la media su tutti i trade delle monete, pesata con i trade
     di ogni moneta (i long per «Funding dei long», gli short per «Funding degli short»), diviso 100. Niente pips.
+    (15/12, K4) Nei nomi delle righe «funding / swap» al posto di «funding» e «spread e commissione per lotto» al posto
+    di «spread» (la commissione per lotto dei CFD sta con lo spread nel costo del trade): solo i nomi.
     """
     tab = {s.symbol: per[s.symbol].get("costi") for s in _una_per_moneta(ss).values()}
     if not any(t is not None for t in tab.values()):
@@ -685,7 +721,13 @@ def costi_in_percento(ss: dict, per: dict) -> pd.DataFrame | None:
                     somma, peso = somma + n * bp, peso + n
             valori.append(somma / peso / 100.0 if peso else np.nan)
         out[f"{periodo} (%)"] = valori
+    out[""] = [NOMI_COSTI.get(x, x) for x in righe]
     return pd.DataFrame(out)
+
+
+NOMI_COSTI = {"Commissione (andata e ritorno)": "Commissione in % (andata e ritorno)",
+              "Spread": "Spread e commissione per lotto", "Funding, tutti i trade": "Funding / swap, tutti i trade",
+              "Funding dei long": "Funding / swap dei long", "Funding degli short": "Funding / swap degli short"}
 
 
 def _mostra_verifica(ss: dict, per: dict, nome: str) -> None:
