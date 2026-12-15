@@ -22,6 +22,11 @@ finisce la giornata e quanto si può tenere di leva. La fabbrica legge costi e s
 - La ricerca si porta dietro il suo profilo (copia_profilo): la cella 1 lo copia nella cartella della classifica, la
   cella 3 in quella della ricerca, le celle dopo leggono la copia. Una regola sola, anche per le ricerche fatte prima
   di K1: se la copia manca si scrive dal profilo dato, se c'è si usa.
+- Il pip di un simbolo MT5 (14/12, K3) si legge in engine/simboli.py con il nome corto: per PEPPERSTONE_RAZOR_EURUSD la
+  riga EURUSD di SIMBOLI (docs/95 §1); un symbol crypto ha la sua riga con il nome intero (nome_tabella).
+- Da dove vengono i dati (14/12, K3): `mercato.dati` del file; da_mt5 = i dati vengono da MetaTrader 5
+  (engine/dati_mt5.py), se no da ccxt (engine/aggiorna_dati.py). Sui CFD i timeframe vanno da M1 a H1 (TIMEFRAME_MT5,
+  docs/95 §14 voce 5).
 - I costi per trade (docs/95 §4): commissione in % per lato, commissione per lotto (0 sul crypto), spread per barra (sul
   crypto un passo a ogni barra: spread_barre), tenuta con una colonna per lato (il funding: long = + importo, short =
   − importo; tenuta). Sul crypto i numeri sono quelli di prima, al bit.
@@ -267,12 +272,22 @@ def simboli_da_testo(profilo: dict, testo: str) -> list[str]:
     return simboli
 
 
+def nome_tabella(symbol: str, profilo: dict) -> str:
+    """
+    (14/12, K3) Il nome con cui il simbolo sta in engine/simboli.py (unica fonte del pip): il nome intero se c'è
+    (i crypto, «BINANCE_PERP_BTCUSDT»), se no il nome corto del profilo (i CFD: PEPPERSTONE_RAZOR_EURUSD → «EURUSD»,
+    docs/95 §1). Un simbolo che non c'è in nessuno dei due si ferma in pip_symbol, con la riga da aggiungere.
+    """
+    from engine.simboli import in_tabella
+    return symbol if in_tabella(symbol) else _riga(profilo, symbol)["corto"]
+
+
 def specifiche(symbol: str, profilo: dict) -> dict:
-    """Pip (engine/simboli.pip_symbol, unica fonte), contratto, cifre, passo, lotti, leva, categoria, valuta di
-    profitto e simbolo del cambio in dollari (None: il conto è in USDT)."""
+    """Pip (engine/simboli.pip_symbol, unica fonte, con nome_tabella), contratto, cifre, passo, lotti, leva, categoria,
+    valuta di profitto e simbolo del cambio in dollari (None: il conto è in USDT)."""
     from engine.simboli import pip_symbol
     r = _riga(profilo, symbol)
-    return {"pip": float(pip_symbol(symbol)), "contratto": float(r["contratto"]["valore"]),
+    return {"pip": float(pip_symbol(nome_tabella(symbol, profilo))), "contratto": float(r["contratto"]["valore"]),
             "cifre": int(r["cifre"]["valore"]), "passo": float(r["passo"]["valore"]),
             "lotti": dict(r["lotti"]["valore"]), "leva": r["leva"]["valore"], "categoria": r["categoria"]["valore"],
             "valuta": r["valuta"]["valore"], "simbolo_cambio": None}
@@ -285,6 +300,50 @@ def solo_long(profilo: dict) -> bool:
 def ha_tenuta(profilo: dict) -> bool:
     """True se il profilo paga una tenuta (funding sui perpetual)."""
     return profilo["mercato"]["tenuta"]["valore"] != "nessuna"
+
+
+# (14/12, docs/95 §3 e §14 voce 5, K3) Sui CFD da M1 a H1: le barre H4 e D1 di MT5 partono alle 17:00 di New York e in
+# UTC cambiano ora due volte l'anno, la fabbrica conta le barre in UTC a passo fisso.
+TIMEFRAME_MT5 = ("M1", "M5", "M15", "M30", "H1")
+MOTIVO_TIMEFRAME_MT5 = ("sui CFD la fabbrica lavora da M1 a H1: le barre H4 e D1 del broker partono alle 17:00 di New "
+                        "York, e in ora UTC cambiano ora due volte l'anno (l'ora legale)")
+
+
+def da_mt5(profilo: dict) -> bool:
+    """True se i dati del profilo vengono da MetaTrader 5 (il campo mercato.dati: «MT5, server …»)."""
+    return str(profilo["mercato"]["dati"]["valore"]).upper().startswith("MT5")
+
+
+def simbolo_mt5(profilo: dict, symbol: str) -> str:
+    """Il nome del simbolo nel terminale MT5: il nome corto del profilo (PEPPERSTONE_RAZOR_EURUSD → «EURUSD»)."""
+    return _riga(profilo, symbol)["corto"]
+
+
+def simboli_cambio(profilo: dict, simboli) -> list[str]:
+    """
+    (docs/95 §2 e §4) I simboli che servono per il cambio in dollari dei simboli della lista e non sono già nella lista
+    (GER40 → EURUSD), con il nome intero: la cella 1 li scarica, non entrano nella ricerca. Vuoto sul crypto.
+    """
+    out = []
+    for s in simboli:
+        cambio = (_riga(profilo, s).get("cambio_dollari") or {}).get("valore")
+        if cambio:
+            intero = simbolo_intero(profilo, cambio["simbolo"])
+            if intero not in simboli and intero not in out:
+                out.append(intero)
+    return out
+
+
+def motivo_senza_flusso(profilo: dict) -> str | None:
+    """
+    (docs/95 §5, K3) Perché i 10 filtri di flusso escono: None se il profilo ha il volume comprato a mercato (Binance);
+    se no «Bybit non dà il volume comprato a mercato» (il testo di prima, blocchi.MOTIVO_SENZA_FLUSSO) o «il broker MT5
+    non dà il volume comprato a mercato».
+    """
+    if profilo["mercato"]["volume_comprato"]["valore"]:
+        return None
+    chi = "il broker MT5" if da_mt5(profilo) else str(profilo["profilo"]).split("_")[0].capitalize()
+    return f"{chi} non dà il volume comprato a mercato"
 
 
 def imposta_mercato(profilo: dict) -> None:

@@ -56,7 +56,8 @@ SENZA_RETE = (
     "    def __getattr__(self, nome):\n"
     "        raise ConnectionError('NetworkError: exchange irraggiungibile (collaudo)')\n"
     "_vf._scarica = lambda s, t, c: _ad.aggiorna_per_lab(s, t, c, aperti={k: _Giu() for k in set(_ex.CCXT_ID.values())},\n"
-    "                                                    verbose=False, attesa=0.0)\n")
+    "                                                    verbose=False, attesa=0.0)\n"
+    "import engine.dati_mt5 as _dm; _dm.mt5_aperto = lambda: False   # collaudo: la suite non chiede MetaTrader 5\n")
 # (08/12, docs/89) La cella 1 non ha una config da scrivere: nella copia di collaudo l'Avvio riduce la config che la
 # cella 1 prepara (confini scritti, solo i blocchi di BLOCCHI, 30 trade, budget piccoli), come test_vetrina_fabbrica.py.
 RIDOTTA = (
@@ -171,10 +172,12 @@ def _file(nb):
           and "\nnumero = " not in c8 and "senza guardare la cassaforte" in t8
           and "«tutte»" in t8 and "«simili»" in t5 and "stessa famiglia" not in t5)
     c1 = next(c.source for c in codice if _titolo(c) == "1 · Dati e classifica")
-    check("6d. (docs/95, K1) la 1 ha il menu «profilo» con i quattro profili crypto, il campo «simboli» e il campo "
-          "«inizio» (di base 2020-01-02), al posto di exchange, mercato e monete; il glossario spiega il profilo di "
-          "mercato", 'profilo = "BINANCE_PERP"  #@param ["BINANCE_PERP", "BINANCE_SPOT", "BYBIT_PERP", "BYBIT_SPOT"]'
-          in c1 and 'simboli = "BTC, ETH, XRP, SOL, ADA"  #@param {type:"string"}' in c1
+    t1 = next(c.source for c in nb.cells if c.cell_type == "markdown" and c.source.startswith("## 1 · "))
+    check("6d. (docs/95, K1 e K3) la 1 ha il menu «profilo» con i quattro profili crypto e PEPPERSTONE_RAZOR, il campo "
+          "«simboli» e il campo «inizio» (di base 2020-01-02), al posto di exchange, mercato e monete; il testo sopra "
+          "parla di simboli e profilo; il glossario spiega il profilo di mercato",
+          'profilo = "BINANCE_PERP"  #@param ["BINANCE_PERP", "BINANCE_SPOT", "BYBIT_PERP", "BYBIT_SPOT", '
+          '"PEPPERSTONE_RAZOR"]' in c1 and "simboli" in t1 and "profilo" in t1 and "PEPPERSTONE_RAZOR" in t1 and 'simboli = "BTC, ETH, XRP, SOL, ADA"  #@param {type:"string"}' in c1
           and 'inizio = "2020-01-02"  #@param {type:"string"}' in c1
           and not any(f"\n{x} = " in c1 for x in ("exchange", "mercato", "monete"))
           and "**Profilo di mercato:**" in glossario)

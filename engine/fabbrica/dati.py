@@ -30,7 +30,9 @@ I dati della fabbrica in tre pezzi (docs/82 P1, lavoro L3a).
 - Il profilo di mercato (docs/95 §1, K1, 13/12): carica_pezzi riceve il profilo (di base quello di oggi in profili/,
   dal nome dei symbol; le celle passano la copia della ricerca, profili.copia_profilo). I pezzi lo tengono
   (Pezzi.profilo): costi, specifiche, rollover e giornata vengono da lì (profili.costi_profilo, imposta_mercato). Un
-  symbol che non è nel profilo si ferma.
+  symbol che non è nel profilo si ferma. (14/12, K3) Anche i CSV dei CFD (dati/PEPPERSTONE_RAZOR_<SIMBOLO>_<TF>.csv, ora
+  UTC, con la colonna spread che exchange.leggi_csv non legge): il pip con il nome corto (profili.nome_tabella), il
+  volume comprato vuoto (NaN), come su Bybit.
 - Indicatori salvati su disco (docs/91 §2, F1, 11/12): tutti passano da indicatori_pezzo(pezzi, tipo), tipo =
   "ricerca", "ricerca+selezione" (anche l'in-sample della cella 8) o "tutto" (solo con le barre della cassaforte, cioè
   dopo il permesso). Un file per moneta, timeframe e tipo in dati_indicatori/ del progetto, con dentro l'impronta delle
@@ -51,7 +53,6 @@ from engine.exchange import controlla_storico, copertura_funding, leggi_csv, leg
 from engine.livelli import GIORNATA_UTC, imposta_giornata
 from engine.profili import costi_profilo, ha_tenuta, imposta_mercato, leggi_profilo, nome_profilo, specifiche
 from engine.quarantena import imposta_rollover, passo_barre
-from engine.simboli import info_symbol
 
 from .blocchi import MINUTI_TIMEFRAME
 
@@ -167,10 +168,9 @@ def _leggi(symbol: str, timeframe: str, cartella, profilo: dict) -> pd.DataFrame
     """Lo storico intero, con i controlli di vetrina.carica_storico per i symbol da exchange, e il volume comprato a
     mercato (exchange.leggi_volume_comprato: NaN dove manca). Si ferma se il symbol non è nel profilo."""
     try:
-        specifiche(symbol, profilo)
+        specifiche(symbol, profilo)          # con il pip di engine/simboli.py (14/12, K3: anche per i CFD, nome corto)
     except KeyError as e:
         raise ValueError(str(e).strip('"')) from e
-    info_symbol(symbol)
     if timeframe not in MINUTI_TIMEFRAME:
         raise ValueError(f"timeframe {timeframe!r} non previsto: {sorted(MINUTI_TIMEFRAME)}")
     percorso = percorso_storico(symbol, timeframe, cartella)
@@ -189,8 +189,8 @@ def _leggi(symbol: str, timeframe: str, cartella, profilo: dict) -> pd.DataFrame
 def _funding(symbol: str, df: pd.DataFrame, da: pd.Timestamp, a: pd.Timestamp, cartella,
              profilo: dict) -> pd.DataFrame | None:
     """Il funding che copre le barre di `df`, tagliato al pezzo (da `da` compreso ad `a` escluso): None se il profilo
-    non ha la tenuta (spot)."""
-    if not ha_tenuta(profilo):
+    non ha il funding (spot; 14/12, K3: anche i CFD, che pagano lo swap, docs/95 §4, lavoro K4)."""
+    if not ha_tenuta(profilo) or profilo["mercato"]["tenuta"]["valore"] != "funding":
         return None
     from engine.vetrina import carica_funding
     f = carica_funding(symbol, df, cartella)

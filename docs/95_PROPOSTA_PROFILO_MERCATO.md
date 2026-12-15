@@ -178,6 +178,22 @@ legge il CSV con l'avviso. Poi una prova vera di Mattia sul PC (§12, K3).
 **Cosa vede Mattia.** La riga che cambia «Scarico EURUSD M15 da MT5…»; alla fine «Dati aggiornati al 13/12/2026 21:45
 UTC, 5 simboli»; le sezioni chiuse «Controlli dei dati» e, nell'Avvio, «Simboli del broker».
 
+**Fatto in K3 (14/12/2026).** Come scritto sopra, con `PEPPERSTONE_RAZOR` al posto di `ICMARKETS_RAW`.
+
+- **Il nome dei file:** `dati/PEPPERSTONE_RAZOR_<SIMBOLO>_<TF>.csv` (es. `PEPPERSTONE_RAZOR_EURUSD_M15.csv`), ora in
+  UTC, colonne `Date,Open,High,Low,Close,Volume,spread`. Ogni lancio della cella 1 lo riscrive tutto dal 2020 a oggi.
+- **La storia vera del broker** (demo `PepperstoneUK-Demo`, prova del 14/12/2026, `inizio = "2020-01-02"`): la prima
+  barra M15 è il 01/01/2020 alle 22:00 UTC per EURUSD, GBPUSD, USDJPY, NZDUSD e US500, alle 23:00 UTC per XAUUSD, NAS100
+  e GER40. Il broker ha quindi tutta la storia chiesta; la ricerca parte dal 02/01/2020 22:00 UTC.
+- **Quattro scelte del codice**, nessuna scarta strategie:
+  1. i prezzi si arrotondano alle cifre del simbolo scritte nel profilo (MT5 dà `1.1221700000000001` per `1.12217`):
+     senza, al rilancio tutte le barre risultavano «cambiate dal broker»;
+  2. la cella usa MT5 solo se il terminale è sul server del profilo; su un altro server vale come «MT5 non
+     raggiungibile» e si leggono i CSV di prima;
+  3. se la prima barra arriva più di 7 giorni dopo `inizio`, la cella richiede le barre fino a 5 volte (MT5 scarica la
+     storia dal server a pezzi); se la storia resta corta, l'avviso dice da quando ci sono le barre;
+  4. MT5 si controlla prima di collegarsi (il processo `terminal64.exe`), così la cella non apre il terminale da sola.
+
 ## §3 · I pezzi e l'ATR giornaliero
 
 **Oggi.** I tre pezzi (ricerca, selezione, cassaforte) finiscono all'ultima mezzanotte UTC chiusa; l'ATR è la media
@@ -211,6 +227,13 @@ settimana del cambio d'ora; l'ATR del lunedì usa le 5 giornate da lunedì a ven
 identici a oggi.
 
 **Cosa vede Mattia.** La tabella dei tre pezzi di oggi, con le date nell'ora UTC: «ricerca dal 02/01/2020 22:00».
+
+**Fatto in K3 (14/12/2026).** `livelli.prima_giornata` e `livelli.ultima_giornata` danno il primo e l'ultimo inizio di
+giornata (mezzanotte UTC o 17:00 di New York); `config.inizio_dati` e `config.confini_standard` le usano con la giornata
+del profilo, che la cella 1 prende da `livelli.giornata_attiva()` dopo `imposta_mercato`. Senza giornata (le chiamate di
+oggi e i collaudi I1–I4) vale la mezzanotte UTC: sul crypto confini e ATR restano identici. Sul profilo MT5 H4 e D1 si
+fermano con il motivo (§14, decisione 5). Prova vera del 14/12/2026 su M15: ricerca dal 02/01/2020 22:00 al 29/07/2023
+21:45, selezione fino al 30/07/2025 08:15, cassaforte fino al 13/12/2026 22:00 (UTC).
 
 ## §4 · I costi nei trade
 
@@ -319,10 +342,16 @@ comprato a mercato. Come oggi su Bybit:
 - **Il ML** resta: le sue 16 colonne di flusso sono vuote (come su Bybit) e il modello impara dai 40 filtri sì/no e dal
   trigger.
 - **Trigger sul volume comprato:** nessuno nel catalogo né fra i generati, quindi nessun trigger esce.
-- **Restano**, sul volume dei tick, i blocchi che leggono la colonna `Volume`: fra gli altri E25 (PVO), E27, E34 ed
-  E35 (VSA), E28 (VFI), E51, E52, i filtri F3_VOLUME_ABOVE_AVG, VFI_SIGN, F29_RVOL_LOW, VWAP_GAP_WIDENING,
-  VWAP_SESSION_CLOSE e i trigger generati con gli ingredienti `v` e `sv`. Sul forex il volume dei tick è la misura
-  d'attività che usano tutti; l'elenco esatto lo stampa il lavoro K3.
+- **Restano**, sul volume dei tick, i blocchi che leggono la colonna `Volume`. Elenco esatto del lavoro K3 (config
+  M15 sul profilo `PEPPERSTONE_RAZOR`; trovato cambiando solo il volume di EURUSD e guardando quali segnali cambiano):
+  - 8 trigger del catalogo: E25 (canale adattivo con PVO), E26 (Supertrend con Intraday Intensity), E27 (figure VSA),
+    E28 (VFI che passa lo zero), E31 (Triple Screen di Elder), E32 (AlgoXplorer careful), E34 (VSA trend following),
+    E51 (esaurimento su volume);
+  - 6 filtri: F3_VOLUME_ABOVE_AVG, VFI_SIGN, F29_RVOL_LOW, ALGOX_STATE, VWAP_GAP_WIDENING, VWAP_SESSION_CLOSE;
+  - i 1.492 trigger generati (le 112 ricette di `generati_v1.json` usano tutte `v` o `sv`).
+
+  E35 (VSA stop and reverse) ed E52 (area di rumore) non leggono il volume. Sugli altri timeframe l'elenco è lo stesso,
+  meno i blocchi che lì non esistono. Sul forex il volume dei tick è la misura d'attività che usano tutti.
 
 **Cosa si riusa.** `config.blocchi_esclusi` (il motivo viene dal profilo: «Bybit non dà…», «il broker MT5 non dà…»),
 `config.soglie_flusso` (non si chiama senza volume comprato, come su Bybit).

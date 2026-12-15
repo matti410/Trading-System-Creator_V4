@@ -324,8 +324,8 @@ def diagnosi_fuso(barre_forex: dict) -> dict:
 
 
 def pausa_tipica(df: pd.DataFrame) -> str:
-    """La pausa che torna più spesso (chiusura regolare, ora di New York), scarica_dati.pause; «nessuna» se non c'è."""
-    from scarica_dati import pause
+    """La pausa che torna più spesso (chiusura regolare, ora di New York), dati_mt5.pause; «nessuna» se non c'è."""
+    from engine.dati_mt5 import pause            # 14/12, K3: da scarica_dati.py a engine/dati_mt5.py
     p = pause(df)["pausa_tipica"]
     return "nessuna" if p == "-" else p
 

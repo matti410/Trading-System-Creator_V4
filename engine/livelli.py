@@ -108,6 +108,39 @@ def giornata_attiva() -> str:
     return _GIORNATA_ATTIVA
 
 
+# (14/12/2026, docs/95 §3, lavoro K3) Dove comincia una giornata, in parole: la cella 1 lo dice accanto alle date.
+NOMI_GIORNATA = {GIORNATA_UTC: "mezzanotte UTC", GIORNATA_FX: "17:00 di New York"}
+
+
+def _inizio_giornata(t, giornata: str, verso: str) -> pd.Timestamp:
+    """
+    L'inizio di giornata più vicino a `t` nel `verso` dato ("su": il primo da t in poi; "giu": l'ultimo fino a t), in
+    UTC. Giornata UTC: le mezzanotti UTC. Giornata FX: le 17:00 di New York, con l'ora legale americana (in UTC le 22:00
+    d'inverno e le 21:00 d'estate), con lo stesso trucco di _data_fx: +7 ore all'ora di New York e le 17:00 diventano
+    la mezzanotte.
+    """
+    if giornata not in NOMI_GIORNATA:
+        raise ValueError(f"giornata {giornata!r} sconosciuta: usa {GIORNATA_FX!r} o {GIORNATA_UTC!r}")
+    t = pd.Timestamp(t)
+    t = t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+    if giornata == GIORNATA_UTC:
+        return t.ceil("D") if verso == "su" else t.floor("D")
+    spostato = t.tz_convert("America/New_York").tz_localize(None) + pd.Timedelta(hours=7)
+    giorno = spostato.ceil("D") if verso == "su" else spostato.floor("D")
+    # le 17:00 di New York esistono sempre e una volta sola: l'ora legale cambia alle 2 di notte
+    return (giorno - pd.Timedelta(hours=7)).tz_localize("America/New_York").tz_convert("UTC")
+
+
+def prima_giornata(t, giornata: str = GIORNATA_UTC) -> pd.Timestamp:
+    """Il primo inizio di giornata da `t` in poi (t compreso), in UTC: crypto la mezzanotte UTC, FX le 17:00 NY."""
+    return _inizio_giornata(t, giornata, "su")
+
+
+def ultima_giornata(t, giornata: str = GIORNATA_UTC) -> pd.Timestamp:
+    """L'ultimo inizio di giornata fino a `t` (t compreso), in UTC: la fine dell'ultima giornata chiusa a `t`."""
+    return _inizio_giornata(t, giornata, "giu")
+
+
 def _data_fx(idx: pd.DatetimeIndex) -> np.ndarray:
     """
     La "data FX" di ogni barra: il giorno di contrattazione che inizia al
