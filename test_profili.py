@@ -272,7 +272,9 @@ def _copia() -> None:
         check("P3. cella 1: se il profilo è cambiato dopo la copia salvata, una riga di avviso con la data (non ferma "
               "niente); se è lo stesso, nessun avviso; il profilo in una sezione chiusa con costo, leva e data",
               f"profilo è cambiato dal {attuale['data']}: questa ricerca usa la copia salvata" in testi["cambiato"]
-              and "è cambiato" not in testi["uguale"] and "Profilo BINANCE_PERP, valori del" in testi["uguale"],
+              and "è cambiato" not in testi["uguale"] and "Profilo BINANCE_PERP, valori del" in testi["uguale"]
+              and f"{profili.costo_tipico_pct(attuale, 'BINANCE_PERP_BTCUSDT', float(df['Close'].median())):.3f}"
+              .replace(".", ",") in testi["uguale"],
               testi["cambiato"][:300])
         tipico = profili.costo_tipico_pct(attuale, "BINANCE_PERP_BTCUSDT", 40_000.0)
         check("P4. il costo tipico di andata e ritorno in %: commissione taker sui due lati più un passo al prezzo "

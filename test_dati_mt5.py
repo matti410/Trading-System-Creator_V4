@@ -388,6 +388,12 @@ def _guardia_e_cella(radice: str) -> None:
     check("G2. i blocchi tolti, con i 10 filtri di flusso e il motivo «il broker MT5 non dà il volume comprato a "
           "mercato»", "il broker MT5 non dà il volume comprato a mercato" in testo and "FLUSSO_SBIL_BASSO" in testo)
     check("G3. nessuna guardia di K3 rimasta nel codice", not hasattr(vf, "FERMO_K4"))
+    check("G4. (K5) «Dati aggiornati al …» una volta sola, con «simboli»",
+          testo.count("Dati aggiornati al ") == 1 and "UTC, 2 simboli." in testo and "monete." not in testo,
+          f"{testo.count('Dati aggiornati al ')}")
+    check("G5. (K5) campo «inizio» vuoto o non data: la cella si ferma subito e dice come scriverlo",
+          all(errore(lambda: _zitto(vf.classifica, d, PROFILO, "EURUSD", "M15", inizio=x), ValueError,
+                     "scrivi una data anno-mese-giorno, per esempio 2020-01-02") for x in ("", "  ", "domani")))
     for tf in ("H4", "D1"):
         check(f"G6. {tf} sui CFD: la cella si ferma subito con il motivo (barre dalle 17:00 di New York)",
               errore(lambda: _zitto(vf.classifica, d, PROFILO, "EURUSD", tf), ValueError, "da M1 a H1"))

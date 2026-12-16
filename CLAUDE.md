@@ -9,10 +9,10 @@ spiega in parole semplici: cosa hai fatto, come eseguire ogni comando, cosa dovr
 vedere come risultato. Ragiona come un trader algoritmico esperto.
 
 ## Il progetto
-Strumento Python per scovare strategie di trading. Perimetro: SOLO CRYPTO DA EXCHANGE (Binance, Bybit; spot e
-perpetual; BTC, ETH, SOL, XRP; per la fabbrica anche ADA perpetual di Binance). Dataset di sviluppo:
-BINANCE_PERP_BTCUSDT.
-Lato broker sospeso dal 20/10/2026: file nel repo, regole in docs/00_ARCHIVIO.md.
+Strumento Python per scovare strategie di trading. Perimetro: crypto da exchange (Binance, Bybit; spot e perpetual;
+BTC, ETH, SOL, XRP; per la fabbrica anche ADA perpetual di Binance) e CFD del broker MT5 PEPPERSTONE_RAZOR (solo la
+fabbrica). Dataset di sviluppo: BINANCE_PERP_BTCUSDT.
+Il lato broker del Lab resta sospeso dal 20/10/2026: file nel repo, regole in docs/00_ARCHIVIO.md.
 Regola che viene prima di tutte (docs/00): i risultati sui dati NON sono il metro di
 giudizio del progetto; niente commenti tipo "la strategia tiene/non tiene" né proposte
 di cambiare asset se non richiesti.
@@ -58,7 +58,8 @@ Linea ferma: se Mattia porta una fonte, il processo è in docs/50.
   rompe, si e' toccato codice condiviso.
 
 ## Dati
-- I dati si scaricano solo con scarica_dati_crypto.py, sul PC (Binance e Bybit bloccano Colab): 16 symbol = Binance e
+- CFD: li scarica la cella 1 da MetaTrader 5 aperto sul PC, in sola lettura (mai ordini).
+- Crypto: i dati si scaricano solo con scarica_dati_crypto.py, sul PC (Binance e Bybit bloccano Colab): 16 symbol = Binance e
   Bybit x spot e perpetual x BTC, ETH, SOL, XRP, M15 dal 2/1/2020, piu' BINANCE_PERP_ADAUSDT per la fabbrica. Date gia'
   in UTC, nessun rollover.
 - ccxt, funzioni ammesse (tutte pubbliche, sola lettura): load_markets, fetch_ohlcv,
@@ -76,8 +77,8 @@ Linea ferma: se Mattia porta una fonte, il processo è in docs/50.
 
 ## Il notebook
 - Un solo notebook vivo: Fabbrica_Strategie_Crypto.ipynb (la fabbrica, docs/81_FABBRICA_STRATEGIE.md); le celle
-  chiamano solo engine/vetrina_fabbrica.py. La fabbrica lavora su una lista di monete (di base Binance perp BTC, ETH,
-  XRP, SOL, ADA; una moneta sola e' una lista di una) e decide l'ATR.
+  chiamano solo engine/vetrina_fabbrica.py. La fabbrica lavora su crypto e CFD, su una lista di simboli di un profilo
+  (profili/; di base Binance perp BTC, ETH, XRP, SOL, ADA) e decide l'ATR.
 - Gli altri notebook stanno in archivio/, sospesi: non si aggiornano, non si collaudano, niente prove di identità.
 
 ## Git e invio su GitHub (procedura completa)

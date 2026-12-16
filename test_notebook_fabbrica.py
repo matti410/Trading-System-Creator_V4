@@ -33,6 +33,7 @@ from engine.fabbrica import registro, sintetici
 from engine.fabbrica.cassaforte import ESITO, INGRESSO
 from engine.fabbrica.config import cartella_asset
 from engine.fabbrica.schede import FRASE_FINALE
+from engine.profili import leggi_profilo, profili_disponibili
 
 warnings.simplefilter("ignore")
 
@@ -181,6 +182,18 @@ def _file(nb):
           and 'inizio = "2020-01-02"  #@param {type:"string"}' in c1
           and not any(f"\n{x} = " in c1 for x in ("exchange", "mercato", "monete"))
           and "**Profilo di mercato:**" in glossario)
+    elenchi = {}
+    for riga in c1.splitlines():
+        if riga.startswith("#@markdown - "):
+            chi, cosa = riga.removeprefix("#@markdown - ").split(": ", 1)
+            for nome in chi.split(", "):
+                elenchi[nome] = cosa.split(" (")[0].split(", ")
+    veri = {p: [r["corto"] for r in leggi_profilo(p)["simboli"].values()] for p in profili_disponibili()}
+    base = leggi_profilo("PEPPERSTONE_RAZOR")["mercato"]["lista_base"]["valore"]
+    check("6e. (K5) sotto «simboli» l'elenco dei simboli di ogni profilo, uguale ai file in profili/ (sui CFD la lista di "
+          "base sono i primi cinque)", {p: sorted(v) for p, v in elenchi.items()} == {p: sorted(v) for p, v in veri.items()}
+          and elenchi["PEPPERSTONE_RAZOR"][:5] == base and "lista di base sono i primi cinque" in c1,
+          f"{elenchi}")
 
 
 def testi_tutti(nb) -> str:

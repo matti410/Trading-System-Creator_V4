@@ -425,8 +425,10 @@ def _testo_inizio(inizio, giornata: str = GIORNATA_UTC) -> str:
     import pandas as pd
     try:
         t = pd.Timestamp(str(inizio).strip())
-    except (ValueError, TypeError) as e:
-        raise ValueError(f"inizio {inizio!r}: scrivi una data anno-mese-giorno, per esempio 2020-01-02.") from e
+    except (ValueError, TypeError):
+        t = pd.NaT
+    if pd.isna(t):                          # campo vuoto o non è una data
+        raise ValueError(f"inizio {inizio!r}: scrivi una data anno-mese-giorno, per esempio 2020-01-02.")
     return prima_giornata(t, giornata).strftime("%Y-%m-%d %H:%M")
 
 
