@@ -109,8 +109,8 @@ def _mostra(*tabelle, decimali=None):
     _v()._mostra(*tabelle, decimali=decimali)
 
 
-def _dettaglio(titolo, *tabelle):
-    _v()._dettaglio(titolo, *tabelle)
+def _dettaglio(titolo, *tabelle, decimali=None):
+    _v()._dettaglio(titolo, *tabelle, decimali=decimali)
 
 
 def _f(x, d=2):
@@ -624,7 +624,7 @@ def classifica(cartella_dati, profilo: str, simboli: str, timeframe: str, orizzo
     solo se mancano i dati o se non resta un trigger o un'uscita. Ritorna lo Studio, che la cella 2 usa.
     """
     from engine.fabbrica.blocchi import MINUTI_TIMEFRAME
-    from engine.fabbrica.config import blocchi_esclusi
+    from engine.fabbrica.config import blocchi_esclusi, inizio_dati
     from engine.fabbrica.ricerca import studia
     from engine.profili import (MOTIVO_TIMEFRAME_MT5, TIMEFRAME_MT5, da_mt5, imposta_mercato, leggi_profilo,
                                 profili_disponibili, simboli_da_testo)
@@ -639,6 +639,7 @@ def classifica(cartella_dati, profilo: str, simboli: str, timeframe: str, orizzo
         raise ValueError(f"timeframe {timeframe}: {MOTIVO_TIMEFRAME_MT5}. Usa uno di {', '.join(TIMEFRAME_MT5)}.")
     if isinstance(orizzonte, bool) or int(orizzonte) != orizzonte or int(orizzonte) < 1:
         raise ValueError(f"H teorico {orizzonte!r}: un numero intero di barre, da 1 in su.")
+    inizio_dati(inizio=inizio)               # il campo «inizio» si controlla prima di scaricare
     imposta_mercato(attuale)                 # (14/12, K3) giornata e rollover del profilo: i confini dei pezzi li usano
     riga = _RigaCheCambia()
     if mt5:
@@ -660,11 +661,14 @@ def classifica(cartella_dati, profilo: str, simboli: str, timeframe: str, orizzo
     _mostra_classifica(st, riga)
     _flusso(config)
     _blocchi_esclusi(st.esclusi, timeframe)
-    # docs/93 voce 12: alla fine della cella una riga sola per i dati di tutte le monete
-    fine = min(d["fine"] for d in dati.values())
-    n = f"{len(simboli)} {'moneta' if len(simboli) == 1 else 'monete'}"
-    riga.chiudi(f"Dati aggiornati al {_data(fine)} UTC, {n}." if all(d["aggiornati"] for d in dati.values())
-                else f"Dati fino al {_data(fine)} UTC, {n} (l'exchange non ha risposto: vedi sopra).")
+    # docs/93 voce 12: una riga sola per i dati di tutti i simboli; sui CFD l'ha già scritta _dati_mt5
+    if mt5:
+        riga.chiudi()
+    else:
+        fine = min(d["fine"] for d in dati.values())
+        n = f"{len(simboli)} {'moneta' if len(simboli) == 1 else 'monete'}"
+        riga.chiudi(f"Dati aggiornati al {_data(fine)} UTC, {n}." if all(d["aggiornati"] for d in dati.values())
+                    else f"Dati fino al {_data(fine)} UTC, {n} (l'exchange non ha risposto: vedi sopra).")
     return st
 
 
@@ -693,7 +697,8 @@ def _profilo(st, attuale: dict) -> None:
                                                              dollari(m)),
               "leva massima": specifiche(m, copia)["leva"], "valori del": data_simbolo(copia, m)}
              for m in st.config["monete"]]
-    _dettaglio(f"Profilo {copia['profilo']}, valori del {copia['data']}", ("", pd.DataFrame(righe)))
+    _dettaglio(f"Profilo {copia['profilo']}, valori del {copia['data']}", ("", pd.DataFrame(righe)),
+               decimali={"costo andata e ritorno (%)": 3})
 
 
 def _pezzi(config: dict, pezzi, titolo: str = "I tre pezzi (UTC), le stesse date per tutte le monete") -> None:
