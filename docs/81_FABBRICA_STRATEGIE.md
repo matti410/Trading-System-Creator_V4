@@ -31,10 +31,16 @@ costi reali.
 La fabbrica è un **progetto separato dal Lab**: usa gli stessi file dei dati e le stesse funzioni del motore, in sola
 lettura, ma ha regole, registro e conto delle prove suoi.
 
-Dal 20/11 (`docs/82` §14) si lavora **su una lista di monete** dello stesso exchange e mercato (di base Binance perp
-BTC, ETH, XRP, SOL, ADA; una moneta sola è una lista di una) e su un timeframe da M1 a D1: nulla nel codice è legato a
+Dal 20/11 (`docs/82` §14) si lavora **su una lista di simboli** dello stesso profilo di mercato (di base Binance perp
+BTC, ETH, XRP, SOL, ADA; un simbolo solo è una lista di uno) e su un timeframe da M1 a D1: nulla nel codice è legato a
 M15. Una strategia è una regola applicata a tutte le monete della lista, e nella fabbrica decide l'ATR. Prima del 20/11
-si lavorava su un asset alla volta. BINANCE_PERP_BTCUSDT M15 serve a costruire e collaudare la pipeline: i suoi
+si lavorava su un asset alla volta.
+
+**Crypto e CFD** (dal 13/12, `docs/95`): la stessa pipeline lavora sulle crypto degli exchange e sui CFD del broker MT5
+(`PEPPERSTONE_RAZOR`); cambia solo quello che dice il profilo. Sui CFD: dati da MetaTrader 5 aperto sul PC (sola
+lettura); costi = commissione per lotto, spread di ogni barra (mai sotto quello tipico del profilo) e swap; la giornata
+finisce alle 17:00 di New York; solo da M1 a H1 (le barre H4 e D1 del broker in UTC cambiano ora due volte l'anno); niente
+filtri di flusso (il broker non dà il volume comprato a mercato). BINANCE_PERP_BTCUSDT M15 serve a costruire e collaudare la pipeline: i suoi
 risultati sono collaudo, non verdetto.
 
 Uscita dell'incarico: per ogni strategia sopravvissuta, la scheda con regole esatte e valori dei parametri. Articoli
@@ -50,12 +56,12 @@ e indicatore TradingView sono fuori da questo incarico.
 - **H teorico (08/12, `docs/89`):** il numero di barre a cui la cella 1 misura ogni trigger nella classifica (di base 21).
 - **Classifica (08/12):** per ogni trigger (del catalogo e generato) e lato, sul solo pezzo di ricerca di tutte le monete
   insieme: gli eventi e il guadagno medio prima dei costi a H teorico barre, in ATR con la % accanto (i bp nei file); il costo medio
-  (commissione e un passo di prezzo) accanto, solo da leggere. Per lato, dal più alto. Ogni trigger e lato misurato è una
+  (commissione e spread) accanto, solo da leggere. Per lato, dal più alto. Ogni trigger e lato misurato è una
   prova nel conto. Accanto a ogni riga, da leggere: quante barre ha in comune con il trigger più simile fra quelli sopra.
 - **Portafoglio (08/12):** i primi trigger sopra zero della classifica, per lato; Mattia scrive quanti (0 = il lato non
   si usa). Sono i soli trigger della ricerca; i loro nomi stanno nella config.
 - **Curva dell'orizzonte (08/12):** per lato, il guadagno medio prima dei costi di tutti gli eventi del portafoglio,
-  per ogni durata da 1 a 2 × H teorico barre, con il costo (commissione, passo e funding medio) accanto. Serve a scegliere
+  per ogni durata da 1 a 2 × H teorico barre, con il costo (commissione, spread e funding o swap medio) accanto. Serve a scegliere
   la durata del long e dello short; non è una prova.
 - **Valore standard:** il valore d'uso comune, in barre, dei parametri di RSI, Donchian, ADX e ATR relativo (RSI 14 e 30,
   Donchian 20, ADX 14 e 25, ATR relativo 14, 100 e 1,0), e i numeri dell'uscita: durata = l'H del lato scritto alla cella
@@ -64,7 +70,8 @@ e indicatore TradingView sono fuori da questo incarico.
 - **Filtri di flusso (08/12, `docs/89` §3 passo 8):** 10 filtri sì/no sul volume comprato a mercato di Binance, uguali
   per long e short: sbilancio fra compratori e venditori delle ultime 14 barre (basso, medio, alto), suo percentile
   (basso, medio, alto), accordo con il prezzo (sì, no), assorbimento (alto, basso). I confini (terzili e mediana) si
-  calcolano una volta sul pezzo di ricerca di tutte le monete e restano fermi nella config. Su Bybit non ci sono.
+  calcolano una volta sul pezzo di ricerca di tutte le monete e restano fermi nella config. Su Bybit e sui CFD non ci
+  sono.
 - **Modello ML (09/12, `docs/89` §3 passi 12–16):** un LightGBM per lato, addestrato una volta sul solo pezzo di
   ricerca e salvato in `<ricerca>/ml.json`. Un caso = un evento di un trigger del portafoglio; le feature sono i filtri
   della config (sì/no), il trigger e le 16 colonne di flusso alla barra del segnale; l'etichetta è il netto vero del
@@ -101,14 +108,15 @@ teoria è un punto solo).
 Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/89` §3.
 
 1. **Dati in tre pezzi** (cella 1): si sceglie il **profilo di mercato** (`docs/95`, dal 13/12: `BINANCE_PERP`,
-   `BINANCE_SPOT`, `BYBIT_PERP`, `BYBIT_SPOT`), il file `profili/<PROFILO>.json` che dice da dove vengono i dati, quanto
-   costa un trade (commissione, spread, funding), a che ora finisce la giornata e la leva massima; la fabbrica legge
+   `BINANCE_SPOT`, `BYBIT_PERP`, `BYBIT_SPOT`, `PEPPERSTONE_RAZOR`), il file `profili/<PROFILO>.json` che dice da dove vengono i dati, quanto
+   costa un trade (commissione, spread, funding o swap), a che ora finisce la giornata e la leva massima; la fabbrica legge
    costi e specifiche solo da lì. La cella 1 copia il profilo nella cartella della classifica, la 3 in quella della
    ricerca, e le celle dopo leggono la copia (se manca, anche in una ricerca fatta prima, si scrive dal profilo di
    oggi; se c'è si usa). A ogni avvio i dati di ogni simbolo si aggiornano dall'exchange (prezzi, volume,
-   volume comprato a mercato su Binance, funding sui perpetual); i pezzi ricerca, selezione e cassaforte hanno le stesse
+   volume comprato a mercato su Binance, funding sui perpetual; sui CFD si scaricano da MT5); i pezzi ricerca, selezione e cassaforte hanno le stesse
    date per tutte le monete e vanno dall'inizio (il campo `inizio`, di base il 02/01/2020, o la prima mezzanotte UTC con
-   i dati se il symbol parte dopo) all'ultima mezzanotte UTC chiusa, circa 51% / 29% / 20%. Gli indicatori di ricerca, selezione, cassaforte e
+   i dati se il symbol parte dopo) all'ultima mezzanotte UTC chiusa (sui CFD le 17:00 di New York al posto della
+   mezzanotte UTC), circa 51% / 29% / 20%. Gli indicatori di ricerca, selezione, cassaforte e
    in-sample vengono da una sola funzione, `dati.indicatori_fabbrica`: quelli di sempre più le colonne di flusso,
    agganciate per data e ora. Dall'11/12 (`docs/91` §2) si calcolano una volta e si salvano in `dati_indicatori/` del
    progetto, un file per moneta, timeframe e pezzo (ricerca; ricerca + selezione; tutto, solo dopo il permesso della
@@ -122,7 +130,7 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
    lancio con la sua impronta. Scelte diverse nelle celle 1–3 = ricerca nuova: le prove si sommano nel conto.
 5. **Passo 1, scrematura in due turni:** sui soli dati di ricerca, ogni trigger del portafoglio da solo e con un filtro
    (turno 1), poi un secondo filtro alle 150 migliori (turno 2); una teoria = un punto solo, al netto di commissione,
-   passo e funding, con l'uscita X0 alla durata del suo lato. Condizione di qualità 1 → tenuta o scartata. ADX e ATR
+   spread e funding o swap, con l'uscita X0 alla durata del suo lato. Condizione di qualità 1 → tenuta o scartata. ADX e ATR
    relativo, e due stati della stessa colonna di flusso, non stanno mai nella stessa teoria.
 6. **Uscita:** a H barre del suo lato, con lo stop di emergenza al 90° percentile delle escursioni delle ultime 500
    barre; target spento. Nella config standard c'è solo X0; X1 e X3 scritte a mano funzionano ancora.
@@ -188,7 +196,7 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
 - Velocità: nessun calcolo che chieda ore a ogni ricerca. Eccezione (Mattia, 20/11, `docs/82` §14.8, S1 = A): su M5 con
   più monete la ricerca dura più di 2 ore e si accetta (riprende se interrotta).
 - Dati: OHLCV, funding e, su Binance, il volume comprato a mercato, dallo stesso download (`docs/87`). La cella 1 li
-  aggiorna dall'exchange a ogni avvio.
+  aggiorna a ogni avvio, dall'exchange o da MT5.
 
 ## §5 · Il notebook `Fabbrica_Strategie_Crypto.ipynb`
 
@@ -197,13 +205,14 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
   · 3 La ricerca (H long, H short) · 4 L'imbuto · 5 Le strategie rimaste · 6 Il ML (soglia long, soglia short) ·
   7 La cassaforte · 8 MM, stress test e verifica dei trade · 9 Le schede.
 - **1 Dati e classifica:** dal 13/12 (`docs/95`, lavoro K1) il menu `profilo` (BINANCE_PERP, BINANCE_SPOT,
-  BYBIT_PERP, BYBIT_SPOT) al posto di exchange e mercato, il campo `simboli` (era `monete`; vuoto = la lista di base del
+  BYBIT_PERP, BYBIT_SPOT, PEPPERSTONE_RAZOR) al posto di exchange e mercato, il campo `simboli` (era `monete`; vuoto = la lista di base del
   profilo) e il campo `inizio` (di base 2020-01-02); in una sezione chiusa il profilo: per simbolo il costo tipico di
   andata e ritorno in %, la leva massima e la data dei valori; se il profilo è cambiato dopo la copia salvata, una riga
-  di avviso (non ferma niente). Timeframe da M1 a D1; i blocchi tolti su quel timeframe (e su Bybit i filtri di flusso) si
+  di avviso (non ferma niente). Timeframe da M1 a D1 (sui CFD da M1 a H1); i blocchi tolti su quel timeframe (e su Bybit
+  e sui CFD i filtri di flusso) si
   mostrano con il motivo, in una sezione chiusa, e la cella prosegue; si ferma solo se mancano i dati o se non resta un
   trigger o un'uscita. Dal 12/12 (`docs/93` §2, §10): una riga che cambia mentre lavora e alla fine «Dati aggiornati al
-  … UTC, n monete»; i primi 20 per lato senza la regola (le regole dei trigger in una sezione chiusa); due grafici, long
+  … UTC, n monete» (sui CFD «n simboli»); i primi 20 per lato senza la regola (le regole dei trigger in una sezione chiusa); due grafici, long
   e short, con il guadagno medio lordo dei primi 10 trigger a 1 … 2 × H barre e la tratteggiata del costo medio (non
   sono prove).
 - **5 Le strategie rimaste** (docs/92 §2, 11/12; `docs/93` §6, 12/12): una tabella sola, con le «scelta», la regola
