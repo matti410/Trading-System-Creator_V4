@@ -74,7 +74,8 @@ import numpy as np
 import pandas as pd
 
 from engine.giudizio import soglia_rumore
-from engine.profili import copia_profilo, imposta_mercato, leggi_profilo, nome_profilo, spread_barre, specifiche
+from engine.profili import (commissione_barre, copia_profilo, imposta_mercato, leggi_profilo, nome_profilo,
+                            spread_barre, specifiche)
 
 from . import registro
 from . import selezione as sel_mod
@@ -508,7 +509,7 @@ def studia(config: dict, pezzi, cartella_dati, dfs: dict | None = None, caches: 
             controllo.controlli[m].esiti(richieste)
             segnali[m] = segnali_trigger(blocchi, caches[m], lati)
             basi[m] = base_moneta(dfs[m], specifiche(m, pezzi.profilo)["pip"], [H], costi[m]["commission"],
-                                  spread_barre(dfs[m], costi[m]))
+                                  spread_barre(dfs[m], costi[m]), commissione_barre(dfs[m], costi[m]))
         rimaste, tolte = togli_degeneri(blocchi, caches, lati, controllo)
         classifica = classifica_dei_trigger(blocchi, lati, rimaste, basi, segnali, config["classifica"])
         classifica.attrs["orizzonte"] = H

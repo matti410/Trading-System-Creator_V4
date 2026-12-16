@@ -14,7 +14,7 @@ una probabilità a ogni trade dei trigger del portafoglio; si entra dove il perc
 - Un caso (passo 12) = un evento di un trigger del portafoglio, per lato e moneta: le regole di sempre (quarantena,
   stop noto alla barra d'ingresso, ATR noto al segnale). Due trigger sulla stessa barra = due casi (D3). L'etichetta è
   il netto vero dello stesso trade della fabbrica, rifatto evento per evento con il ciclo del motore
-  (Valutatore.trade_per_evento): uscita X0 a H barre del lato, stop di emergenza, commissione, passo, funding vero; in ATR
+  (Valutatore.trade_per_evento): uscita X0 a H barre del lato, stop di emergenza, commissioni, spread, funding / swap veri; in ATR
   (l'ATR giornaliero noto al segnale) e in bp. Un trade che non si chiude nel pezzo ha il netto vuoto: per addestrare e
   per la tabella non conta (nessun caso della ricerca esce nella selezione).
 - Le feature (passo 13), alla barra del segnale, agganciate per data e ora: i filtri della config sì/no (40 sulla config

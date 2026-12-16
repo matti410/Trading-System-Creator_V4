@@ -31,6 +31,13 @@ LE REGOLE (decisioni di Mattia del 16/10/2026, docs/61 §3 e §10)
 
 Modulo ADDITIVO: legge simboli, metriche, exit_search_bt (soglie_per_lato) e il
 fuso del broker, senza modificarli.
+
+15/12/2026 (docs/95 §7, K4): `specifiche` facoltativo in limiti_symbol e
+tabella_trade = le specifiche del profilo di mercato (engine/profili.specifiche,
+con in piu' "dollari": i dollari per 1 unita' della valuta di profitto barra per
+barra, profili.in_dollari, None in dollari). Con le specifiche contratto, lotti,
+leva e cambio vengono dal profilo (valore del pip per lotto = contratto x pip x
+dollari per unita'); senza, tutto come prima (il Lab le chiama senza).
 """
 from __future__ import annotations
 
@@ -52,14 +59,28 @@ PERC_STOP_CALCOLO = 90.0            # strada A: stesso percentile dello stop di 
 REGOLA_FUSO = "A_US_DST (NY+7h)"
 
 
-def limiti_symbol(symbol: str, leva: bool = True, valore_leva: float | None = None) -> dict:
+def limiti_symbol(symbol: str, leva: bool = True, valore_leva: float | None = None,
+                  specifiche: dict | None = None) -> dict:
     """
     I limiti dei lotti per money_management: minimo, passo, massimo e leva.
 
     valore_leva (19/10/2026)   None = la leva massima del symbol, come prima;
                                un numero = la leva scelta, fra 1 e la massima
                                concessa in Italia (engine/simboli.leva_scelta).
+    specifiche (15/12/2026)    facoltativo: lotti e leva massima dal profilo
+                               (engine/profili.specifiche); None = le tabelle di
+                               engine/simboli.py, come prima.
     """
+    if specifiche is not None:
+        lt, massima = specifiche["lotti"], specifiche["leva"]
+        scelta = massima
+        if valore_leva is not None:
+            scelta = float(valore_leva)
+            if not (1.0 <= scelta <= massima):
+                raise ValueError(f"Leva {scelta:g} non ammessa su {symbol.upper()}: deve stare fra 1 e {massima}, "
+                                 "la massima concessa in Italia a un cliente al dettaglio (profilo di mercato).")
+        return {"minimo": lt["minimo"], "passo": lt["passo"], "massimo": lt["massimo"],
+                "leva": scelta if leva else None}
     lt = lotti_symbol(symbol)
     return {"minimo": lt["minimo"], "passo": lt["passo"], "massimo": lt["massimo"],
             "leva": leva_scelta(symbol, valore_leva) if leva else None}
@@ -89,11 +110,22 @@ def _conversione(symbol: str, prezzi: np.ndarray, tempi: pd.DatetimeIndex,
     return cambi.to_numpy(dtype=float)[pos]
 
 
+def _cambio_profilo(dollari: pd.Series | None, tempi: pd.DatetimeIndex) -> np.ndarray:
+    """(15/12/2026) Dollari per 1 unita' della valuta di profitto agli istanti `tempi`, dalla serie del profilo
+    (profili.in_dollari: il Close di ogni barra, indice = inizio della barra); None = in dollari, 1."""
+    if dollari is None:
+        return np.ones(len(tempi))
+    pos = pd.DatetimeIndex(dollari.index).searchsorted(pd.DatetimeIndex(tempi), side="right") - 1
+    if (pos < 0).any():
+        raise ValueError("il cambio in dollari non copre i primi trade (rilancia la cella 1).")
+    return dollari.to_numpy(dtype=float)[pos]
+
+
 def tabella_trade(trades: pd.DataFrame, df: pd.DataFrame, symbol: str, pip: float,
                   commission: float = 0.0, spread_pips: float = 0.0, perc_sl: float = 90.0,
                   n_barre_long: int = 25, n_barre_short: int = 25, finestra: int = 500,
                   lag: int = 1, cartella="dati", misura: str = "stop",
-                  atr: pd.Series | None = None) -> pd.DataFrame:
+                  atr: pd.Series | None = None, specifiche: dict | None = None) -> pd.DataFrame:
     """
     La tabella dei trade per engine/money_management.py, in ordine di uscita.
 
@@ -111,6 +143,8 @@ def tabella_trade(trades: pd.DataFrame, df: pd.DataFrame, symbol: str, pip: floa
     atr         facoltativo, per misura="volatilita": l'ATR gia' calcolato su
                 uno storico piu' lungo che contiene df (cosi' l'out-of-sample
                 non riparte da zero). Senza, si calcola su df.
+    specifiche  (15/12/2026) facoltativo: contratto e cambio dal profilo di
+                mercato (vedi la testa del file); None = come prima.
 
     Colonne: entrata, uscita, lato, pips_netti, costo_pips, frazione_stop,
     rischio_pips, prezzo_segnale, valore_entrata, valore_uscita, nozionale_lotto,
@@ -166,14 +200,21 @@ def tabella_trade(trades: pd.DataFrame, df: pd.DataFrame, symbol: str, pip: floa
         atr_pips = serie.reindex(tempo_segnale).to_numpy(dtype=float) / float(pip)
         rischio = atr_pips
 
-    info = info_symbol(symbol)
-    cambi = None
-    if info["valuta"] not in VALUTE_IN_DOLLARI and not symbol.upper().startswith("USD"):
-        cambi = _cambi(info["valuta"], cartella)
-    conv_in = _conversione(symbol, prezzo_segnale, tempo_segnale, cambi)
-    conv_out = _conversione(symbol, t["ExitPrice"].to_numpy(dtype=float),
-                            pd.DatetimeIndex(t["ExitTime"]), cambi)
-    contratto = float(info["contratto"])
+    if specifiche is not None:
+        # 15/12/2026 (docs/95 §7): il cambio del profilo, il Close dell'ultima barra iniziata entro l'istante
+        dollari = specifiche.get("dollari")
+        conv_in = _cambio_profilo(dollari, tempo_segnale)
+        conv_out = _cambio_profilo(dollari, pd.DatetimeIndex(t["ExitTime"]))
+        contratto = float(specifiche["contratto"])
+    else:
+        info = info_symbol(symbol)
+        cambi = None
+        if info["valuta"] not in VALUTE_IN_DOLLARI and not symbol.upper().startswith("USD"):
+            cambi = _cambi(info["valuta"], cartella)
+        conv_in = _conversione(symbol, prezzo_segnale, tempo_segnale, cambi)
+        conv_out = _conversione(symbol, t["ExitPrice"].to_numpy(dtype=float),
+                                pd.DatetimeIndex(t["ExitTime"]), cambi)
+        contratto = float(info["contratto"])
     return pd.DataFrame({
         "entrata": entrata,
         "uscita": pd.DatetimeIndex(t["ExitTime"]),

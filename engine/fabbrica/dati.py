@@ -189,7 +189,7 @@ def _leggi(symbol: str, timeframe: str, cartella, profilo: dict) -> pd.DataFrame
 def _funding(symbol: str, df: pd.DataFrame, da: pd.Timestamp, a: pd.Timestamp, cartella,
              profilo: dict) -> pd.DataFrame | None:
     """Il funding che copre le barre di `df`, tagliato al pezzo (da `da` compreso ad `a` escluso): None se il profilo
-    non ha il funding (spot; 14/12, K3: anche i CFD, che pagano lo swap, docs/95 §4, lavoro K4)."""
+    non ha il funding (spot; i CFD pagano lo swap, che i costi contano dal profilo: profili.tabella_swap, K4)."""
     if not ha_tenuta(profilo) or profilo["mercato"]["tenuta"]["valore"] != "funding":
         return None
     from engine.vetrina import carica_funding
@@ -221,7 +221,7 @@ class Pezzi:
 
     def costi(self, nome: str) -> dict:
         """I costi del pezzo, dal profilo (profili.costi_profilo), calcolati sul pezzo tagliato."""
-        return costi_profilo(self.profilo, self.symbol, self.df(nome), self.funding[nome])
+        return costi_profilo(self.profilo, self.symbol, self.df(nome), self.funding[nome], self.cartella, self.timeframe)
 
     def verifica_impronte(self) -> None:
         """Si ferma se un pezzo aperto è cambiato dopo la lettura."""

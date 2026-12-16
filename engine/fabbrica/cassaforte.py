@@ -167,7 +167,7 @@ def pezzo_cassaforte(pezzi, aperta: dict) -> PezzoCassaforte:
     inizio = int(pd.DatetimeIndex(df.index).searchsorted(cas.index[0]))
     if not pd.DatetimeIndex(df.index[inizio:]).equals(pd.DatetimeIndex(cas.index)):
         raise ValueError("il pezzo di cassaforte ha perso delle barre con gli indicatori: si ferma.")
-    costi = dict(costi_profilo(pezzi.profilo, pezzi.symbol, cas, aperta["funding"]))
+    costi = dict(costi_profilo(pezzi.profilo, pezzi.symbol, cas, aperta["funding"], pezzi.cartella, pezzi.timeframe))
     if aperta["funding"] is not None:
         costi["funding"] = pd.concat([f for f in (pezzi.funding["ricerca"], pezzi.funding["selezione"],
                                                   aperta["funding"]) if f is not None])

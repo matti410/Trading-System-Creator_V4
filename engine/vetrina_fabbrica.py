@@ -24,8 +24,9 @@ una per cella:
   lettura: per ogni simbolo della lista, più quelli per il cambio in dollari, scarica dal campo «inizio» a oggi,
   converte l'ora del server in UTC e sovrascrive dati/<PROFILO>_<SIMBOLO>_<TF>.csv; i controlli in una sezione chiusa;
   MT5 chiuso o Colab: l'ultimo CSV, con l'avviso. I pezzi finiscono alla fine dell'ultima giornata chiusa del profilo
-  (17:00 di New York sui CFD), timeframe da M1 a H1, i 10 filtri di flusso fuori con il motivo del profilo. Fino a K4
-  (i costi dei CFD nei trade) la cella si ferma dopo la tabella dei pezzi: un punto solo, _studio.
+  (17:00 di New York sui CFD), timeframe da M1 a H1, i 10 filtri di flusso fuori con il motivo del profilo. (15/12,
+  K4) I costi dei CFD sono nei trade (commissione per lotto, spread di ogni barra, swap: engine/profili.py): il profilo
+  MT5 va avanti fino alla classifica come le crypto.
 - Cella 2: i primi trigger della classifica per lato (il portafoglio) e la curva dell'orizzonte, da 1 a 2 × H teorico,
   con il costo accanto.
 - Cella 3: la config con portafoglio e durata dei due lati, il tetto del budget, poi la ricerca (turno 1, turno 2,
@@ -585,32 +586,21 @@ def _stampa_avanzamento():
     return avanza
 
 
-# (docs/95 §12, K3) Fino a K4 i costi dei CFD non sono nei trade: su un profilo MT5 la cella 1 si ferma qui (_studio).
-FERMO_K4 = ("I costi dei CFD (commissione, spread, swap) arrivano con il lavoro K4: la classifica e la ricerca non "
-            "partono prima.")
-
-
 def _studio(cartella_dati, simboli: list, timeframe: str, orizzonte: int, processi: int, prima, ultima,
             profilo: dict, inizio=None, riga: _RigaCheCambia | None = None):
     """Confini, pezzi, indicatori, confini del flusso e config della cella 1 (docs/89 §3 passi 1, 2 e 8), con il
     profilo di mercato (docs/95) e il campo «inizio». (14/12, K3) I confini con la giornata del profilo
-    (livelli.giornata_attiva, dopo profili.imposta_mercato); su un profilo MT5, fino a K4, la tabella dei pezzi, i
-    blocchi tolti e lo stop FERMO_K4."""
-    from engine.fabbrica.config import (blocchi_esclusi, config_standard, confini_standard, controlla_config,
-                                        controlla_tipi_rimasti, soglie_flusso)
+    (livelli.giornata_attiva, dopo profili.imposta_mercato)."""
+    from engine.fabbrica.config import (config_standard, confini_standard, controlla_config, controlla_tipi_rimasti,
+                                        soglie_flusso)
     from engine.fabbrica.dati import Confini, carica_pezzi, indicatori_pezzo
     from engine.livelli import giornata_attiva
-    from engine.profili import da_mt5
     confini = confini_standard(timeframe, ultima, prima, inizio, giornata_attiva())
     config = config_standard(simboli, timeframe, processi=int(processi), confini=confini, orizzonte=int(orizzonte))
     try:
         pezzi = carica_pezzi(simboli, timeframe, Confini.da_config(confini), cartella_dati, profilo)
     except (FileNotFoundError, ValueError) as e:
         raise ValueError(f"La cella si ferma: {e}") from e
-    if da_mt5(profilo):                      # via in K4: i costi dei CFD non sono ancora nei trade (docs/95 §12)
-        _pezzi(config, pezzi, _riga_inizio(config, prima, inizio))
-        _blocchi_esclusi(blocchi_esclusi(timeframe, simboli), timeframe)
-        raise ValueError(FERMO_K4)
     if riga is not None:
         riga.scrivi("Indicatori e colonne di flusso sul pezzo di ricerca, una moneta alla volta…")
     dfs = {m: indicatori_pezzo(pezzi[m], "ricerca") for m in simboli}
@@ -681,17 +671,26 @@ def classifica(cartella_dati, profilo: str, simboli: str, timeframe: str, orizzo
 def _profilo(st, attuale: dict) -> None:
     """
     (docs/95 §1 e §14, K1) Il profilo di mercato della classifica in una sezione chiusa: per simbolo il costo tipico di
-    andata e ritorno in % (commissione sui due lati più lo spread di un passo, al prezzo mediano del pezzo di ricerca),
+    andata e ritorno in % (commissione sui due lati, il pavimento dello spread e, dal 15/12 (K4), la commissione per
+    lotto sui due lati con il cambio mediano in dollari, al prezzo mediano del pezzo di ricerca),
     la leva massima e la data dei valori. Se il file del profilo è cambiato dopo la copia salvata, una riga di avviso:
     la classifica usa la copia. Non ferma niente.
     """
-    from engine.profili import costo_tipico_pct, data_simbolo, specifiche
+    from engine.profili import costo_tipico_pct, data_simbolo, in_dollari, specifiche
     copia = st.profilo
     if copia != attuale:
         _avviso(f"Il profilo è cambiato dal {attuale['data']}: questa ricerca usa la copia salvata "
                 f"({copia['profilo']}, valori del {copia['data']}).")
+
+    def dollari(m):                          # i dollari per 1 unità della valuta di profitto, mediani sulla ricerca
+        ricerca = st.pezzi[m].ricerca
+        d = in_dollari(specifiche(m, copia)["valuta"], copia, getattr(st, "cartella_dati", None),
+                       st.config.get("timeframe"))
+        return None if d is None else float(d.loc[ricerca.index[0]:ricerca.index[-1]].median())
+
     righe = [{"simbolo": _corta(m),
-              "costo andata e ritorno (%)": costo_tipico_pct(copia, m, float(st.pezzi[m].ricerca["Close"].median())),
+              "costo andata e ritorno (%)": costo_tipico_pct(copia, m, float(st.pezzi[m].ricerca["Close"].median()),
+                                                             dollari(m)),
               "leva massima": specifiche(m, copia)["leva"], "valori del": data_simbolo(copia, m)}
              for m in st.config["monete"]]
     _dettaglio(f"Profilo {copia['profilo']}, valori del {copia['data']}", ("", pd.DataFrame(righe)))
@@ -778,7 +777,7 @@ def _mostra_classifica(st, riga: _RigaCheCambia | None = None) -> None:
                                                _regole_trigger(sopra[lato].head(MOSTRATI), config))
                                               for lato in lati if len(sopra[lato])])
     _nota("«Lordo» = in media quanto si muove il prezzo a favore in H barre, prima dei costi, in ATR (0,05 = un "
-          "ventesimo di una giornata tipica della moneta) e in %; il costo (commissione e un passo di prezzo) è solo da "
+          "ventesimo di una giornata tipica della moneta) e in %; il costo (commissione e spread) è solo da "
           "leggere. «In comune» = quante delle sue barre sono anche barre del trigger più simile fra quelli sopra "
           "(«con»). Pochi eventi = media meno stabile. Nei grafici, i primi 10 per lato a ogni durata.")
     _grafici_classifica(st, {x: list(sopra[NOME_LATO[x]]["blocco"].head(NEI_GRAFICI)) for x in lati_config(config)},
@@ -792,7 +791,7 @@ def _grafici_classifica(st, trigger: dict, riga: _RigaCheCambia | None = None) -
     (docs/93 voci 70–71) I grafici della cella 1, uno per lato: per ognuno dei primi trigger della classifica
     (`trigger` = {1: [...], -1: [...]}) il guadagno medio lordo in ATR a 1, 2, … 2 × H teorico barre, sul pezzo di
     ricerca (ricerca.curve_trigger, come la curva della cella 2 ma trigger per trigger); la tratteggiata del costo medio
-    dei trigger del lato insieme (commissione, passo e funding, come la cella 2); la riga verticale all'H teorico. Non è
+    dei trigger del lato insieme (commissione, spread e funding / swap, come la cella 2); la riga verticale all'H teorico. Non è
     una prova. Ritorna le figure.
     """
     import matplotlib.pyplot as plt
@@ -814,7 +813,7 @@ def _grafici_classifica(st, trigger: dict, riga: _RigaCheCambia | None = None) -
             ax.plot(t["H"], t["lordo_atr"], lw=1.3, label=n)
         tutti = x[x["trigger"] == "tutti"]
         ax.plot(tutti["H"], tutti["costo_atr"] + tutti["funding_atr"], lw=1.6, ls="--", color="#c26a1b",
-                label="costo medio: commissione, passo e funding")
+                label="costo medio: commissione, spread e funding / swap")
         ax.axvline(H, color="grey", lw=1, ls=":", label=f"H teorico: {H} barre")
         ax.axhline(0, color="black", lw=.8)
         ax.set_title(f"{NOME_LATO[lato]} · i primi {len(nomi)} trigger della classifica, guadagno medio prima dei costi")
@@ -841,7 +840,7 @@ def curva(studio, quanti_long: int = 10, quanti_short: int = 10) -> Portafoglio:
     Cella 2 · Portafoglio e curva (docs/89 §3 passi 4 e 5). Il portafoglio = i primi `quanti_long` e `quanti_short`
     della classifica sopra zero (generatore.scegli_portafoglio: 0 = quel lato non si usa, un numero più grande = tutti
     quelli sopra zero); poi la curva dell'orizzonte: per lato, il guadagno medio prima dei costi di tutti gli eventi del
-    portafoglio insieme, da 1 a 2 × H teorico barre, con il costo (commissione, passo e funding medio) tratteggiato.
+    portafoglio insieme, da 1 a 2 × H teorico barre, con il costo (commissione, spread e funding / swap medio) tratteggiato.
     Salvata come CSV nella cartella dello studio.
     """
     import matplotlib.pyplot as plt
@@ -875,7 +874,7 @@ def curva(studio, quanti_long: int = 10, quanti_short: int = 10) -> Portafoglio:
         if port[lato]:
             ax.plot(x["H"], x["lordo_atr"], lw=2, color="#1f5f99", label="guadagno medio prima dei costi")
             ax.plot(x["H"], x["costo_atr"] + x["funding_atr"], lw=1.4, ls="--", color="#c26a1b",
-                    label="costo: commissione, passo e funding")
+                    label="costo: commissione, spread e funding / swap")
         ax.axvline(H, color="grey", lw=1, ls=":", label=f"H teorico: {H} barre")
         ax.axhline(0, color="black", lw=.8)
         ax.set_title(f"{NOME_LATO[lato]} · {len(port[lato])} trigger")
@@ -885,7 +884,7 @@ def curva(studio, quanti_long: int = 10, quanti_short: int = 10) -> Portafoglio:
         ax.legend(fontsize=8)
     plt.tight_layout()
     plt.show()
-    # docs/93 voce 25: tre colonne, una tabella per lato; netto = lordo − costo − funding (gli stessi numeri)
+    # docs/93 voce 25: tre colonne, una tabella per lato; netto = lordo − costo − funding / swap (gli stessi numeri)
     _dettaglio("La curva in numeri", *[
         (NOME_LATO[lato], pd.DataFrame({
             "barre": x["H"].to_numpy(),
@@ -1378,6 +1377,9 @@ RIMANDI = (
      "lotti con il minimo, il passo e il massimo della moneta di ogni trade, "),
     (r"Esempio: con [^.]*?(?:pips|\$ per pip\)) sono [\d.,]+ lotti\. Sotto [\d.,]+ lotti il trade si salta;",
      "Il lotto minimo e il passo sono quelli della moneta di ogni trade: sotto il minimo il trade si salta;"),
+    # (15/12, docs/95 §7) la leva è quella del simbolo di ogni trade (i CFD di categorie diverse ne hanno diverse)
+    (r"il nozionale non supera [\d.,]+ volte il capitale\.",
+     "il nozionale non supera il capitale per la leva del simbolo di ogni trade."),
 )
 _AIUTANTI = ("_riquadro", "_nota", "_avviso", "_spiegazione", "_titolo", "_mostra", "_dettaglio")
 
@@ -1586,7 +1588,7 @@ def mm_e_stress(r, numeri, capitale: float = 10_000.0, drawdown_max_pct: float =
             # docs/93 voce 64: due righe
             _nota("La percentuale si sceglie sui trade della selezione; la curva fuori campione va dall'inizio della "
                   "selezione alla fine della cassaforte, con il MM e senza (la stessa cifra in dollari a ogni trade); la "
-                  "linea verde è il buy & hold a parti uguali, solo da leggere.")
+                  "linea verde è il buy & hold a parti uguali, solo prezzi (senza funding né swap), solo da leggere.")
             if len(tutte) > 1:
                 _nota("Più monete o strategie insieme: tutti i trade in un conto solo; la leva somma le posizioni aperte "
                       "e il suo tetto taglia l'eccesso.")

@@ -787,6 +787,22 @@ def aggiungi_spread_barre(trades: pd.DataFrame, spread_barre) -> pd.DataFrame:
     return out
 
 
+def aggiungi_commissione_lotto(trades: pd.DataFrame, commissione_barre) -> pd.DataFrame:
+    """(15/12/2026, docs/95 §4, K4) La commissione per lotto come costo del trade: una COPIA dei trade con quella della
+    barra d'ingresso piu' quella della barra d'uscita (in pips, per lato: profili.commissione_barre) aggiunte a
+    CostoExtraPips. Sul crypto vale 0: CostoExtraPips resta com'e'."""
+    out = trades.copy()
+    if len(out) == 0:
+        if "CostoExtraPips" not in out.columns:
+            out["CostoExtraPips"] = pd.Series(dtype=float)
+        return out
+    c = np.asarray(commissione_barre, dtype=float)
+    prima = out["CostoExtraPips"].fillna(0.0) if "CostoExtraPips" in out.columns else 0.0
+    out["CostoExtraPips"] = prima + (c[out["EntryBar"].to_numpy(dtype=np.int64)]
+                                     + c[out["ExitBar"].to_numpy(dtype=np.int64)])
+    return out
+
+
 def funding_avanti(df: pd.DataFrame, H: int, funding: pd.DataFrame, pip: float) -> np.ndarray:
     """
     Il funding dentro il rendimento a H barre di ogni barra (per l'atlante,

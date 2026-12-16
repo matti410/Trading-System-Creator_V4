@@ -3,7 +3,7 @@ La classifica dei trigger su una lista di monete (docs/89 §3 passi 3–5, decis
 study della cella 1 e la curva dell'orizzonte della cella 2. Prima era rosa_lista.py (la rosa dei trigger, tolta: niente
 mercato della stessa ora, t, due metà, famiglie, rho, processi in parallelo).
 
-    basi = {m: base_moneta(df, pip, [H], commissione, spread_barre)}     # una moneta alla volta
+    basi = {m: base_moneta(df, pip, [H], commissione, spread_barre, commissione_barre)}   # una moneta alla volta
     misura(basi, {m: maschera}, H)                                       # {1: {...}, -1: {...}}
     curva_orizzonte(dfs, pips, eventi, h_max, costi)                     # da 1 a h_max barre, per lato
     in_comune(eventi_in_fila)                                            # barre in comune con uno più in alto
@@ -14,9 +14,11 @@ mercato della stessa ora, t, due metà, famiglie, rho, processi in parallelo).
   prima dei costi. Long = il rendimento, short = il rendimento cambiato di segno.
 - Un evento conta se la barra è fuori dalla quarantena (maschera_segnali_puliti), l'uscita sta nel pezzo e l'ATR è
   noto. Le monete si sommano: la media è su tutti gli eventi di tutte le monete insieme.
-- Il costo accanto, solo da leggere: commissione taker × (prezzo d'ingresso + prezzo d'uscita) + lo spread della barra
-  d'ingresso (dal profilo, docs/95 §4: sul crypto un passo a ogni barra), la formula del valutatore
-  (valutatore.Valutatore.netti). Nella curva anche il funding medio (valutatore.Costi, la colonna del lato).
+- Il costo accanto, solo da leggere: commissione taker × (prezzo d'ingresso + prezzo d'uscita) + la commissione per
+  lotto dei due lati + lo spread (dal profilo, docs/95 §4: sul crypto un passo a ogni barra e niente commissione per
+  lotto), la formula del valutatore (valutatore.Valutatore.netti). Il long paga lo spread della barra d'ingresso, lo
+  short quello della barra d'uscita (la barra dopo la i+H, come la tenuta della curva): un costo per lato (k e ks; sul
+  crypto i due sono lo stesso numero). Nella curva anche il funding / swap medio (valutatore.Costi, la colonna del lato).
 - Nessun t, nessuna soglia: la classifica ordina, sceglie Mattia.
 - in_fila (le barre di più monete in fila) resta: la usa la selezione per le famiglie.
 """
@@ -55,44 +57,57 @@ def _spread_ingresso(spread_barre, n: int) -> np.ndarray:
     return out
 
 
-def _a_orizzonte(ingresso, close, atr, pulito, pip: float, H: int, commissione: float, spread_in) -> dict:
+def _a_orizzonte(ingresso, close, atr, pulito, pip: float, H: int, commissione: float, spread_barre,
+                 commissione_barre=0.0) -> dict:
     """Rendimento lordo (long) e costo di ogni barra a H barre, in ATR e in bp, e le barre che contano (ok).
-    `spread_in` = lo spread della barra d'ingresso di ogni barra (_spread_ingresso)."""
+    `spread_barre`, `commissione_barre` = lo spread e la commissione per lotto per lato di ogni barra, in pips (un
+    numero solo vale per tutte). k = il costo del long (lo spread della barra d'ingresso), ks = quello dello short (lo
+    spread della barra d'uscita, la barra dopo la i+H, l'ultima del pezzo al più); la commissione per lotto si paga alla
+    barra d'ingresso e a quella d'uscita."""
     n = len(close)
     uscita = np.full(n, np.nan)
     if n > H:
         uscita[: n - H] = close[H:]
     pips = (uscita - ingresso) / pip
-    costo_pips = float(commissione) * (ingresso + uscita) / pip + (0.0 + spread_in)
+    sp = np.broadcast_to(np.asarray(spread_barre, dtype=float), (n,))
+    cl = np.broadcast_to(np.asarray(commissione_barre, dtype=float), (n,))
+    barra_in = np.minimum(np.arange(n) + 1, n - 1)
+    barra_out = np.minimum(np.arange(n) + int(H) + 1, n - 1)
+    lotto = 0.0 + (cl[barra_in] + cl[barra_out])
+    base = float(commissione) * (ingresso + uscita) / pip
+    costo_pips = base + (lotto + _spread_ingresso(sp, n))
+    costo_short = base + (lotto + sp[barra_out])
     f = in_unita(pips, "atr", pip, atr=atr)
     ok = np.isfinite(f) & np.isfinite(ingresso) & (ingresso > 0) & pulito
     return dict(f=f, k=in_unita(costo_pips, "atr", pip, atr=atr), f_bp=in_unita(pips, "bp", pip, prezzo=ingresso),
-                k_bp=in_unita(costo_pips, "bp", pip, prezzo=ingresso), ok=ok)
+                k_bp=in_unita(costo_pips, "bp", pip, prezzo=ingresso), ks=in_unita(costo_short, "atr", pip, atr=atr),
+                ks_bp=in_unita(costo_short, "bp", pip, prezzo=ingresso), ok=ok)
 
 
-def base_moneta(df: pd.DataFrame, pip: float, orizzonti, commissione: float, spread_barre) -> dict:
+def base_moneta(df: pd.DataFrame, pip: float, orizzonti, commissione: float, spread_barre,
+                commissione_barre=0.0) -> dict:
     """
     Per ogni orizzonte H (in barre) i numeri di ogni barra di una moneta, come se fosse un evento: {"n": barre,
-    "H": {H: {f, k, f_bp, k_bp, ok}}}. f = rendimento lordo long, k = costo di andata e ritorno, in ATR; f_bp e k_bp in
-    bp; ok = la barra conta (vedi la testa del file). `spread_barre` = lo spread di ogni barra in pips (profili.
-    spread_barre; un numero solo vale per tutte le barre).
+    "H": {H: {f, k, ks, f_bp, k_bp, ks_bp, ok}}}. f = rendimento lordo long, k e ks = costo di andata e ritorno del long
+    e dello short, in ATR; f_bp, k_bp e ks_bp in bp; ok = la barra conta (vedi la testa del file). `spread_barre` = lo
+    spread di ogni barra in pips (profili.spread_barre; un numero solo vale per tutte le barre); `commissione_barre` =
+    la commissione per lotto per lato di ogni barra in pips (profili.commissione_barre; 0 sul crypto).
     """
     ingresso, close, atr, pulito = _prezzi(df)
     pip = float(pip)
-    spread_in = _spread_ingresso(spread_barre, len(df))
-    return {"n": len(df), "H": {int(H): _a_orizzonte(ingresso, close, atr, pulito, pip, int(H), commissione, spread_in)
-                                for H in orizzonti}}
+    return {"n": len(df), "H": {int(H): _a_orizzonte(ingresso, close, atr, pulito, pip, int(H), commissione,
+                                                     spread_barre, commissione_barre) for H in orizzonti}}
 
 
 # ------------------------------------------------------------------ la misura di un trigger
 def misura(basi: dict, maschere: dict, orizzonte: int) -> dict:
     """
     Una maschera (per moneta) a un orizzonte: {1: misura long, -1: misura short}, con misura = {eventi, lordo_atr,
-    lordo_bp, costo_atr, costo_bp}, medie su tutti gli eventi delle monete insieme (NaN senza eventi). Il costo è lo
-    stesso sui due lati.
+    lordo_bp, costo_atr, costo_bp}, medie su tutti gli eventi delle monete insieme (NaN senza eventi). Il costo è
+    quello del lato (k il long, ks lo short: sul crypto lo stesso numero).
     """
     H = int(orizzonte)
-    eventi, s = 0, {c: 0.0 for c in ("f", "f_bp", "k", "k_bp")}
+    eventi, s = 0, {c: 0.0 for c in ("f", "f_bp", "k", "k_bp", "ks", "ks_bp")}
     for m in basi:
         C = basi[m]["H"][H]
         e = np.flatnonzero(np.asarray(maschere[m], dtype=bool) & C["ok"])
@@ -102,8 +117,9 @@ def misura(basi: dict, maschere: dict, orizzonte: int) -> dict:
     medie = {c: (v / eventi if eventi else np.nan) for c, v in s.items()}
     out = {}
     for lato in (1, -1):
+        k = "k" if lato == 1 else "ks"
         out[lato] = {"eventi": eventi, "lordo_atr": lato * medie["f"], "lordo_bp": lato * medie["f_bp"],
-                     "costo_atr": medie["k"], "costo_bp": medie["k_bp"]}
+                     "costo_atr": medie[k], "costo_bp": medie[f"{k}_bp"]}
     return out
 
 
@@ -187,7 +203,7 @@ def in_comune(eventi: list) -> list[tuple]:
 def curva_orizzonte(dfs: dict, pips: dict, eventi: dict, h_max: int, costi: dict) -> pd.DataFrame:
     """
     Per lato e per ogni H da 1 a `h_max`: il guadagno medio lordo di tutti gli eventi del portafoglio insieme, il costo
-    medio (commissione e passo) e il funding medio, in ATR e in bp (COLONNE_CURVA). `dfs` = {symbol: pezzo di ricerca
+    medio (commissione e spread) e il funding / swap medio, in ATR e in bp (COLONNE_CURVA). `dfs` = {symbol: pezzo di ricerca
     con gli indicatori}; `pips` = {symbol: pip}; `eventi` = {lato: {symbol: barre dei segnali}}: una barra su cui
     scattano due trigger del lato c'è due volte e conta due volte (docs/89 §3 passo 5). `costi` = {symbol:
     valutatore.Costi}: commissione, passo e funding (Costi.funding_pips, liquidazioni fra l'ingresso alla barra i+1 e
@@ -218,8 +234,8 @@ def _curve(dfs: dict, pips: dict, gruppi: dict, h_max: int, costi: dict) -> list
         for m, df in dfs.items():
             c = costi[m]
             ingresso, close, atr, pulito = prezzi[m]
-            C = _a_orizzonte(ingresso, close, atr, pulito, float(pips[m]), H, c.commission,
-                             _spread_ingresso(c.spread_barre, len(df)))
+            C = _a_orizzonte(ingresso, close, atr, pulito, float(pips[m]), H, c.commission, c.spread_barre,
+                             c.commissione_barre)
             n = len(df)
             for g, (lato, barre) in gruppi.items():
                 e = np.asarray(barre.get(m, ()), dtype=np.int64)
@@ -229,8 +245,9 @@ def _curve(dfs: dict, pips: dict, gruppi: dict, h_max: int, costi: dict) -> list
                 x["n"] += e.size
                 x["f"] += lato * float(C["f"][e].sum())
                 x["f_bp"] += lato * float(C["f_bp"][e].sum())
-                x["k"] += float(C["k"][e].sum())
-                x["k_bp"] += float(C["k_bp"][e].sum())
+                k = "k" if lato == 1 else "ks"
+                x["k"] += float(C[k][e].sum())
+                x["k_bp"] += float(C[f"{k}_bp"][e].sum())
                 x["u"] += float(in_unita(u, "atr", float(pips[m]), atr=atr[e]).sum())
                 x["u_bp"] += float(in_unita(u, "bp", float(pips[m]), prezzo=ingresso[e]).sum())
         for g, x in somme.items():
