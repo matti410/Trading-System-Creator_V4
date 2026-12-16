@@ -64,9 +64,12 @@ def profilo_prova() -> dict:
     p["mercato"]["commissione_lotto_lato"]["valore"] = {"forex": 3.5, "metalli": 3.5, "indici": 0.0}
     s = p["simboli"]
     s[f"{P}_EURUSD"]["spread_passi"]["valore"] = 2.0
-    s[f"{P}_EURUSD"]["swap"]["valore"] = {"modo": "punti", "long": 0.0001, "short": -0.00002, "triplo": "mercoledì"}
+    s[f"{P}_EURUSD"]["swap"]["valore"] = {"modo": "punti", "long": 0.0001, "short": -0.00002, "triplo": "mercoledì",
+                                         "prezzo_riferimento": 1.10}
     s[f"{P}_USDJPY"]["spread_passi"]["valore"] = 2.0
     s[f"{P}_US500"]["swap"]["valore"] = {"modo": "interesse", "long": 0.0644, "short": -0.0144, "triplo": "venerdì"}
+    s[f"{P}_XAUUSD"]["swap"]["valore"] = {"modo": "punti", "long": 0.7581, "short": -0.2329, "triplo": "mercoledì",
+                                          "prezzo_riferimento": 4411.0}
     return p
 
 
@@ -247,6 +250,51 @@ def _swap(d: str, p: dict) -> None:
     scrivi(d, "EURUSD", barre("2024-01-01", "2024-02-01", 1.10))
 
 
+# ------------------------------------------------------------------ lo swap in punti scala con il prezzo
+def _swap_prezzo(d: str, p: dict) -> None:
+    print("\n(Incarico 100) Lo swap in punti come frazione del prezzo: prezzo della notte × swap ÷ prezzo di riferimento")
+    xau = f"{P}_XAUUSD"
+
+    def swap_pips(prezzo, lato, da, a):
+        scrivi(d, "XAUUSD", barre("2024-01-01", "2024-02-01", prezzo))
+        x = leggi(d, "XAUUSD")
+        c = Costi(x, profili.costi_profilo(p, xau, x, None, d, "M15"))
+        return float(c.funding_pips(np.array([lato]), np.array([barra(x, da)]), np.array([barra(x, a)]))[0]) * c.pip
+
+    lungo = swap_pips(1_800.0, 1, "2024-01-10 16:00", "2024-01-11 10:00")
+    check("R1. long XAUUSD che tiene la notte di un mercoledì a 1.800, riferimento 4.411: paga 3 × 0,3094 $ per oncia "
+          "(0,7581 × 1.800 ÷ 4.411)", np.isclose(lungo, 3 * 0.7581 * 1_800 / 4_411, rtol=0, atol=1e-12)
+          and np.isclose(lungo / 3, 0.3094, rtol=0, atol=5e-5), f"{lungo}")
+    rif = swap_pips(4_411.0, 1, "2024-01-11 16:00", "2024-01-12 10:00")
+    check("R2. una notte al prezzo di riferimento paga lo swap del profilo (0,7581 $ per oncia)",
+          np.isclose(rif, 0.7581, rtol=0, atol=1e-12), f"{rif}")
+    corto = swap_pips(1_800.0, -1, "2024-01-10 16:00", "2024-01-11 10:00")
+    check("R3. lo short con lo swap negativo incassa in proporzione: 3 × −0,2329 × 1.800 ÷ 4.411 = −0,2851",
+          np.isclose(corto, -3 * 0.2329 * 1_800 / 4_411, rtol=0, atol=1e-12), f"{corto}")
+    x = leggi(d, "XAUUSD")
+    for nome, valore in (("R4. manca il prezzo di riferimento", None), ("R5. prezzo di riferimento 0", 0.0)):
+        q = copy.deepcopy(p)
+        if valore is None:
+            q["simboli"][xau]["swap"]["valore"].pop("prezzo_riferimento")
+        else:
+            q["simboli"][xau]["swap"]["valore"]["prezzo_riferimento"] = valore
+        check(f"{nome}: la cella si ferma («rilancia lo script dei costi»)",
+              errore(lambda: profili.costi_profilo(q, xau, x, None, d, "M15"), ValueError,
+                     "rilancia lo script dei costi"))
+    # gli indici («interesse»): la stessa formula di prima, al bit
+    scrivi(d, "US500", barre("2024-01-01", "2024-02-01", 5_000.0).assign(Open=lambda t: 5_000.0 + np.arange(len(t))))
+    u = leggi(d, "US500")
+    sw = profili.costi_profilo(p, f"{P}_US500", u, None, d, "M15")["swap"]
+    tab = profili.tabella_swap(u, sw)
+    S = profili.notti(u)
+    volte = np.where(S.tz_convert(NY).dayofweek == 4, 3.0, 1.0)
+    pos = pd.DatetimeIndex(u.index).searchsorted(S, side="left")
+    prezzo = np.where(pos < len(u), u["Open"].to_numpy()[np.minimum(pos, len(u) - 1)], 0.0)
+    check("R6. gli indici in «interesse» come prima, al bit: prezzo della notte × valore ÷ 360 (× 3 il venerdì)",
+          np.array_equal(tab["long"].to_numpy(), prezzo * 0.0644 / 360.0 * volte)
+          and np.array_equal(tab["short"].to_numpy(), prezzo * -0.0144 / 360.0 * volte))
+
+
 # ------------------------------------------------------------------ un valore che manca ferma
 def _manca(d: str, p: dict) -> None:
     print("\nUn valore che manca nel profilo ferma la cella con il motivo (mai 0 da solo)")
@@ -335,6 +383,7 @@ def esegui() -> int:
         _commissione(d, p)
         _spread(d, p)
         _swap(d, p)
+        _swap_prezzo(d, p)
         _manca(d, p)
         _mm(d, p)
     finally:

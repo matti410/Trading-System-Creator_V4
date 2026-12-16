@@ -124,6 +124,11 @@ class MT5Finto:
     def symbol_select(self, nome, attivo):
         return nome in self.info
 
+    def symbol_info_tick(self, nome):           # (incarico 100) il prezzo di riferimento dello swap in punti
+        self.chiamate.append("symbol_info_tick")
+        i = self.info.get(nome)
+        return None if i is None else SimpleNamespace(bid=i["bid"], ask=i["ask"], time=1797256234)
+
     def symbols_get(self, group=None):
         return []
 
@@ -259,6 +264,14 @@ def _giro_completo(base) -> None:
           and "Commissione metalli: nessun deal da controllare" in testo and "Costi tipici" in testo)
     check("A12. l'MT5 finto è stato solo letto: nessuna funzione di ordine esiste né viene chiamata",
           not any(c.startswith("order") for c in mt5.chiamate) and not hasattr(mt5, "order_send"))
+    sw = {n: r["swap"] for n, r in s.items()}
+    check("A13. (incarico 100) swap in punti con il prezzo di riferimento = media di bid e ask di symbol_info_tick e "
+          "la data (EURUSD (1,1 + 1,10001) ÷ 2 = 1,100005; oro 3.700,005); gli indici («interesse») senza",
+          np.isclose(sw["EURUSD"]["prezzo_riferimento"], 1.100005) and sw["EURUSD"]["prezzo_riferimento_data"] == "14/12/2026"
+          and np.isclose(sw["XAUUSD"]["prezzo_riferimento"], 3700.005) and "symbol_info_tick" in mt5.chiamate
+          and "prezzo_riferimento" not in sw["US500"] and "prezzo_riferimento" not in sw["GER40"]
+          and "symbol_info_tick" in p["simboli"]["PROVA_RAZOR_EURUSD"]["swap"]["fonte"],
+          f"{ {n: v.get('prezzo_riferimento') for n, v in sw.items()} } {sw['EURUSD'].get('prezzo_riferimento_data')}")
 
 
 # ------------------------------------------------------------------ B · si ferma e lascia il file di prima
@@ -313,6 +326,10 @@ def _fermi(base) -> None:
         SPREAD_TICK.pop("FOO40")
     fermo("B11. solo 12 giorni di tick: FERMO, la mediana vuole 20 giorni di mercato", mt5=MT5Finto(giorni_tick=12),
           attesi=("12 giorni di mercato", "ne servono 20"))
+    senza_prezzo = MT5Finto()
+    senza_prezzo.symbol_info_tick = lambda nome: None
+    fermo("B11b. (incarico 100) MT5 non dà il prezzo di oggi (symbol_info_tick vuoto): FERMO, lo swap in punti non ha "
+          "il prezzo di riferimento", mt5=senza_prezzo, attesi=("symbol_info_tick", "swap in punti"))
     categoria = _con(simboli={"valore": {**A_MANO["simboli"]["valore"], "US500": "azioni"}, "fonte": "prova",
                               "data": "14/12/2026"})
     fermo("B12. una categoria che non si capisce: FERMO", categoria, attesi=("categoria di US500",))
