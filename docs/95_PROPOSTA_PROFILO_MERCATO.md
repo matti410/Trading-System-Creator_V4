@@ -288,15 +288,30 @@ per unità di contratto:
 
 | modo MT5 | in prezzo per unità |
 |---|---|
-| in punti | swap × punto |
+| in punti | swap × punto, con il prezzo di riferimento (vedi sotto) |
 | in valuta (base, margine o del conto), per lotto | swap ÷ contratto, cambiato nella valuta di profitto |
 | in interesse annuo | prezzo × tasso ÷ 360 |
 | altri modi | lo script si ferma: «modo dello swap non previsto» |
 
 Segno: in MT5 uno swap negativo si paga; in `FundingPips` + = pagato. Esempio (valori finti): EURUSD swap long −9,5
-punti = 0,95 pips pagati a notte (0,0086% su 1,10); il mercoledì 2,85 pips. Limite (decisione 5): MT5 dà solo lo swap di
-oggi, e si usa su tutta la storia; nel 2022–2024 i tassi sono cambiati molto, quindi lo swap del passato è
-un'approssimazione. Il giorno esatto del triplo e la notte del venerdì si ricontrollano nello script su un deal con
+punti = 0,95 pips pagati a notte (0,0086% su 1,10); il mercoledì 2,85 pips. MT5 dà solo lo swap di oggi (decisione 5),
+e si usa su tutta la storia.
+
+**Lo swap in punti scala con il prezzo** (decisione di Mattia del 16/12/2026, incarico 100). Lo swap in punti (forex e
+oro) è un importo fisso per unità, ma il prezzo cambia: sull'oro lo swap long di oggi a 4.411 $ è il 6,3% l'anno, ai
+prezzi del 2020–2022 (circa 1.800 $) sarebbe il 15,6%. La regola, una per tutti i simboli in punti: lo swap di oggi
+vale come frazione del **prezzo del giorno in cui lo script l'ha letto** (`prezzo_riferimento`, la media di bid e ask
+di `symbol_info_tick`, scritta nel campo `swap` con la data), e si applica al prezzo di ogni notte:
+
+    swap della notte = prezzo della notte × (swap del profilo ÷ prezzo di riferimento) × (3 il giorno triplo)
+
+Il prezzo della notte è quello del modo «interesse»: l'apertura della prima barra che inizia nella notte o dopo. Al
+prezzo di riferimento il numero è quello di oggi. Esempio: oro, swap long 0,7581, riferimento 4.411, notte a 1.800 →
+0,3094 $ per oncia. Il modo «interesse» (indici) scalava già con il prezzo e non cambia; le crypto (funding) neanche.
+Senza `prezzo_riferimento` (o con un valore che non è un numero sopra zero) la cella si ferma: «rilancia lo script dei
+costi». Resta un'approssimazione: i tassi del passato erano diversi da quelli di oggi.
+
+Il giorno esatto del triplo e la notte del venerdì si ricontrollano nello script su un deal con
 swap, se c'è.
 
 **Il consiglio del revisore: lo swap in `FundingPips`.** Lo valuto **sì**: costo pagato, costo massimo (`docs/94`),
@@ -344,7 +359,8 @@ posto di «passo»; nel glossario le voci CFD, lotto, swap.
   (cella 1) e nella curva (cella 2) il costo accanto è per lato: il long paga lo spread della barra dell'evento, lo
   short quello della barra all'H. Sul crypto i due numeri sono gli stessi di prima.
 - **`tabella_swap(df, swap)`, senza `cambi`:** lo script dei costi (K2) scrive solo i modi «punti» e «interesse», già
-  in prezzo; il modo «interesse» usa l'Open della prima barra dalla notte in poi. Un altro modo ferma la cella («modo
+  in prezzo; il modo «interesse» usa l'Open della prima barra dalla notte in poi (dal 16/12, incarico 100, anche il
+  modo «punti», con il prezzo di riferimento: vedi sopra). Un altro modo ferma la cella («modo
   dello swap non previsto»).
 - **Un costo che manca ferma la cella con il motivo:** commissione per lotto della categoria, pavimento dello spread,
   swap, il CSV del cambio.

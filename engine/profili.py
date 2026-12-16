@@ -525,6 +525,13 @@ def controlla_swap(profilo: dict, symbol: str, sw: dict) -> None:
             raise _manca(profilo, f"simboli.{symbol}.swap.{k}")
     if sw.get("triplo") not in GIORNI_SETTIMANA[:5]:
         raise _manca(profilo, f"simboli.{symbol}.swap.triplo", " (il giorno che vale tre notti)")
+    if sw["modo"] == "punti":                 # (16/12/2026, incarico 100) lo swap in punti scala con il prezzo
+        rif = sw.get("prezzo_riferimento")
+        if not (_numero(rif) and float(rif) > 0):
+            raise ValueError(f"profilo {profilo['profilo']}, {symbol}: manca il prezzo di riferimento dello swap "
+                             f"(simboli.{symbol}.swap.prezzo_riferimento, un numero sopra zero): rilancia lo script "
+                             f"dei costi, python compila_profilo.py {profilo['profilo']} (una classifica o una ricerca fatta "
+                             f"prima del 16/12/2026 ha la copia del profilo senza: rifai la cella 1).")
 
 
 def notti(df: pd.DataFrame) -> pd.DatetimeIndex:
@@ -547,10 +554,11 @@ def notti(df: pd.DataFrame) -> pd.DatetimeIndex:
 def tabella_swap(df: pd.DataFrame, swap: dict) -> pd.DataFrame:
     """
     (docs/95 §4) La tabella dello swap sulle barre di `df`, come la tabella del funding (exchange.tenuta_funding):
-    indice = le notti (notti(df)), colonne «long» e «short» in prezzo per una unità di contratto, + = pagato. Modo
-    «punti»: i valori del profilo (già swap × punto); modo «interesse»: prezzo × valore ÷ 360, con il prezzo
-    dell'apertura della prima barra che inizia nella notte o dopo (come il funding). La notte del giorno `triplo` vale
-    3. Un trade paga le notti con ingresso < notte ≤ uscita (la regola del funding).
+    indice = le notti (notti(df)), colonne «long» e «short» in prezzo per una unità di contratto, + = pagato. Il prezzo
+    della notte è l'apertura della prima barra che inizia nella notte o dopo (come il funding). Modo «punti» (16/12/2026,
+    incarico 100): lo swap di oggi come frazione del prezzo del giorno in cui lo script l'ha letto, cioè prezzo della
+    notte × (valore ÷ prezzo_riferimento); modo «interesse»: prezzo della notte × valore ÷ 360. La notte del giorno
+    `triplo` vale 3. Un trade paga le notti con ingresso < notte ≤ uscita (la regola del funding).
     """
     if swap.get("modo") not in MODI_SWAP:
         raise ValueError(f"modo dello swap non previsto ({swap.get('modo')!r}; la fabbrica conta "
@@ -559,13 +567,15 @@ def tabella_swap(df: pd.DataFrame, swap: dict) -> pd.DataFrame:
     S = notti(df)
     volte = np.where(S.tz_convert(FUSO_NOTTE).dayofweek == GIORNI_SETTIMANA.index(swap["triplo"]), 3.0, 1.0) \
         if len(S) else np.zeros(0)
+    pos = idx.searchsorted(S, side="left")
+    dentro = pos < len(idx)
+    prezzo = np.zeros(len(S))
+    prezzo[dentro] = df["Open"].to_numpy(dtype=float)[pos[dentro]]
     if swap["modo"] == "punti":
-        long_, short_ = float(swap["long"]) * volte, float(swap["short"]) * volte
+        rif = float(swap["prezzo_riferimento"])
+        long_ = prezzo * (float(swap["long"]) / rif) * volte
+        short_ = prezzo * (float(swap["short"]) / rif) * volte
     else:
-        pos = idx.searchsorted(S, side="left")
-        dentro = pos < len(idx)
-        prezzo = np.zeros(len(S))
-        prezzo[dentro] = df["Open"].to_numpy(dtype=float)[pos[dentro]]
         long_ = prezzo * float(swap["long"]) / 360.0 * volte
         short_ = prezzo * float(swap["short"]) / 360.0 * volte
     return pd.DataFrame({"long": long_, "short": short_}, index=S)

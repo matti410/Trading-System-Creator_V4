@@ -10,7 +10,7 @@ Profilo MT5: legge tre cose e scrive il file finito.
      e leva massima retail per categoria, indici principali;
   2. MT5, SOLA LETTURA (mai un ordine): il conto (server e valuta devono essere quelli del file a mano), per simbolo
      symbol_info (contratto, cifre, passo e valore del passo, lotti, valute, swap con modo e giorno triplo, tipo di
-     calcolo, margine), la mediana dello spread dei tick degli ultimi 20 giorni di mercato (copy_ticks_range), un anno
+     calcolo, margine), per lo swap in punti il prezzo di riferimento (symbol_info_tick, media di bid e ask), la mediana dello spread dei tick degli ultimi 20 giorni di mercato (copy_ticks_range), un anno
      di barre M15 (copy_rates_range) per il fuso del server (sui forex) e le pause tipiche, lo storico dei deal
      (history_deals_get) per il controllo della commissione;
   3. il pip di ogni simbolo da engine/simboli.py (unica fonte): un simbolo senza riga ferma lo script con la riga
@@ -23,7 +23,8 @@ non è quello atteso. Quando si ferma non tocca il file finito di prima. Un cost
 diventa 0 solo quello che il file a mano scrive «non previsto».
 
 Unità nel file: prezzi nella valuta di profitto del simbolo; commissione per lotto in dollari (valuta del conto); swap
-tradotto con + = pagato (in MT5 uno swap negativo si paga); spread in passi di prezzo (punti MT5).
+tradotto con + = pagato (in MT5 uno swap negativo si paga), quello in punti con il prezzo di riferimento (la fabbrica lo
+scala con il prezzo di ogni notte, incarico 100); spread in passi di prezzo (punti MT5).
 """
 from __future__ import annotations
 
@@ -173,6 +174,17 @@ def _info(nome: str, mt5):
     return info
 
 
+def prezzo_riferimento(nome: str, mt5) -> float:
+    """(16/12/2026, incarico 100) Il prezzo a cui vale lo swap in punti letto oggi: la media di bid e ask di
+    symbol_info_tick (sola lettura), letto subito dopo lo swap. Senza un tick valido FERMO."""
+    tick = mt5.symbol_info_tick(nome)
+    bid, ask = (float(tick.bid), float(tick.ask)) if tick is not None else (0.0, 0.0)
+    if not (bid > 0 and ask > 0):
+        raise Fermo(f"{nome}: MT5 non dà il prezzo di oggi (symbol_info_tick), che serve allo swap in punti. Apri il "
+                    "simbolo nel Market Watch e rilancia.")
+    return _pulito((bid + ask) / 2.0)
+
+
 def da_mt5(nomi, mt5) -> dict:
     """symbol_info di ogni simbolo (sola lettura), come dizionario."""
     return {n: _info(n, mt5)._asdict() for n in nomi}
@@ -215,7 +227,7 @@ def traduci_swap(info: dict) -> dict:
     if modo == SWAP_PUNTI:
         punto = float(info["point"])
         out = {"modo": "punti", "long": _pulito(-lungo * punto), "short": _pulito(-corto * punto),
-               "unita": "prezzo per unità di contratto, a notte (swap × punto)"}
+               "unita": "prezzo per unità di contratto, a notte, al prezzo di riferimento (swap × punto)"}
     elif modo in (SWAP_VALUTA_BASE, SWAP_VALUTA_MARGINE, SWAP_VALUTA_CONTO):
         valuta = {SWAP_VALUTA_BASE: info["currency_base"], SWAP_VALUTA_MARGINE: info["currency_margin"],
                   SWAP_VALUTA_CONTO: None}[modo]
@@ -418,6 +430,10 @@ def profilo_mt5(nome: str, a_mano: dict, mt5, oggi: dt.date | None = None, stamp
     info = da_mt5(list(simboli), mt5)
     controlla_pip(simboli, info)
     swap = {s: traduci_swap({**info[s], "name": s}) for s in simboli}       # i controlli veloci prima dei tick
+    for s, sw in swap.items():                 # (incarico 100) lo swap in punti vale al prezzo di oggi
+        if sw["modo"] == "punti":
+            sw["prezzo_riferimento"] = prezzo_riferimento(s, mt5)
+            sw["prezzo_riferimento_data"] = data
     cambi = {s: cambio_dollari(s, info[s], simboli, v["valuta_conto"]) for s in simboli}
     leve = {s: leva_simbolo(s, simboli[s], info[s], a_mano) for s in simboli}
     fonte_mt5 = f"MT5 symbol_info, server {server} (sola lettura)"
@@ -469,8 +485,12 @@ def profilo_mt5(nome: str, a_mano: dict, mt5, oggi: dt.date | None = None, stamp
                                   f"al {mediano['al']}", data,
                                   "il pavimento dello spread: per ogni barra vale il più alto fra la colonna spread dei "
                                   "dati e questo valore (docs/95 §4, decisione 4)"),
-            "swap": _voce(swap[s], f"{fonte_mt5}: swap_long, swap_short, swap_mode, swap_rollover3days", data,
-                          "+ = pagato; lo swap di oggi, usato su tutta la storia (docs/95 §4, decisione 5)"),
+            "swap": _voce(swap[s], f"{fonte_mt5}: swap_long, swap_short, swap_mode, swap_rollover3days"
+                          + ("; prezzo_riferimento: symbol_info_tick, media di bid e ask" if swap[s]["modo"] == "punti"
+                             else ""), data,
+                          "+ = pagato; lo swap di oggi, usato su tutta la storia (docs/95 §4, decisione 5)"
+                          + ("; scala con il prezzo: prezzo della notte × valore ÷ prezzo_riferimento (incarico 100)"
+                             if swap[s]["modo"] == "punti" else "")),
             "calcolo": _voce(CALCOLO.get(int(i["trade_calc_mode"]), f"codice {int(i['trade_calc_mode'])}"),
                              f"{fonte_mt5}: trade_calc_mode", data),
             "margine": _voce({"iniziale": float(i["margin_initial"]), "mantenimento": float(i["margin_maintenance"]),
