@@ -629,7 +629,7 @@ def _mostra_stress(ss: dict, mm, valori, giorni, mc: dict, yard, orizzonti, draw
     })
     quanto = f"{v._fmt(cifra, 0)} $ a ogni trade, come il conto senza MM" if cifra is not None else \
         "la stessa cifra a ogni trade; i numeri sono in % di quella cifra"
-    v._nota(f"Migliaia di storie con le giornate dei trade (in-sample e cassaforte, tutte le monete) ripescate a caso, "
+    v._nota(f"Migliaia di storie con le giornate dei trade (in-sample e cassaforte, tutti i simboli) ripescate a caso, "
             f"con {quanto}: nel caso sfortunato, 1 su 20, il calo arriva a {v._fmt(x(mc['dd_p95']), d)} {u}.")
     v._dettaglio("Stress test in numeri", ("In sintesi", sintesi), ("Tabella di controllo per il live", controllo),
                  decimali={"Dopo quanti trade": 0, f"Risultato tipico ({u})": d, f"Drawdown tipico ({u})": d,
@@ -640,7 +640,7 @@ def _mostra_stress(ss: dict, mm, valori, giorni, mc: dict, yard, orizzonti, draw
     mc_vista = {**mc, "_dd": np.asarray(mc["_dd"], dtype=float) * k, "dd_p95": mc["dd_p95"] * k,
                 "dd_reale": mc["dd_reale"] * k}
     fig1, fig_yard, fig3 = grafici_montecarlo(np.asarray(valori, dtype=float) * k, mc=mc_vista, orizzonti=orizzonti,
-                                              titolo=f"{len(_una_per_moneta(ss))} monete", unita=u, giorni=giorni)
+                                              titolo=f"{len(_una_per_moneta(ss))} simboli", unita=u, giorni=giorni)
     import matplotlib.pyplot as plt
     plt.close(fig_yard)
     v._dettaglio_figure("Stress test: il drawdown simulato e 100 curve", fig1, fig3)
@@ -737,7 +737,7 @@ def _mostra_verifica(ss: dict, per: dict, nome: str) -> None:
     trade = sum(len(c["registro"]) for s in monete.values() for c in (getattr(s, "controlli", None) or {}).values())
     corte = {m: m.rsplit("_", 1)[1].removesuffix("USDT") for m in monete}
     non_ok = [m for m in monete if not (per[m]["regole"]["Esito"] == "OK").all()]
-    quante = f"{len(monete)} {'moneta' if len(monete) == 1 else 'monete'}, {v._fmt(trade)} trade"
+    quante = f"{len(monete)} {'simbolo' if len(monete) == 1 else 'simboli'}, {v._fmt(trade)} trade"
     if not non_ok:
         v._nota(f"{nome}: tutte le regole OK, {quante}.")
     else:
@@ -746,10 +746,11 @@ def _mostra_verifica(ss: dict, per: dict, nome: str) -> None:
         for m in non_ok:
             n = sum(len(c["registro"]) for c in monete[m].controlli.values())
             v._mostra((f"{corte[m]} · controllo automatico · {v._fmt(n)} trade verificati", per[m]["regole"]))
-    v._dettaglio("Come si sono chiusi i trade e i segnali, tutte le monete",
+    v._dettaglio("Come si sono chiusi i trade e i segnali, tutti i simboli",
                  ("Come si sono chiusi i trade", _somma_monete([per[m]["uscite"] for m in monete], "Uscita per")),
                  ("Che fine hanno fatto i segnali del trigger",
                   _somma_monete([per[m]["segnali"] for m in monete], "Che fine ha fatto il segnale")))
     costi = costi_in_percento(ss, per)
     if costi is not None:
-        v._dettaglio("Il costo medio per trade, tutte le monete (+ = pagato, − = incassato)", ("", costi))
+        v._dettaglio("Il costo medio per trade, tutti i simboli (+ = pagato, − = incassato)", ("", costi),
+                 decimali={"In-sample (%)": 4, "Out-of-sample (%)": 4})

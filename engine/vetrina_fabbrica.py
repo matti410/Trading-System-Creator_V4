@@ -105,12 +105,23 @@ def _avviso(t):
     _v()._avviso(t)
 
 
+DECIMALI = 4             # (18/12, docs/102) i numeri in ATR e in % del prezzo si leggono a 4 decimali, per tutti i mercati
+CONTO = ("in comune (%)", "drawdown da sola (%)")        # percentuali del conto o di barre: restano come sono
+
+
+def _decimali(tabelle, decimali=None) -> dict:
+    """Le colonne «(ATR)» e «(%)» delle tabelle a 4 decimali; chi chiama può scrivere altri decimali per una colonna."""
+    d = {c: DECIMALI for _, df in tabelle for c in df.columns
+         if isinstance(c, str) and (c.endswith("(ATR)") or c.endswith("(%)")) and c not in CONTO}
+    return {**d, **(decimali or {})}
+
+
 def _mostra(*tabelle, decimali=None):
-    _v()._mostra(*tabelle, decimali=decimali)
+    _v()._mostra(*tabelle, decimali=_decimali(tabelle, decimali))
 
 
 def _dettaglio(titolo, *tabelle, decimali=None):
-    _v()._dettaglio(titolo, *tabelle, decimali=decimali)
+    _v()._dettaglio(titolo, *tabelle, decimali=_decimali(tabelle, decimali))
 
 
 def _f(x, d=2):
@@ -123,7 +134,7 @@ def _data(t) -> str:
 
 
 def _pct(bp):
-    """(docs/93 D1) bp → % (il valore ÷ 100); il formato a 2 decimali lo fa la tabella."""
+    """(docs/93 D1) bp → % (il valore ÷ 100); il formato a 4 decimali lo fa la tabella."""
     return np.asarray(bp, dtype=float) / 100.0
 
 
@@ -284,7 +295,7 @@ def avvio(cartella_dati, macchina: str = "pc") -> dict:
         _dettaglio(f"Dati trovati: {len(dati)} file", ("", vista))
     else:
         _avviso(f"Nella cartella {cartella} non ci sono ancora CSV dei symbol da exchange: la cella 1 scarica quelli "
-                "delle monete e del timeframe scelti.")
+                "dei simboli e del timeframe scelti.")
     _simboli_del_broker()
     return {"macchina": nome, "dati": dati, "ricerche": ric}
 
@@ -529,13 +540,13 @@ def _riga_inizio(config: dict, prima_barra, inizio_cella=None) -> str:
     from engine.livelli import giornata_attiva
     giornata = giornata_attiva()               # (14/12, K3) la giornata del profilo, da profili.imposta_mercato
     inizio = pd.Timestamp(config["confini"]["inizio"], tz="UTC")
-    testo = "I tre pezzi (UTC), le stesse date per tutte le monete"
+    testo = "I tre pezzi (UTC), le stesse date per tutti i simboli"
     if config["confini"]["inizio"] != inizio_dati(None, inizio_cella, giornata) and prima_barra is not None:
         quando = f"{inizio:%d/%m/%Y}" if (inizio.hour, inizio.minute) == (0, 0) else _data(inizio)
         testo += (f"; i dati partono dal {_data(prima_barra)} UTC: la ricerca parte dal {quando}, la prima "
                   f"{testo_giornata(giornata)} con i dati")
     if len(config["monete"]) > 1:
-        testo += "; una moneta più giovane ha solo meno barre"
+        testo += "; un simbolo più giovane ha solo meno barre"
     return testo
 
 
@@ -602,7 +613,7 @@ def _studio(cartella_dati, simboli: list, timeframe: str, orizzonte: int, proces
     except (FileNotFoundError, ValueError) as e:
         raise ValueError(f"La cella si ferma: {e}") from e
     if riga is not None:
-        riga.scrivi("Indicatori e colonne di flusso sul pezzo di ricerca, una moneta alla volta…")
+        riga.scrivi("Indicatori e colonne di flusso sul pezzo di ricerca, un simbolo alla volta…")
     dfs = {m: indicatori_pezzo(pezzi[m], "ricerca") for m in simboli}
     if profilo["mercato"]["volume_comprato"]["valore"]:
         config = config_standard(simboli, timeframe, processi=int(processi), confini=confini, orizzonte=int(orizzonte),
@@ -651,7 +662,7 @@ def classifica(cartella_dati, profilo: str, simboli: str, timeframe: str, orizzo
     prima = min(d["prima_barra"] for d in dati.values() if d["prima_barra"] is not None)
     config, pezzi, dfs = _studio(cartella_dati, simboli, timeframe, orizzonte, processi, prima,
                                  min(d["ultima_barra"] for d in dati.values()), attuale, inizio, riga)
-    riga.scrivi("Valori degeneri e classifica dei trigger, una moneta alla volta…")
+    riga.scrivi("Valori degeneri e classifica dei trigger, un simbolo alla volta…")
     st = studia(config, pezzi, cartella_dati, dfs)
     st.cartella_dati, st.esclusi = str(cartella_dati), blocchi_esclusi(timeframe, simboli)
     _titolo(f"{nome_monete(simboli)} · {timeframe} · classifica a {int(orizzonte)} barre "
@@ -666,7 +677,7 @@ def classifica(cartella_dati, profilo: str, simboli: str, timeframe: str, orizzo
         riga.chiudi()
     else:
         fine = min(d["fine"] for d in dati.values())
-        n = f"{len(simboli)} {'moneta' if len(simboli) == 1 else 'monete'}"
+        n = f"{len(simboli)} {'simbolo' if len(simboli) == 1 else 'simboli'}"
         riga.chiudi(f"Dati aggiornati al {_data(fine)} UTC, {n}." if all(d["aggiornati"] for d in dati.values())
                     else f"Dati fino al {_data(fine)} UTC, {n} (l'exchange non ha risposto: vedi sopra).")
     return st
@@ -698,10 +709,10 @@ def _profilo(st, attuale: dict) -> None:
               "leva massima": specifiche(m, copia)["leva"], "valori del": data_simbolo(copia, m)}
              for m in st.config["monete"]]
     _dettaglio(f"Profilo {copia['profilo']}, valori del {copia['data']}", ("", pd.DataFrame(righe)),
-               decimali={"costo andata e ritorno (%)": 3})
+               decimali={"costo andata e ritorno (%)": DECIMALI})
 
 
-def _pezzi(config: dict, pezzi, titolo: str = "I tre pezzi (UTC), le stesse date per tutte le monete") -> None:
+def _pezzi(config: dict, pezzi, titolo: str = "I tre pezzi (UTC), le stesse date per tutti i simboli") -> None:
     """La tabella dei tre pezzi, con le barre di ogni moneta; `titolo` dice anche l'inizio usato (_riga_inizio)."""
     from engine.fabbrica.dati import Confini
     lim = Confini.da_config(config["confini"]).limiti()
@@ -732,7 +743,7 @@ def _flusso(config: dict) -> None:
         "confini": [f"sotto {v(b['FLUSSO_SBIL_MEDIO']['da'][0])} / fino a {v(b['FLUSSO_SBIL_MEDIO']['a'][0])} / sopra",
                     f"sotto {v(b['FLUSSO_PCT_MEDIO']['da'][0])} / fino a {v(b['FLUSSO_PCT_MEDIO']['a'][0])} / sopra",
                     "sì / no", f"sopra / sotto {v(b['FLUSSO_ASSORB_ALTO']['da'][0])}"]})
-    _dettaglio(f"I confini dei filtri di flusso ({len(FILTRI_FLUSSO)}), dal pezzo di ricerca di tutte le monete",
+    _dettaglio(f"I confini dei filtri di flusso ({len(FILTRI_FLUSSO)}), dal pezzo di ricerca di tutti i simboli",
                ("", confini))
 
 
@@ -770,7 +781,7 @@ def _mostra_classifica(st, riga: _RigaCheCambia | None = None) -> None:
     lati = [NOME_LATO[x] for x in lati_config(config)]
     sopra = {lato: tab[(tab["lato"] == lato) & (tab["posto"] > 0)] for lato in lati}
     _nota(f"Classifica a {_f(H)} barre, pezzo di ricerca, prima dei costi: {_f(len(tab))} trigger e lati misurati "
-          f"(almeno {_f(config['classifica']['min_eventi'])} eventi sommando le monete; una prova ciascuno, scritta nel "
+          f"(almeno {_f(config['classifica']['min_eventi'])} eventi sommando i simboli; una prova ciascuno, scritta nel "
           "conto); sopra zero " + " e ".join(f"{_f(len(sopra[lato]))} {lato}" for lato in lati) + ".")
     for lato in lati:
         if len(sopra[lato]):
@@ -782,7 +793,7 @@ def _mostra_classifica(st, riga: _RigaCheCambia | None = None) -> None:
                                                _regole_trigger(sopra[lato].head(MOSTRATI), config))
                                               for lato in lati if len(sopra[lato])])
     _nota("«Lordo» = in media quanto si muove il prezzo a favore in H barre, prima dei costi, in ATR (0,05 = un "
-          "ventesimo di una giornata tipica della moneta) e in %; il costo (commissione e spread) è solo da "
+          "ventesimo di una giornata tipica del simbolo) e in %; il costo (commissione e spread) è solo da "
           "leggere. «In comune» = quante delle sue barre sono anche barre del trigger più simile fra quelli sopra "
           "(«con»). Pochi eventi = media meno stabile. Nei grafici, i primi 10 per lato a ogni durata.")
     _grafici_classifica(st, {x: list(sopra[NOME_LATO[x]]["blocco"].head(NEI_GRAFICI)) for x in lati_config(config)},
@@ -1161,7 +1172,7 @@ def strategie_rimaste(r) -> pd.DataFrame:
         _nota("Nessuna strategia è arrivata viva alla fine della selezione.")
     _nota("Passa chi supera la condizione 2 con EV netto sopra zero. «Simili» = quante altre strategie entrano quasi "
           "negli stessi momenti: questa le rappresenta.")
-    _per_moneta(r.selezione.per_moneta, t[["id_strategia", "numero"]], "selezione")
+    _per_moneta(r.selezione.per_moneta, t.loc[t["esito"] == "scelta", ["id_strategia", "numero"]], "selezione")
     return tab
 
 
@@ -1170,10 +1181,10 @@ def _per_moneta(tab, numeri: pd.DataFrame, pezzo: str) -> None:
     if tab is None or not len(tab):
         return
     v = tab.merge(numeri, on="id_strategia").sort_values(["numero"], kind="mergesort")
-    v = pd.DataFrame({"numero": v["numero"], "moneta": v["moneta"].map(_corta),
+    v = pd.DataFrame({"numero": v["numero"], "simbolo": v["moneta"].map(_corta),
                       f"trade {pezzo}": v["trade"], f"EV {pezzo} (ATR)": v["ev_atr"], f"EV {pezzo} (%)": _pct(v["ev_bp"]),
                       f"t {pezzo}": v["t"]})
-    _dettaglio("Moneta per moneta (solo da leggere: la strategia vale per tutta la lista)", ("", v))
+    _dettaglio("Simbolo per simbolo (solo da leggere: la strategia vale per tutta la lista)", ("", v))
 
 
 # ------------------------------------------------------------------ 6 · Il ML
@@ -1348,7 +1359,7 @@ def cassaforte(r, strategie: str = ""):
         from engine.fabbrica.ml import buy_and_hold
         bh = buy_and_hold({m: c.pezzo[m].df.iloc[c.pezzo[m].inizio:] for m in c.config["monete"]})
         _mostra(("Accanto alle strategie ML: il buy & hold in cassaforte (%), solo da leggere",
-                 pd.DataFrame({"moneta": [x if x == "media" else _corta(x) for x in bh["moneta"]],
+                 pd.DataFrame({"simbolo": [x if x == "media" else _corta(x) for x in bh["moneta"]],
                                "buy & hold (%)": _pct(bh["rendimento_bp"])})))
     _nota("Passa chi ha EV netto sopra zero.")     # docs/93 voce 52: entrate, prove e soglia del t nel registro e nella scheda
     return c
@@ -1379,9 +1390,9 @@ RIMANDI = (
     (r"[^.;]*\bschermat[ae]\b[^.;]*[.;]", ""),          # ogni altra frase che rimanda a una schermata del Lab
     # docs/82 §14.4: con più monete i lotti sono quelli della moneta di ogni trade
     (r"lotti da [\d.,]+ a passi di [\d.,]+, massimo [\d.,]+, ",
-     "lotti con il minimo, il passo e il massimo della moneta di ogni trade, "),
+     "lotti con il minimo, il passo e il massimo del simbolo di ogni trade, "),
     (r"Esempio: con [^.]*?(?:pips|\$ per pip\)) sono [\d.,]+ lotti\. Sotto [\d.,]+ lotti il trade si salta;",
-     "Il lotto minimo e il passo sono quelli della moneta di ogni trade: sotto il minimo il trade si salta;"),
+     "Il lotto minimo e il passo sono quelli del simbolo di ogni trade: sotto il minimo il trade si salta;"),
     # (15/12, docs/95 §7) la leva è quella del simbolo di ogni trade (i CFD di categorie diverse ne hanno diverse)
     (r"il nozionale non supera [\d.,]+ volte il capitale\.",
      "il nozionale non supera il capitale per la leva del simbolo di ogni trade."),
@@ -1472,8 +1483,8 @@ def trade_da_vedere_in(testo: str, monete: list, numeri: list | None = None) -> 
             or (m.group(2) is None and len(numeri) > 1)
             or (m.group(2) is not None and numeri and int(m.group(2)) not in numeri)):
         chi = (f"il numero della strategia ({', '.join(map(str, numeri))}), " if len(numeri) > 1 else "")
-        raise ValueError(f"trade da vedere {testo!r}: scrivi {chi}la moneta e il numero (es. «{esempio}"
-                         f"{next(iter(corte))} 3»), o «in-sample {esempio}{next(iter(corte))} 5»; monete della lista: "
+        raise ValueError(f"trade da vedere {testo!r}: scrivi {chi}il simbolo e il numero (es. «{esempio}"
+                         f"{next(iter(corte))} 3»), o «in-sample {esempio}{next(iter(corte))} 5»; simboli della lista: "
                          f"{', '.join(corte)}.")
     moneta = corte[m.group(3)] if m.group(3) else monete[0]
     numero = int(m.group(2)) if m.group(2) else (numeri[0] if numeri else None)
@@ -1595,7 +1606,7 @@ def mm_e_stress(r, numeri, capitale: float = 10_000.0, drawdown_max_pct: float =
                   "selezione alla fine della cassaforte, con il MM e senza (la stessa cifra in dollari a ogni trade); la "
                   "linea verde è il buy & hold a parti uguali, solo prezzi (senza funding né swap), solo da leggere.")
             if len(tutte) > 1:
-                _nota("Più monete o strategie insieme: tutti i trade in un conto solo; la leva somma le posizioni aperte "
+                _nota("Più simboli o strategie insieme: tutti i trade in un conto solo; la leva somma le posizioni aperte "
                       "e il suo tetto taglia l'eccesso.")
             _titolo(f"{chi} · stress test, {monete} insieme")
             st = (ses.stress_test(tutte, mm) if simulazioni_stress is None
