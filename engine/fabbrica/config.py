@@ -184,12 +184,12 @@ def controlla_monete(monete) -> list[str]:
         _errore(f"monete deve essere una lista non vuota di symbol, non {monete!r}")
     monete = list(monete)
     if len(set(monete)) != len(monete):
-        _errore(f"una moneta compare due volte in {monete}")
+        _errore(f"un simbolo compare due volte in {monete}")
     fuori = [m for m in monete if m not in ((profilo_lista([m]) or {}).get("simboli") or {})]
     if fuori:
         _errore(f"{fuori} fuori dal profilo (profili/<PROFILO>.json)")
     if len({_mercato(m) for m in monete}) != 1:
-        _errore(f"le monete di una lista stanno sullo stesso exchange e mercato: {monete}")
+        _errore(f"i simboli di una lista stanno sullo stesso exchange e mercato: {monete}")
     return monete
 
 

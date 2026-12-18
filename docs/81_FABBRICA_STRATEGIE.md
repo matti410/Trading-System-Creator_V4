@@ -212,7 +212,7 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
   e sui CFD i filtri di flusso) si
   mostrano con il motivo, in una sezione chiusa, e la cella prosegue; si ferma solo se mancano i dati o se non resta un
   trigger o un'uscita. Dal 12/12 (`docs/93` §2, §10): una riga che cambia mentre lavora e alla fine «Dati aggiornati al
-  … UTC, n monete» (sui CFD «n simboli»); i primi 20 per lato senza la regola (le regole dei trigger in una sezione chiusa); due grafici, long
+  … UTC, n simboli»; i primi 20 per lato senza la regola (le regole dei trigger in una sezione chiusa); due grafici, long
   e short, con il guadagno medio lordo dei primi 10 trigger a 1 … 2 × H barre e la tratteggiata del costo medio (non
   sono prove).
 - **5 Le strategie rimaste** (docs/92 §2, 11/12; `docs/93` §6, 12/12): una tabella sola, con le «scelta», la regola
@@ -242,6 +242,7 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
   - ogni cella da 1 a 9 è preceduta da una cella di massimo 6 righe: **Cosa fa** (una frase), **Come leggere**
     (cosa guardare, con un esempio numerico), **Poi** (cosa fare); sopra l'Avvio una riga sola;
   - % al posto dei bp (`docs/93` D1);
+  - dal 18/12 (incarico 102) i numeri in ATR e in % del prezzo si leggono a 4 decimali, per tutti i profili (sul forex le differenze stanno alla quarta cifra: 1 pip di EURUSD ≈ 0,0093%); restano a 2 decimali dollari, conteggi, t e le % del conto; i calcoli non cambiano, cambia solo la vista. Nei testi «simbolo/simboli» al posto di «moneta/monete», e la tabella per simbolo della cella 5 ha solo le strategie scelte;
   - nessuna sigla senza spiegarla la prima volta;
   - avvisi evidenti solo per ciò che non si può annullare.
 

@@ -414,7 +414,7 @@ def _celle(radice):
           errore(lambda: vf.cassaforte(r, "uno")) and errore(lambda: vf.cassaforte(r, "99")) and non_scelta and _registro_bytes(d) == prima)
     c, m7, c7, _, _ = _spia(vf.cassaforte, r, "tutte le scelte")
     v7 = next((t for _, t in m7 if "EV cassaforte (%)" in t.columns), pd.DataFrame())
-    pm7 = next(iter(c7.get("Moneta per moneta (solo da leggere: la strategia vale per tutta la lista)", ())), ("", None))[1]
+    pm7 = next(iter(c7.get("Simbolo per simbolo (solo da leggere: la strategia vale per tutta la lista)", ())), ("", None))[1]
     ordine = c.tabella.assign(n=c.tabella["id_strategia"].map(dict(zip(tab["id_strategia"], tab["numero"])))) \
         .sort_values("n")
     check("PU12. (D1, docs/93 voce 50) la cella 7: «La cassaforte · dal … al …»; «EV cassaforte (%)» e l'EV per moneta "
@@ -629,7 +629,7 @@ def _dati_e_confini(radice):
     check("29. dati aggiornati: «dati aggiornati fino a …» con la chiusura dell'ultima barra nuova; i confini della "
           "config sono quelli calcolati su quella barra, con le ore nella config; la cella mostra le date dei tre pezzi",
           ok and st.config["confini"] == attesi and lim["cassaforte"][1] == ultima + pd.Timedelta(days=1)
-          and f"Dati aggiornati al {vf._data(ultima + pd.Timedelta(days=1))} UTC, 1 moneta." in testo
+          and f"Dati aggiornati al {vf._data(ultima + pd.Timedelta(days=1))} UTC, 1 simbolo." in testo
           and all(vf._data(lim[x][0]) in testo for x in ("ricerca", "selezione", "cassaforte")),
           f"{attesi}" if ok else repr(st)[:300])
 
@@ -650,7 +650,7 @@ def _dati_e_confini(radice):
     ok = isinstance(primo, Studio) and isinstance(secondo, Studio)
     check("31. stesso giorno UTC, barre nuove fra i due lanci: stessi confini (fine alla mezzanotte del 05/11), stessa "
           "impronta, stesso studio: il secondo lancio lo rilegge",
-          ok and "Dati aggiornati al 05/11/2026 20:00 UTC, 1 moneta." in t2
+          ok and "Dati aggiornati al 05/11/2026 20:00 UTC, 1 simbolo." in t2
           and impronta_config(primo.config) == impronta_config(secondo.config)
           and primo.cartella == secondo.cartella and not primo.letto and secondo.letto
           and Confini.da_config(secondo.config["confini"]).limiti()["cassaforte"][1]
@@ -713,7 +713,7 @@ def _c2(radice, r, st):
           "flusso che non ci sono su Bybit e le prime righe; la 3 una riga con durata e stima, senza teorie e prove massime "
           "(docs/93 voce 28)",
           f"Classifica a 16 barre, pezzo di ricerca, prima dei costi: {len(st.classifica)} trigger e lati misurati "
-          f"(almeno {st.config['classifica']['min_eventi']} eventi sommando le monete; una prova ciascuno, scritta nel "
+          f"(almeno {st.config['classifica']['min_eventi']} eventi sommando i simboli; una prova ciascuno, scritta nel "
           f"conto); sopra zero {sopra} long." in testo
           and "Filtri di flusso: non ci sono (" in testo and f"I primi {min(vf.MOSTRATI, sopra)} long" in testo
           and "(riletta)" in testo and "Turno 1: " not in testo_3 and "turno 2: al massimo" not in testo_3
@@ -758,13 +758,13 @@ def _c2(radice, r, st):
           "perché, e prosegue", ok and conf_t.config["confini"]["inizio"] == "2020-01-07 00:00"
           and lim["ricerca"][0] == pd.Timestamp("2020-01-07", tz="UTC")
           and abs(ore[0] / sum(ore) - 30624 / 59581.25) < 0.001 and abs(ore[2] / sum(ore) - 11779.5 / 59581.25) < 0.001
-          and "I tre pezzi (UTC), le stesse date per tutte le monete; i dati partono dal 06/01/2020 08:00 UTC: la "
+          and "I tre pezzi (UTC), le stesse date per tutti i simboli; i dati partono dal 06/01/2020 08:00 UTC: la "
               "ricerca parte dal 07/01/2020" in testo_t,
           testo_t[testo_t.find("I tre pezzi"):][:200] if ok else repr(conf_t)[:300])
     d1 = os.path.join(radice, "D1_standard")
     _, testo_d1 = _parlato(_classifica, d1, "D1")
-    check("37. dati dal 02/01/2020: il titolo della tabella dei tre pezzi è «I tre pezzi (UTC), le stesse date per tutte "
-          "le monete» e nient'altro (docs/93 voce 15)", "I tre pezzi (UTC), le stesse date per tutte le monete\n"
+    check("37. dati dal 02/01/2020: il titolo della tabella dei tre pezzi è «I tre pezzi (UTC), le stesse date per tutti "
+          "i simboli» e nient'altro (docs/93 voce 15)", "I tre pezzi (UTC), le stesse date per tutti i simboli\n"
           in testo_d1 and "la prima mezzanotte" not in testo_d1 and "Inizio della ricerca" not in testo_d1)
 
 
@@ -1071,7 +1071,7 @@ def _pulizia_cella_8(r):
     righe = [x for x in testo.splitlines() if x.startswith("Verifica")]
     check("PU8. (docs/93 voce 67) la verifica con tutte le regole OK è una riga sola, senza il dettaglio della moneta",
           (out["verifica"]["regole"]["Esito"] == "OK").all() and len(righe) == 1
-          and righe[0].startswith(f"Verifica: tutte le regole OK, {monete} moneta, ")
+          and righe[0].startswith(f"Verifica: tutte le regole OK, {monete} simbolo, ")
           and "controllo automatico" not in testo, f"{righe} {trade}")
     vero_lab = vetrina_verifica.verifica_trade
 
@@ -1174,10 +1174,10 @@ def _foto_celle(radice):
     md = next(v.decode("utf-8") for k, v in oggi["schede"].items() if k.endswith(".md"))
     js = json.loads(next(v for k, v in oggi["schede"].items() if k.endswith(".json")))
     celle = [[x.strip() for x in riga.strip("|").split("|")] for riga in md.splitlines() if riga.startswith("| ")]
-    attese = ([[e["passo"], e["pezzo"], f_md(e["ev_bp"] / 100)] for e in js["esiti"] if e.get("ev_bp") is not None]
+    attese = ([[e["passo"], e["pezzo"], f_md(e["ev_bp"] / 100, 4)] for e in js["esiti"] if e.get("ev_bp") is not None]
               + [[str(x["Dopo quanti trade"]), *(f_md(x[f"{n} (bp)"] / 100) for n in
                   ("Risultato tipico", "Drawdown tipico", "Drawdown da allarme"))] for x in js["stress"]["controllo"]]
-              + [[x["lato"], str(x["posto"]), x["blocco"], f_md(x["lordo_bp"] / 100)] for x in js["classifica"]["righe"]])
+              + [[x["lato"], str(x["posto"]), x["blocco"], f_md(x["lordo_bp"] / 100, 4)] for x in js["classifica"]["righe"]])
     trovate = [any(all(a in riga for a in att) for riga in celle) for att in attese]
     check("PU13. (D1) la scheda .md: EV del cammino, stress test e lordo della classifica in % = i bp del .json ÷ 100; "
           "nessun «bp» nelle tabelle; il .json ha ancora i campi in bp", trovate and all(trovate)
@@ -1413,7 +1413,7 @@ def _costo_massimo_a_mano():
           "massimo = EV netto + costo pagato = il lordo medio (0,20%); margine = EV netto; la riga in %",
           cm["trade"] == 3 and _vicino(cm["pagato"], 25 / 3 / 100) and _vicino(cm["margine"], 35 / 3 / 100)
           and _vicino(cm["massimo"], 60 / 3 / 100) and _vicino(cm["massimo"], cm["margine"] + cm["pagato"])
-          and riga_costo_massimo(cm) == "Costo massimo 0,20% a trade, oggi paghi 0,08%: margine 0,12%."
+          and riga_costo_massimo(cm) == "Costo massimo 0,2000% a trade, oggi paghi 0,0833%: margine 0,1167%."
           and riga_costo_massimo(costo_massimo([], [])) == "Costo massimo: nessun trade.", f"{cm}")
     pip, comm = 0.01, 0.0005
     base = pd.DataFrame({"Size": [1.0, -1.0], "EntryPrice": [100.0, 200.0], "ExitPrice": [101.0, 198.0],
@@ -1536,8 +1536,8 @@ def _costo_massimo(radice, r):
     check("CM8. (docs/94 voce 3) la scheda .md: una riga per selezione e una per cassaforte, con i numeri fatti a mano dai "
           "trade; il margine è l'EV netto del cammino (in %); il .json non ha il costo massimo",
           f"- **Selezione.** {riga_costo_massimo(sel)}" in md and f"- **Cassaforte.** {riga_costo_massimo(cas)}" in md
-          and f"margine {f_md(ev['selezione'] / 100)}%" in riga_costo_massimo(sel)
-          and f"margine {f_md(ev['cassaforte'] / 100)}%" in riga_costo_massimo(cas)
+          and f"margine {f_md(ev['selezione'] / 100, 4)}%" in riga_costo_massimo(sel)
+          and f"margine {f_md(ev['cassaforte'] / 100, 4)}%" in riga_costo_massimo(cas)
           and "costo massimo" not in json.dumps(js, ensure_ascii=False).lower(),
           f"{riga_costo_massimo(sel)} / {riga_costo_massimo(cas)} / EV {ev}")
 

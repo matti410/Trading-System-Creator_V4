@@ -142,7 +142,7 @@ TESTI_TRIGGER = {
     # docs/89 §3 passi 15-16: il blocco ML
     "ML": lambda v, d, l: (f"scatta un trigger del portafoglio {_su(l, 'long', 'short')} e il modello ML "
                            f"{str(v['modello'])[:12]} dà al caso una probabilità al {_numero(v['soglia'])}° percentile o "
-                           "sopra fra quelle degli ultimi 500 casi del lato (tutte le monete insieme, solo casi "
+                           "sopra fra quelle degli ultimi 500 casi del lato (tutti i simboli insieme, solo casi "
                            "precedenti; la finestra parte dall'inizio della selezione)"),
 }
 TESTI_FILTRI = {
@@ -669,20 +669,22 @@ def _f(x, decimali: int = 2) -> str:
 
 def riga_costo_massimo(cm: dict) -> str:
     """(docs/94 §1) La riga del costo massimo (valutatore.costo_massimo), la stessa nella cella 8 e nella scheda .md:
-    «Costo massimo 0,30% a trade, oggi paghi 0,13%: margine 0,17%.»"""
+    «Costo massimo 0,3012% a trade, oggi paghi 0,1301%: margine 0,1711%.»"""
     if not cm.get("trade"):
         return "Costo massimo: nessun trade."
-    return (f"Costo massimo {_f(cm['massimo'])}% a trade, oggi paghi {_f(cm['pagato'])}%: margine "
-            f"{_f(cm['margine'])}%.")
+    return (f"Costo massimo {_f(cm['massimo'], 4)}% a trade, oggi paghi {_f(cm['pagato'], 4)}%: margine "
+            f"{_f(cm['margine'], 4)}%.")
 
 
 def _tabella_md(righe: list[dict], colonne: list[str] | None = None) -> list[str]:
     if not righe:
         return ["(nessuna riga)"]
     colonne = colonne or list(righe[0])
-    out = ["| " + " | ".join(colonne) + " |", "|" + "---|" * len(colonne)]
-    for r in righe:
-        out.append("| " + " | ".join(_f(r.get(c)).replace("|", "/") for c in colonne) + " |")
+    testa = ["simbolo" if c == "moneta" else c for c in colonne]            # (18/12, docs/102) «simbolo» a video
+    out = ["| " + " | ".join(testa) + " |", "|" + "---|" * len(colonne)]
+    for r in righe:      # i numeri in ATR e in % del prezzo (colonne «…_atr», «…_%») a 4 decimali
+        out.append("| " + " | ".join(_f(r.get(c), 4 if c.endswith(("_atr", "_%")) else 2).replace("|", "/")
+                                     for c in colonne) + " |")
     return out
 
 
@@ -739,7 +741,7 @@ def testo_md(sc: dict, costi: dict | None = None) -> str:
     da, a = cas["tratto"]["da"], cas["tratto"]["a"]
     righe = [f"# Strategia {sc['id_strategia']} · {nome_monete(sc['monete'])} · {sc['timeframe']} · {sc['lato']}", "",
              "## Regole", *[f"- {r}" for r in sc["regole"]],
-             f"- Vale per tutte le monete della lista: {nome_monete(sc['monete'])}.", "",
+             f"- Vale per tutti i simboli della lista: {nome_monete(sc['monete'])}.", "",
              "## Da dove viene",
              f"- Ricerca {sc['id_ricerca']}, config {sc['impronta_config'][:12]}.",
              *([f"- Modello ML {sc['ml']['impronta'][:12]} del lato {sc['lato']}: LightGBM addestrato sul pezzo di "
@@ -759,14 +761,14 @@ def testo_md(sc: dict, costi: dict | None = None) -> str:
              "",
              "Decide l'EV netto in ATR sopra zero (in selezione con la condizione di qualità 2). Il t, solo da "
              f"leggere: in selezione {_f(t['selezione'])}, in cassaforte {_f(t['cassaforte'])}. EV, drawdown e totale "
-             "in ATR (quanto si muove di solito la moneta in un giorno); la % accanto, da leggere.", "",
+             "in ATR (quanto si muove di solito il simbolo in un giorno); la % accanto, da leggere.", "",
              *(["Il costo massimo, solo da leggere: il costo per trade a cui la strategia va in pareggio (il "
                 "guadagno medio prima dei costi); il margine è il costo massimo meno quello che paghi oggi (= l'EV "
                 "netto).", "",
                 *(f"- **{p.capitalize()}.** {riga_costo_massimo(costi[p])}" for p in ("selezione", "cassaforte")
                   if costi.get(p)), ""]
                if costi else []),
-             "Moneta per moneta, solo da leggere (la strategia vale per tutta la lista):", "",
+             "Simbolo per simbolo, solo da leggere (la strategia vale per tutta la lista):", "",
              *_tabella_md(_in_pct([{**r, "moneta": r["moneta"].rsplit("_", 1)[1].removesuffix("USDT")}
                                    for r in sc.get("per_moneta") or []]),
                           ["pezzo", "moneta", "trade", "ev_atr", "ev_%", "t"]), "",
@@ -777,7 +779,7 @@ def testo_md(sc: dict, costi: dict | None = None) -> str:
              f"{_quando(cas['data'])}).", ""]
     if sc.get("ml"):
         righe += ["## Accanto: il buy & hold in cassaforte",
-                  "La moneta comprata alla prima chiusura della cassaforte e tenuta fino all'ultima, in %; in fondo la "
+                  "Il simbolo comprato alla prima chiusura della cassaforte e tenuta fino all'ultima, in %; in fondo la "
                   "media a parti uguali. Solo da leggere.", ""]
         righe += _tabella_md(_in_pct([{**r, "moneta": r["moneta"].rsplit("_", 1)[-1].removesuffix("USDT")}
                                       for r in sc["ml"]["buy_hold_cassaforte"]]), ["moneta", "rendimento_%"])

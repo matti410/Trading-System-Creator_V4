@@ -331,7 +331,7 @@ def _giro(radice, symbol, timeframe, confini):
           and all(r in testo for r in letta["regole"]) and "esegui la 8" in testo
           and f"- Turno {letta['turno']} del passo 1" in testo and "trigger e lati misurati" in testo
           and "rosa" not in testo.lower() and "gemello" not in testo.lower()
-          and "Moneta per moneta" in testo and "ev_atr" in testo
+          and "Simbolo per simbolo" in testo and "ev_atr" in testo
           and sch.leggi_scheda(md) == letta)
     altra = json.loads(json.dumps(letta))
     chiave = next(iter(altra["strategia"]["valori"][altra["strategia"]["trigger"]]), None)
