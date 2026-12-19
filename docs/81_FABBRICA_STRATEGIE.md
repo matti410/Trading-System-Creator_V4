@@ -203,7 +203,7 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
 - Come il Lab: nelle celle solo i campi e la chiamata a una funzione di `engine/vetrina_fabbrica.py`.
 - Celle: Avvio · 1 Dati e classifica (profilo, simboli, inizio, timeframe, H teorico) · 2 Portafoglio e curva (quanti long, quanti short)
   · 3 La ricerca (H long, H short) · 4 L'imbuto · 5 Le strategie rimaste · 6 Il ML (soglia long, soglia short) ·
-  7 La cassaforte · 8 MM, stress test e verifica dei trade · 9 Le schede.
+  7 La cassaforte · 8 MM, stress test e verifica dei trade · 9 Le schede · 10 Esporta per il bot.
 - **1 Dati e classifica:** dal 13/12 (`docs/95`, lavoro K1) il menu `profilo` (BINANCE_PERP, BINANCE_SPOT,
   BYBIT_PERP, BYBIT_SPOT, PEPPERSTONE_RAZOR) al posto di exchange e mercato, il campo `simboli` (era `monete`; vuoto = la lista di base del
   profilo) e il campo `inizio` (di base 2020-01-02); in una sezione chiusa il profilo: per simbolo il costo tipico di
@@ -229,6 +229,13 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
   `mm/portafoglio_1-3-5.json` per un portafoglio (la cella 9 non lo legge). Dal 13/12 (`docs/94`) la riga del costo
   massimo sotto la tabella della percentuale e la linea «senza MM e senza costi» nel grafico del conto, solo da
   leggere; il rischio dei trade e il trade da vedere in %.
+- **10 Esporta per il bot** (`docs/103`, 19/12): per le strategie entrate in cassaforte scelte con `numeri` (come la 8)
+  scrive `<ricerca>/bot_<AAAAMMGG_HHMM>_<numeri>/` con `bot.json` e la copia del profilo: strategie con il magic
+  number e il tipo dell'uscita, rischio a trade (`rischio_pct`, vuoto = quello del riassunto della 8), modello del MM
+  e leva della 8, la finestra di barre misurata (la più corta fra 2.000, 4.000, … identica allo storico intero su
+  selezione e cassaforte), il commit del codice e, per le strategie ML, il modello riaddestrato (tutti i casi tranne
+  gli ultimi 500 del lato). Con `id_ricerca` lavora su una ricerca già fatta, senza rilanciare le celle 1–9. Il bot
+  (`bot/`, `python -m bot`) e la guida per la VM: `docs/103_PROPOSTA_BOT.md`, `docs/103_GUIDA_VM_BOT.md`.
 - **7 La cassaforte** (`docs/94`, 13/12): accanto all'EV, solo da leggere, «costo pagato (%)» e «costo massimo (%)».
 - **Avvio** (`docs/94` voce 8): sul PC, l'avviso «In dati/ ci sono N file più recenti di quelli su Drive…» solo quando
   è vero; le altre righe sulla cartella dei dati restano nascoste.
@@ -239,7 +246,7 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
 - **Testi per un novizio del trading:**
   - in testa un glossario (§2, più long/short, costo, funding, drawdown, t, MM; dal 12/12 senza bp, trade
     sovrapposti, modello, teoria e budget, `docs/93` §1; dal 13/12 il costo massimo, `docs/94`);
-  - ogni cella da 1 a 9 è preceduta da una cella di massimo 6 righe: **Cosa fa** (una frase), **Come leggere**
+  - ogni cella da 1 a 10 è preceduta da una cella di massimo 6 righe: **Cosa fa** (una frase), **Come leggere**
     (cosa guardare, con un esempio numerico), **Poi** (cosa fare); sopra l'Avvio una riga sola;
   - % al posto dei bp (`docs/93` D1);
   - dal 18/12 (incarico 102) i numeri in ATR e in % del prezzo si leggono a 4 decimali, per tutti i profili (sul forex le differenze stanno alla quarta cifra: 1 pip di EURUSD ≈ 0,0093%); restano a 2 decimali dollari, conteggi, t e le % del conto; i calcoli non cambiano, cambia solo la vista. Nei testi «simbolo/simboli» al posto di «moneta/monete», e la tabella per simbolo della cella 5 ha solo le strategie scelte;
