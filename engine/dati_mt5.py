@@ -6,6 +6,7 @@ I dati dei CFD da MetaTrader 5 (docs/95 §2, lavoro K3), in SOLA LETTURA: mai un
     scarica_mt5("EURUSD", "M15", "2020-01-02", "A_US_DST (NY+7h)")   # barre con indice UTC
     aggiorna_mt5("PEPPERSTONE_RAZOR_EURUSD", "M15", "dati", "2020-01-02", profilo)   # la cella 1: scarica e sovrascrive
     leggi_spread("dati/PEPPERSTONE_RAZOR_EURUSD_M15.csv")                            # la colonna spread, in punti
+    ultime_barre_mt5("EURUSD", "M15", "2026-12-14", "A_US_DST (NY+7h)")   # il bot (docs/103): con i tentativi ripetuti
 
 - Il pacchetto MetaTrader5 esiste solo su Windows: si importa DENTRO le funzioni, così questo modulo si carica anche su
   Colab. Funzioni MT5 usate, tutte di lettura: initialize, account_info, symbols_get, symbol_info, symbol_select (mette
@@ -295,6 +296,28 @@ def scarica_mt5(nome_mt5: str, timeframe: str, da, regola_fuso: str = REGOLA_FUS
     Volume (tick), spread (punti). La barra in corso compresa."""
     grezzo = _con_la_storia(nome_mt5, timeframe, _data(da))
     return to_utc_index(grezzo, regola_fuso, on_dst_gap="drop", verbose=False)
+
+
+TENTATIVI_BARRE = 5                       # (19/12, docs/103) il bot: quante volte riprovare il download, come il vecchio bot
+ATTESA_BARRE = 2.0                        # secondi fra un tentativo e l'altro
+
+
+def ultime_barre_mt5(nome_mt5: str, timeframe: str, da, regola_fuso: str = REGOLA_FUSO) -> pd.DataFrame:
+    """
+    (19/12, docs/103 §4, il bot) Le barre di `nome_mt5` da `da` a adesso, barra in corso compresa, con indice UTC e le
+    colonne di scarica_mt5: scarica_mt5 con i tentativi ripetuti del vecchio bot (TENTATIVI_BARRE, ATTESA_BARRE fra
+    l'uno e l'altro). Dopo l'ultimo tentativo fallito si ferma con l'errore di MT5. Il terminale deve essere già
+    collegato (il bot lo collega all'avvio). Sola lettura.
+    """
+    ultimo = None
+    for prova in range(TENTATIVI_BARRE):
+        try:
+            return scarica_mt5(nome_mt5, timeframe, da, regola_fuso)
+        except Exception as e:                       # rete, terminale occupato: si riprova
+            ultimo = e
+            if prova < TENTATIVI_BARRE - 1:
+                time.sleep(ATTESA_BARRE)
+    raise RuntimeError(f"{nome_mt5}: barre {timeframe} non scaricate dopo {TENTATIVI_BARRE} tentativi ({ultimo}).")
 
 
 def leggi_csv_mt5(percorso) -> pd.DataFrame:

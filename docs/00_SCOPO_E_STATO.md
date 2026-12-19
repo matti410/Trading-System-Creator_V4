@@ -14,7 +14,7 @@ sospeso dal 20/10/2026.
 > collaudo, non come verdetto. Non si commenta se un sistema «tiene», non si propone di cambiare asset o approccio. La
 > decisione di ricerca è di Mattia.
 
-## Stato al 16/12/2026
+## Stato al 19/12/2026
 
 - **La fabbrica di strategie** (`81_FABBRICA_STRATEGIE.md`, notebook `Fabbrica_Strategie_Crypto.ipynb`) è il lavoro
   vivo: lavora su crypto e CFD, su una lista di simboli (di base 5: per esempio Binance perp BTC, ETH, XRP, SOL, ADA) e
@@ -59,6 +59,13 @@ sospeso dal 20/10/2026.
   «senza MM e senza costi»; il rischio dei trade e il trade da vedere in %; nell'Avvio di nuovo l'avviso dei file di
   `dati/` più recenti di quelli su Drive, quando è vero.
 - **Profilo di mercato, lavoro K** (`95_PROPOSTA_PROFILO_MERCATO.md`, 13/12; in main, PR #144 e #145): proposta decisa il 13/12 (§14), per usare la fabbrica anche sui CFD di un broker MetaTrader 5 con un profilo scelto nella cella 1; con il profilo crypto i numeri restano identici al bit. Broker deciso il 14/12: **Pepperstone Razor, conto in USD** (`docs/95` §14, voce 1). **K1, il profilo per le crypto** (in main, PR #146): i quattro file `profili/BINANCE_PERP.json`, `BINANCE_SPOT`, `BYBIT_PERP`, `BYBIT_SPOT` scritti dalle tabelle di oggi, `engine/profili.py`; la fabbrica legge costi e specifiche solo dal profilo, la ricerca si porta dietro la sua copia; nella cella 1 il menu `profilo`, il campo `simboli` (era `monete`) e il campo `inizio`. **K2, lo script dei costi** (in main, PR #147): `python compila_profilo.py PEPPERSTONE_RAZOR` legge i valori a mano (`profili/PEPPERSTONE_RAZOR_a_mano.json`, con fonte e data) e MT5 in sola lettura (specifiche, swap, mediana dello spread dei tick, fuso, commissione sul deal vero) e scrive `profili/PEPPERSTONE_RAZOR.json`; NAS100 e GER40 in `engine/simboli.py`. **K3, i dati MT5** (in main, PR #148): nel menu della cella 1 c'è `PEPPERSTONE_RAZOR`; la cella scarica da MT5 aperto sul PC (sola lettura, `engine/dati_mt5.py`) e sovrascrive `dati/PEPPERSTONE_RAZOR_<SIMBOLO>_<TF>.csv` in UTC, con i controlli dei dati in una sezione chiusa (con MT5 chiuso o su Colab usa l'ultimo CSV); pezzi e ATR finiscono alla giornata del profilo (17:00 di New York sui CFD); sui CFD solo da M1 a H1; fuori i 10 filtri di flusso; nell'Avvio i simboli del broker. **K4, i costi dei CFD** (in main, PR #149, `docs/95` §4 e §7, «Fatto in K4»): ogni trade paga la commissione per lotto (in dollari, con il cambio del profilo), lo spread della barra (il più alto fra la colonna dei dati e lo spread tipico del file: il long alla barra d'ingresso, lo short a quella d'uscita) e lo swap nella colonna del funding (ogni 17:00 di New York, il giorno triplo vale 3); sul profilo MT5 la cella 1 va fino alla classifica; nella cella 8 valore del pip, lotti e leva della categoria dal profilo; sul crypto i numeri restano identici al bit. **Lo swap in punti in % del prezzo** (incarico 100, in main, PR #150, `docs/95` §4): lo swap di forex e oro letto oggi vale come frazione del prezzo del giorno della lettura (`prezzo_riferimento` nel profilo) e si applica al prezzo di ogni notte; indici e crypto non cambiano. **K5, testi e documenti** (incarico 101, PR in bozza): notebook, `81` e `CLAUDE.md` dicono crypto e CFD; nella cella 1 la riga «Dati aggiornati» esce una volta sola, il costo tipico ha 3 decimali, il campo `inizio` vuoto dice come scriverlo. **Quattro decimali e «simboli»** (incarico 102, 18/12, PR in bozza): i numeri in ATR e in % del prezzo si leggono a 4 decimali in tutte le uscite della fabbrica, costo tipico compreso, per tutti i profili; «simbolo/simboli» al posto di «moneta/monete» nei testi; la tabella per simbolo della cella 5 ha solo le scelte. Nessun numero calcolato cambia; il Lab non cambia.
+- **Il bot per le strategie della fabbrica** (incarico 103, `docs/103_PROPOSTA_BOT.md` con le decisioni di Mattia del
+  19/12; PR in bozza): la cella 10 «Esporta per il bot» scrive la cartella `bot_<data>_<numeri>` nella ricerca;
+  il bot (`bot/`, un programma per tutta la lista, `bot/avvia_bot.bat`) gira sulla VM con MT5 su un conto demo
+  Pepperstone: a ogni barra nuova calcola i segnali con le funzioni della ricerca su una finestra misurata dalla cella
+  10, i lotti con la formula del MM, lo stop di emergenza sull'ordine, e scrive il registro dei trade (teorico del
+  motore accanto al vero). Non parte se il codice è cambiato fuori da `bot/`, `docs/` e dai notebook (decisione 7) o
+  se un'uscita è di un tipo che non conosce. Guida: `docs/103_GUIDA_VM_BOT.md`; collaudi in `test_bot.py`.
 - **Notebook sospesi**, in `archivio/`: Lab Crypto, Grid Search, Mappa delle anomalie, Collaudo del catalogo, Lab
   broker. Non si mantengono e non si fanno prove di identità. I moduli di `engine/` restano tutti.
 - Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`, `lightgbm==4.7.0` (la cella Avvio li installa se mancano).
@@ -69,7 +76,7 @@ sospeso dal 20/10/2026.
   condizioni di tempo, `21` collaudo del catalogo, `50` e `GUIDA_ANALISI_FONTI` fonti, `51` indicatori TradingView, `60`
   money management, `74` registro delle ipotesi, `81` la fabbrica, `86` flusso intraday, `88` e `89` flusso nuovo,
   `91` velocità, `92` portafoglio nella cella 8, `93` quarantena e costi e, con lo stesso numero, `93` pulizia del
-  notebook, `94` costo massimo, `95` profilo di mercato.
+  notebook, `94` costo massimo, `95` profilo di mercato, `103` il bot (proposta e guida per la VM).
 - `docs/archivio/`: le proposte e gli incarichi delle fasi chiuse (`61`–`73`, `75`–`80`, `81` confidenza, `82`, `83`,
   `87`). Ogni rimando a quei numeri, anche nel codice, vale per quella cartella.
 

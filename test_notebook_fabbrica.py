@@ -45,9 +45,10 @@ CONFINI = {"inizio": "2024-01-01 00:00", "ricerca_ore": 3000, "selezione_ore": 2
 # TREND_CONTEXT dà il secondo filtro al turno 2; X3 scritta a mano (come test_vetrina_fabbrica.py)
 BLOCCHI = ("DONCHIAN", "RSI_RIENTRO", "E5", "F3_VOLUME_ABOVE_AVG", "ADX", "TREND_CONTEXT", "X0", "X3")
 FUNZIONI = {"classifica", "curva", "ricerca", "imbuto", "strategie_rimaste", "ml", "cassaforte", "mm_e_stress",
-            "schede"}
+            "schede", "esporta_per_bot"}
 TITOLI = ["Avvio", "1 · Dati e classifica", "2 · Portafoglio e curva", "3 · La ricerca", "4 · L'imbuto",
-          "5 · Le strategie rimaste", "6 · Il ML", "7 · La cassaforte", "8 · MM, stress test e verifica dei trade", "9 · Le schede"]
+          "5 · Le strategie rimaste", "6 · Il ML", "7 · La cassaforte", "8 · MM, stress test e verifica dei trade", "9 · Le schede",
+          "10 · Esporta per il bot"]
 ESITI: list[bool] = []
 # (09/11) La cella 1 aggiorna i dati a ogni avvio: nella copia di collaudo l'exchange non risponde (nessuna rete) e la
 # cella usa il CSV sintetico, con l'avviso. Stesso aggiorna_per_lab, con un exchange finto.
@@ -110,7 +111,7 @@ def _file(nb):
     check("1. formato valido, nessun output salvato, link di Colab a questo notebook",
           not errore_validazione(nb) and all(not c.outputs and c.execution_count is None for c in codice)
           and "blob/main/Fabbrica_Strategie_Crypto.ipynb" in nb.cells[0].source)
-    check("2. le celle di codice sono Avvio e le celle da 1 a 9, in ordine", [_titolo(c) for c in codice] == TITOLI,
+    check("2. le celle di codice sono Avvio e le celle da 1 a 10, in ordine", [_titolo(c) for c in codice] == TITOLI,
           f"{[_titolo(c) for c in codice]}")
     corti, lunghi = [], []
     for i, c in enumerate(nb.cells):
@@ -125,7 +126,7 @@ def _file(nb):
             lunghi.append(f"{_titolo(c)}: nessun esempio numerico")
     avvio = [x for x in nb.cells[[i for i, c in enumerate(nb.cells) if c.cell_type == "code"][0] - 1].source.splitlines()
              if x.strip()]
-    check("3. sopra ogni cella da 1 a 9 una cella di testo di al massimo 6 righe: Cosa fa, Come leggere con un esempio "
+    check("3. sopra ogni cella da 1 a 10 una cella di testo di al massimo 6 righe: Cosa fa, Come leggere con un esempio "
           "numerico, Poi; sopra l'Avvio il titolo e una riga (docs/93 voce 7)",
           not lunghi and avvio[0] == "## Avvio" and len(avvio) == 2 and "▶" in avvio[1] and "`pc`" in avvio[1],
           f"da rivedere: {lunghi}, Avvio {avvio}")
@@ -150,8 +151,8 @@ def _file(nb):
         ok = (len(albero.body) == 1 and isinstance(albero.body[0], (ast.Assign, ast.Expr))
               and isinstance(albero.body[0].value, ast.Call) and albero.body[0].value.func.id in FUNZIONI)
         chiamate.append(ok)
-    check("5. nelle celle da 1 a 9 solo i campi e una chiamata a una funzione di engine/vetrina_fabbrica.py",
-          all(chiamate) and len(chiamate) == 9)
+    check("5. nelle celle da 1 a 10 solo i campi e una chiamata a una funzione di engine/vetrina_fabbrica.py",
+          all(chiamate) and len(chiamate) == 10)
     testi = "\n".join(c.source for c in nb.cells)
     cella5 = next(nb.cells[i - 1].source + nb.cells[i].source for i, c in enumerate(nb.cells)
                   if c.cell_type == "code" and _titolo(c) == "7 · La cassaforte")
@@ -246,6 +247,8 @@ def _copia_di_collaudo(nb, dati: str):
     c6.source = _cambia(c6.source, 'trade_da_vedere = ""', 'trade_da_vedere = "1"')
     c6.source = _cambia(c6.source, "trade_da_vedere=trade_da_vedere)",
                         "trade_da_vedere=trade_da_vedere, simulazioni=300, simulazioni_stress=500)")
+    c10 = per["10 · Esporta per il bot"]
+    c10.source = _cambia(c10.source, 'rischio_pct = ""', 'rischio_pct = "0,5"')
     return nb
 
 
@@ -326,6 +329,10 @@ def _esecuzione(nb):
               and "Trigger scattato" in sei and "schermat" not in sei.lower() and "FAB_SES" not in sei)
         check("15. 9 · Le schede: la prima scheda è mostrata e finisce con la frase", FRASE_FINALE in t["9 · Le schede"]
               and "## Regole" in t["9 · Le schede"])
+        dieci = t["10 · Esporta per il bot"]
+        check("15b. (docs/103) 10 · Esporta per il bot: la tabella con magic e uscita, il rischio scritto, la finestra e "
+              "la cartella scritta", "Esporta per il bot · bot_" in dieci and "tempo_e_stop" in dieci
+              and "Rischio 0,5000% del conto a trade" in dieci and "Finestra: " in dieci and "Cartella scritta: " in dieci)
         base = cartella_asset(dati, [SPOT], "M15")
         prima = {k: _eventi(base, k) for k in (INGRESSO, ESITO)}
         id_r = next(d for d in os.listdir(base) if os.path.isdir(os.path.join(base, d)) and not d.startswith("studio_"))
@@ -350,6 +357,10 @@ def _esecuzione(nb):
               os.path.exists(os.path.join(base, id_s, "BYBIT_SPOT.json"))
               and os.path.exists(os.path.join(base, id_r, "BYBIT_SPOT.json")))
         schede = os.listdir(os.path.join(base, id_r, "schede"))
+        bot = [d for d in os.listdir(os.path.join(base, id_r)) if d.startswith("bot_")]
+        check("17b. (docs/103) la cartella per il bot è nella cartella della ricerca, con bot.json e la copia del profilo",
+              bool(bot) and all(os.path.exists(os.path.join(base, id_r, d, x)) for d in bot
+                                for x in ("bot.json", "BYBIT_SPOT.json")), f"{bot}")
         check("17. le schede .md e .json sono nella cartella della ricerca, il notebook vero è rimasto senza output",
               any(x.endswith(".md") for x in schede) and any(x.endswith(".json") for x in schede)
               and all(not c.outputs for c in _leggi().cells if c.cell_type == "code"))
