@@ -16,6 +16,11 @@ qualcosa fuori da bot/, docs/ e dai file .ipynb (git diff, modifiche non salvate
 
 Un ingresso non avviene solo se il lotto è sotto il minimo, se il margine libero non basta o se il broker rifiuta
 l'ordine 3 volte nella stessa barra (decisione 6): riga [SKIP] nel log e riga nel registro (§6).
+
+Se il lavoro di una barra si ferma per un errore, la barra non si salta: si riprova al giro dopo, finché riesce o finché
+arriva la barra successiva del simbolo; ogni tentativo fallito ha la sua riga [ERRORE]. Il rifacimento non apre e non
+chiude due volte: quello che la barra ha già deciso e fatto (casi ML, posizioni chiuse dallo stop, ordini) resta in
+`in_corso` e non si rifà.
 """
 from __future__ import annotations
 
@@ -101,6 +106,22 @@ def controlla_codice(commit: str, radice: str = RADICE) -> None:
                             f"(«git checkout {commit}», guida docs/103_GUIDA_VM_BOT.md) o rifai l'esportazione.")
 
 
+def avviso_non_salvati(radice: str = RADICE) -> str | None:
+    """La cella 10: l'avviso se sul PC ci sono modifiche non salvate (non in un commit) fuori da bot/, docs/ e dai
+    notebook, con la regola della decisione 7; None se non ce ne sono (o se git non risponde)."""
+    try:
+        cambiati = file_cambiati("HEAD", radice)
+    except CodiceDiverso:
+        return None
+    if not cambiati:
+        return None
+    elenco = ", ".join(cambiati[:20]) + (f" e altri {len(cambiati) - 20}" if len(cambiati) > 20 else "")
+    return (f"Sul PC ci sono modifiche non salvate in un commit fuori da bot/, docs/ e dai notebook: {elenco}. "
+            "L'esportazione porta il commit di adesso, ma è stata calcolata con il codice modificato: sulla VM, al "
+            "commit, il bot può dare segnali diversi. Salva le modifiche in un commit (o annullale) e rifai "
+            "l'esportazione.")
+
+
 def commit_qui(radice: str = RADICE) -> str:
     try:
         r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=radice, capture_output=True, text=True, timeout=10)
@@ -139,6 +160,7 @@ class Bot:
         self.calcolo = calcolo or self._calcolo_finestra
         self.controlla = controlla
         self.ultima: dict = {m: None for m in esp.simboli}
+        self.in_corso: dict = {m: None for m in esp.simboli}    # la barra in lavoro di ogni simbolo (se si riprova)
         self.note: dict[int, PosizioneBot] = {}         # ticket -> posizione aperta del bot
         self.nozionale: dict[int, float] = {}            # ticket -> nozionale in dollari all'ingresso
         self.attesa: list[dict] = []                     # i trade che aspettano la riga del registro
@@ -340,39 +362,52 @@ class Bot:
             for r in righe:
                 w.writerow({**r, "data": pd.Timestamp(r["data"]).isoformat(), "probabilita": repr(float(r["probabilita"]))})
 
-    def _ml_alla_barra(self, calc: Calcolo, t_j) -> dict:
-        """{lato: casi del simbolo alla barra j con il percentile}; i casi poi entrano nella finestra del lato."""
-        out = {}
+    def _ml_alla_barra(self, calc: Calcolo, t_j) -> tuple[dict, list]:
+        """({lato: casi del simbolo alla barra j con il percentile}, le righe da salvare in casi_ml.csv): prima si
+        calcola tutto, poi i casi entrano nelle finestre dei lati (un errore a metà non lascia casi a metà)."""
+        out, nuove = {}, {}
         for nome, info in self.esp.ml.items():
             c = calc.casi_ml(info, t_j, t_j)
             f = self.ml[nome]
             c["percentile"] = [f.percentile(p, d) for p, d in zip(c["probabilita"], c["data"])]
             out[nome] = c
-            righe = [{"data": d, "simbolo": calc.simbolo, "trigger": t, "lato": nome, "probabilita": p}
-                     for d, t, p in zip(c["data"], c["trigger"], c["probabilita"])]
-            f.aggiungi(righe)
-            self._salva_casi(righe)
-            f.taglia(TENERE_CASI)
-        return out
+            nuove[nome] = [{"data": d, "simbolo": calc.simbolo, "trigger": t, "lato": nome, "probabilita": p}
+                           for d, t, p in zip(c["data"], c["trigger"], c["probabilita"])]
+        for nome, righe in nuove.items():
+            self.ml[nome].aggiungi(righe)
+            self.ml[nome].taglia(TENERE_CASI)
+        return out, [r for righe in nuove.values() for r in righe]
 
     # ------------------------------------------------------------ il giro
     def giro(self) -> int:
-        """Una passata su tutti i simboli: lavora quelli con una barra nuova. Ritorna quante barre nuove ha lavorato."""
+        """Una passata su tutti i simboli: lavora quelli con una barra nuova, e rifà quelli con la barra rimasta a metà
+        per un errore (finché riesce o finché arriva la barra dopo). Ritorna quante barre ha finito."""
         fatte = 0
         for m in self.esp.simboli:
+            nome = self.esp.mt5[m]
             try:
                 t = self.broker.ora_ultima_barra(m)
             except Exception as e:                     # il broker non risponde: si riprova al giro dopo
-                self.log("ERRORE", f"{self.esp.mt5[m]}: ora dell'ultima barra non letta ({e})")
+                self.log("ERRORE", f"{nome}: ora dell'ultima barra non letta ({e})")
                 continue
-            if t is None or (self.ultima[m] is not None and t <= self.ultima[m]):
+            lavoro = self.in_corso[m]
+            if lavoro is not None and t is not None and t > lavoro["t"]:
+                self.log("ERRORE", f"{nome}, barra {lavoro['t']:%d/%m/%Y %H:%M} UTC: lasciata dopo "
+                                   f"{lavoro['tentativi']} tentativi, è arrivata la barra dopo")
+                self.in_corso[m] = lavoro = None
+            if lavoro is None and (t is None or (self.ultima[m] is not None and t <= self.ultima[m])):
+                continue
+            if lavoro is not None and (t is None or t < lavoro["t"]):
                 continue
             self.ultima[m] = t
             try:
                 self.barra_nuova(m, t)
                 fatte += 1
             except Exception as e:
-                self.log("ERRORE", f"{self.esp.mt5[m]}, barra {t:%d/%m/%Y %H:%M} UTC: {type(e).__name__}: {e}")
+                lavoro = self.in_corso[m]
+                lavoro["tentativi"] += 1
+                self.log("ERRORE", f"{nome}, barra {t:%d/%m/%Y %H:%M} UTC, tentativo {lavoro['tentativi']}: "
+                                   f"{type(e).__name__}: {e}; si riprova al giro dopo")
         return fatte
 
     def _chiudi(self, azione: Chiudi, perche: str = "") -> None:
@@ -393,10 +428,15 @@ class Bot:
                                f"({e.messaggio}); si riprova alla prossima barra")
 
     def barra_nuova(self, simbolo: str, t_k) -> None:
-        """Il lavoro della barra k del simbolo (testa del file)."""
+        """Il lavoro della barra k del simbolo (testa del file). Quello che è già deciso e fatto sta in
+        self.in_corso[simbolo] finché la barra non è finita: un nuovo tentativo sulla stessa barra non lo rifà."""
         t0 = time.perf_counter()
         esp, nome = self.esp, self.esp.mt5[simbolo]
         t_k = pd.Timestamp(t_k)
+        lavoro = self.in_corso[simbolo]
+        if lavoro is None or lavoro["t"] != t_k:
+            lavoro = self.in_corso[simbolo] = {"t": t_k, "tentativi": 0, "a_fine_j": set(), "ml": None,
+                                               "casi_da_salvare": [], "azioni": None, "fatte": set()}
         calc = self.calcolo(simbolo, t_k)
         k = calc.posizione(t_k)
         if k < 1:
@@ -404,7 +444,7 @@ class Bot:
         t_j = calc.indice[k - 1]
         # le posizioni del simbolo: quelle sparite sono state chiuse dal broker (lo stop)
         vere = {p.ticket: p for p in self._mie(simbolo)}
-        a_fine_j = set()
+        a_fine_j = lavoro["a_fine_j"]
         for ticket, pb in list(self.note.items()):
             if pb.simbolo != simbolo or ticket in vere:
                 continue
@@ -419,33 +459,54 @@ class Bot:
             if ticket not in self.note:                # aperta da un'altra sessione del bot (riavvio): si tiene
                 self.note[ticket] = self._da_posizione(p)
         aperte = [pb for pb in self.note.values() if pb.simbolo == simbolo]
-        # i segnali della barra j
-        ml = self._ml_alla_barra(calc, t_j) if esp.ml else {}
-        segnali = {}
-        for sb in esp.strategie:
-            ml_si = None
-            if sb.ml:
-                c = ml["long" if sb.lato == 1 else "short"]
-                ml_si = bool((np.asarray(c["percentile"], dtype=float) >= sb.soglia_ml).any()) if len(c) else False
-            s = segnale(calc, sb, t_k, ml_si)
-            segnali[sb.numero] = s
-            if s is not None:
-                self.log("SEGNALE", f"strategia {sb.numero} · {nome} · barra {t_j:%d/%m/%Y %H:%M} UTC · stop "
-                                    f"{_p(s.frazione_stop)} · Close {s.close}")
-        azioni = decidi(aperte, a_fine_j, segnali, {sb.numero: sb.durata for sb in esp.strategie}, calc.indice, k)
-        for a in azioni:
-            if isinstance(a, Chiudi):
-                self._chiudi(a)
-        for a in azioni:
-            if isinstance(a, Apri):
-                self._apri(a, simbolo, t_k)
+        # i casi ML della barra j: una volta sola per barra
+        if esp.ml and lavoro["ml"] is None:
+            lavoro["ml"], lavoro["casi_da_salvare"] = self._ml_alla_barra(calc, t_j)
+        if lavoro["casi_da_salvare"]:
+            self._salva_casi(lavoro["casi_da_salvare"])
+            lavoro["casi_da_salvare"] = []
+        # i segnali della barra j e le decisioni: una volta sola per barra
+        if lavoro["azioni"] is None:
+            ml = lavoro["ml"] or {}
+            segnali = {}
+            for sb in esp.strategie:
+                ml_si = None
+                if sb.ml:
+                    c = ml["long" if sb.lato == 1 else "short"]
+                    ml_si = bool((np.asarray(c["percentile"], dtype=float) >= sb.soglia_ml).any()) if len(c) else False
+                s = segnale(calc, sb, t_k, ml_si)
+                segnali[sb.numero] = s
+                if s is not None:
+                    self.log("SEGNALE", f"strategia {sb.numero} · {nome} · barra {t_j:%d/%m/%Y %H:%M} UTC · stop "
+                                        f"{_p(s.frazione_stop)} · Close {s.close}")
+            lavoro["azioni"] = decidi(aperte, a_fine_j, segnali, {sb.numero: sb.durata for sb in esp.strategie},
+                                      calc.indice, k)
+        # le chiusure, poi gli ingressi: ognuno una volta sola
+        azioni, fatte = lavoro["azioni"], lavoro["fatte"]
+        for i in [i for i, a in enumerate(azioni) if isinstance(a, Chiudi)] + \
+                 [i for i, a in enumerate(azioni) if isinstance(a, Apri)]:
+            if i in fatte:
+                continue
+            if isinstance(azioni[i], Chiudi):
+                self._chiudi(azioni[i])
+            else:
+                self._apri(azioni[i], simbolo, t_k)
+            fatte.add(i)
         self._registra(calc, simbolo, k)
+        self.in_corso[simbolo] = None
         self.log("LOOP", f"{nome} barra {t_k:%d/%m/%Y %H:%M} UTC · calcolo {time.perf_counter() - t0:.1f} s · "
                          f"{len([p for p in self.note.values() if p.simbolo == simbolo])} posizioni aperte")
 
     def _apri(self, a: Apri, simbolo: str, t_k) -> None:
         sb, s = self.per_numero[a.numero], a.segnale
         nome = self.esp.mt5[simbolo]
+        t_k = pd.Timestamp(t_k)
+        # un tentativo di prima si è fermato dopo l'ordine: l'ingresso di questa barra c'è già, non si rifà
+        if any(int(x["numero"]) == sb.numero and x["simbolo"] == simbolo and pd.Timestamp(x["barra_ingresso"]) == t_k
+               for x in self.attesa):
+            return
+        gia = next((p for p in self._mie(simbolo) if p.magic == sb.magic
+                    and leggi_commento(p.commento) == (sb.numero, t_k)), None)
         saldo = self.broker.saldo()
         aperto = float(sum(self.nozionale.values()))
         lt, esito, d = lotti_mod.lotti(saldo, self.esp.rischio, s, self.spec[simbolo], self.esp.modello_mm,
@@ -454,6 +515,15 @@ class Bot:
         spread = (ask - bid) / ((ask + bid) / 2.0) if ask and bid else None
         att = {"numero": sb.numero, "simbolo": simbolo, "barra_ingresso": pd.Timestamp(t_k), "ticket": None,
                "esito": esito, "spread_ordine_pct": None if spread is None else spread * 100.0, "lotti": lt}
+        if gia is not None:
+            pb = self._da_posizione(gia)
+            self.note[pb.ticket] = pb
+            self.nozionale[pb.ticket] = pb.lotti * d["nozionale_lotto"]
+            self.attesa.append({**att, "ticket": pb.ticket, "lotti": pb.lotti, "spread_ordine_pct": None})
+            self._salva_attesa()
+            self.log("STATO", f"strategia {sb.numero} · {nome}: l'ingresso di questa barra c'è già (ticket "
+                              f"{pb.ticket}), non si rifà")
+            return
         if lotti_mod.saltato(esito):
             self.log("SKIP", f"strategia {sb.numero} · {nome}: {esito} (saldo {saldo:.2f}, rischio "
                              f"{d['rischio_pips']:.1f} pips, lotti {lt})")
@@ -481,44 +551,44 @@ class Bot:
             self._salva_attesa()
             return
         att["ticket"] = int(e.ticket)
-        self.attesa.append(att)
-        self._salva_attesa()
         self.note[int(e.ticket)] = PosizioneBot(sb.numero, simbolo, sb.lato, int(e.ticket), pd.Timestamp(t_k), lt,
                                                 float(e.prezzo))
         self.nozionale[int(e.ticket)] = lt * d["nozionale_lotto"]
+        self.attesa.append(att)
+        self._salva_attesa()
         self.log("ENTRY", f"strategia {sb.numero} · {nome} · {'long' if sb.lato == 1 else 'short'} {lt} lotti a "
                           f"{e.prezzo} · stop {e.stop} ({_p(s.frazione_stop)}) · ticket {e.ticket} · {esito}")
 
     def _registra(self, calc: Calcolo, simbolo: str, k: int) -> None:
-        """Le righe del registro dei trade del simbolo arrivati a N barre (k − e ≥ N) e già chiusi."""
-        restano, scritte = [], 0
+        """Le righe del registro dei trade del simbolo arrivati a N barre (k − e ≥ N) e già chiusi. Un trade esce
+        dall'attesa appena la sua riga è scritta: un errore a metà non fa scrivere due volte la stessa riga."""
+        scritte = 0
         aperti = {p.ticket for p in self._mie(simbolo)}
-        for a in self.attesa:
-            if a["simbolo"] != simbolo:
-                restano.append(a)
-                continue
-            sb = self.per_numero[int(a["numero"])]
-            e = calc.posizione(a["barra_ingresso"])
-            if e < 1 or k - e < sb.durata or (a["ticket"] is not None and int(a["ticket"]) in aperti):
-                if e < 1:
-                    self.log("ERRORE", f"registro: la barra d'ingresso {a['barra_ingresso']} di {simbolo} non è nella "
-                                       "finestra")
-                restano.append(a)
-                continue
-            teo = registro.teorico(calc, sb, calc.indice[e - 1])
-            ch = self.broker.chiusura(int(a["ticket"])) if a["ticket"] is not None else None
-            if a["ticket"] is not None and ch is None:
-                restano.append(a)                     # il broker non ha ancora i deal: alla prossima barra
-                continue
-            riga = registro.riga_trade(sb, simbolo, teo, ch, float(self.spec[simbolo]["contratto"]), a["esito"],
-                                       a["spread_ordine_pct"], a["lotti"], a["ticket"])
-            registro.aggiungi(self._f(registro.FILE), riga)
-            scritte += 1
-            self.log("REGISTRO", f"strategia {sb.numero} · {self.esp.mt5[simbolo]} · netto teorico "
-                                 f"{riga['netto_teorico_pct']}% · vero {riga['netto_pct'] or '—'}%")
-        if scritte:
-            self.attesa = restano
-            self._salva_attesa()
+        try:
+            for a in list(self.attesa):
+                if a["simbolo"] != simbolo:
+                    continue
+                sb = self.per_numero[int(a["numero"])]
+                e = calc.posizione(a["barra_ingresso"])
+                if e < 1 or k - e < sb.durata or (a["ticket"] is not None and int(a["ticket"]) in aperti):
+                    if e < 1:
+                        self.log("ERRORE", f"registro: la barra d'ingresso {a['barra_ingresso']} di {simbolo} non è "
+                                           "nella finestra")
+                    continue
+                teo = registro.teorico(calc, sb, calc.indice[e - 1])
+                ch = self.broker.chiusura(int(a["ticket"])) if a["ticket"] is not None else None
+                if a["ticket"] is not None and ch is None:
+                    continue                              # il broker non ha ancora i deal: alla prossima barra
+                riga = registro.riga_trade(sb, simbolo, teo, ch, float(self.spec[simbolo]["contratto"]), a["esito"],
+                                           a["spread_ordine_pct"], a["lotti"], a["ticket"])
+                registro.aggiungi(self._f(registro.FILE), riga)
+                self.attesa.remove(a)
+                scritte += 1
+                self.log("REGISTRO", f"strategia {sb.numero} · {self.esp.mt5[simbolo]} · netto teorico "
+                                     f"{riga['netto_teorico_pct']}% · vero {riga['netto_pct'] or '—'}%")
+        finally:
+            if scritte:
+                self._salva_attesa()
 
 
 def avvia(cartella: str, credenziali: str) -> None:

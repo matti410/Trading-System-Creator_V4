@@ -128,6 +128,7 @@ def esegui() -> int:
         _lotti(radice, mondo)
         _riavvio(radice, mondo)
         _registro(radice, mondo)
+        _rifacimento(radice, mondo)
     print("\n" + "=" * 70)
     print(f"Durata: {time.perf_counter() - t0:.0f} s")
     ok, tot = sum(ESITI), len(ESITI)
@@ -251,6 +252,7 @@ def _codice(radice: str) -> None:
     with open(os.path.join(repo, "bot", "nuovo.py"), "w", encoding="utf-8") as h:
         h.write("x = 2\n")
     ammessi = ciclo.file_cambiati(commit, repo)
+    avviso_prima = ciclo.avviso_non_salvati(repo)
     with open(os.path.join(repo, "entry_long.py"), "a", encoding="utf-8") as h:
         h.write("c = 2\n")
     with open(os.path.join(repo, "engine", "x.py"), "a", encoding="utf-8") as h:
@@ -264,6 +266,11 @@ def _codice(radice: str) -> None:
           and errore(lambda: ciclo.controlla_codice("0" * 40, repo), ciclo.CodiceDiverso, ("git",))
           and errore(lambda: ciclo.controlla_codice("sconosciuto", repo), ciclo.CodiceDiverso),
           f"ammessi {ammessi}, vietati {vietati}")
+    avviso = ciclo.avviso_non_salvati(repo)
+    check("6b. la cella 10 avvisa delle modifiche non salvate fuori da bot/, docs/ e dai notebook (stessa regola), "
+          "con l'elenco dei file; nessun avviso per quelle in bot/, docs/ e nei notebook",
+          avviso_prima is None and avviso is not None and "engine/x.py" in avviso and "entry_long.py" in avviso
+          and "bot/y.py" not in avviso, f"{avviso}")
 
 
 # ------------------------------------------------------------------ l'esportazione
@@ -583,6 +590,113 @@ def _registro(radice: str, mondo) -> None:
         aperte = json.load(f)
     check("23. i trade non ancora a N barre (o aperti alla fine dei dati) restano in attesa nel file, per un riavvio",
           len(aperte) == len(broker.storia) - attese, f"{len(aperte)} in attesa")
+
+
+
+# ------------------------------------------------------------------ la barra rifatta dopo un errore
+def _rifacimento(radice: str, mondo) -> None:
+    print("\nLa barra rifatta dopo un errore: un solo ordine", flush=True)
+    esp = esm.leggi(mondo.cartella)
+    esp.finestra = mondo.w
+    cartella = os.path.join(radice, "rifacimento")
+    shutil.copytree(mondo.cartella, cartella, ignore=shutil.ignore_patterns("casi_ml.csv", "registro_*", "log"))
+    esp.cartella = cartella
+    idx = mondo.barre[EUR].index
+    t_avvio, fine = idx[AVVIO], idx[AVVIO + 200]
+    b = BrokerFinto(mondo.barre, {}, SALDO)
+    b.vai(t_avvio)
+    bot = ciclo.Bot(esp, b, ciclo.Log(None, stampa=False, orologio=lambda: b.adesso),
+                    CalcoloSettimanale(esp, mondo.barre, os.path.join(radice, "settimane_rifacimento")),
+                    controlla=False)
+    bot.avvio()
+    # il primo tentativo di ogni barra si ferma alla fine, dopo i casi ML, le chiusure e gli ingressi già fatti
+    vero, fallite = bot._registra, []
+
+    def registra_che_sbaglia(calc, simbolo, k):
+        chiave = (simbolo, calc.indice[k])
+        if chiave not in fallite:
+            fallite.append(chiave)
+            raise RuntimeError("errore finto dopo gli ordini")
+        return vero(calc, simbolo, k)
+
+    bot._registra = registra_che_sbaglia
+    tempi = sorted(set().union(*[pd.DatetimeIndex(mondo.barre[m].index) for m in SIMBOLI]))
+    tempi = [t for t in tempi if t_avvio < t <= fine]
+    for t in tempi:
+        b.vai(t)
+        bot.giro()                     # il primo tentativo: errore dopo gli ordini
+        bot.giro()                     # il giro dopo: la stessa barra rifatta
+        b.gioca(t)
+    attesi = [o for o in mondo.broker.ordini if t_avvio < o[-1] <= fine]
+    ingressi = [o for o in b.ordini if o[0] == "apri"]
+    errori = [r for r in bot.log.righe if "[ERRORE]" in r]
+    casi = pd.read_csv(os.path.join(cartella, ciclo.FILE_CASI), float_precision="round_trip")
+    casi_rif = pd.read_csv(os.path.join(mondo.cartella, ciclo.FILE_CASI), float_precision="round_trip")
+    casi_rif = casi_rif[pd.DatetimeIndex(pd.to_datetime(casi_rif["data"], utc=True)) < fine].reset_index(drop=True)
+    check("24. un errore dopo gli ordini della barra: la barra non si salta, il giro dopo la rifà e non apre né chiude "
+          "due volte (un solo ordine per ingresso): ordini identici al bot senza errori; i casi ML non si doppiano; "
+          "una riga [ERRORE] per tentativo fallito, con il numero del tentativo",
+          b.ordini == attesi and len(ingressi) > 0
+          and len({(o[4], o[5]) for o in ingressi}) == len(ingressi)
+          and len(errori) == len(fallite) and all("tentativo 1" in r and "si riprova" in r for r in errori)
+          and sum("[LOOP]" in r for r in bot.log.righe) == len(fallite)
+          and casi.equals(casi_rif) and all(v is None for v in bot.in_corso.values()),
+          f"{len(fallite)} barre fallite una volta, {len(ingressi)} ingressi, {len(b.ordini)} ordini, "
+          f"{len(attesi)} attesi, {len(casi)} casi ML")
+    # una barra che non riesce mai: arriva la barra dopo, la barra si lascia e si lavora la nuova
+    t1, t2 = idx[AVVIO + 201], idx[AVVIO + 202]
+    bot._registra = lambda calc, simbolo, k: (_ for _ in ()).throw(RuntimeError("errore finto")) \
+        if (simbolo == EUR and calc.indice[k] == t1) else vero(calc, simbolo, k)
+    prima = len(bot.log.righe)
+    b.vai(t1)
+    bot.giro()
+    bot.giro()
+    b.gioca(t1)
+    b.vai(t2)
+    bot.giro()
+    nuove = bot.log.righe[prima:]
+    lasciata = [r for r in nuove if "lasciata" in r]
+    check("24b. una barra che non riesce: [ERRORE] a ogni tentativo; quando arriva la barra dopo, la barra si lascia "
+          "(riga [ERRORE]) e si lavora la nuova",
+          sum("[ERRORE]" in r and f"{t1:%d/%m/%Y %H:%M}" in r and "tentativo" in r for r in nuove) == 2
+          and len(lasciata) == 1 and "2 tentativi" in lasciata[0]
+          and any("[LOOP]" in r and "EURUSD" in r and f"{t2:%d/%m/%Y %H:%M}" in r for r in nuove)
+          and bot.in_corso[EUR] is None, f"{lasciata}")
+    # il collegamento cade dopo che l'ordine è passato: il tentativo dopo trova la posizione e non riapre
+    cartella = os.path.join(radice, "rifacimento_ordine")
+    shutil.copytree(mondo.cartella, cartella, ignore=shutil.ignore_patterns("casi_ml.csv", "registro_*", "log"))
+    esp.cartella = cartella
+    b = BrokerCheCade(mondo.barre, {}, SALDO)
+    b.vai(t_avvio)
+    bot = ciclo.Bot(esp, b, ciclo.Log(None, stampa=False, orologio=lambda: b.adesso),
+                    CalcoloSettimanale(esp, mondo.barre, os.path.join(radice, "settimane_rifacimento")),
+                    controlla=False)
+    bot.avvio()
+    for t in tempi:
+        b.vai(t)
+        b.cade = True                  # il primo ordine di ogni barra: passa, poi il collegamento cade
+        bot.giro()
+        bot.giro()
+        b.gioca(t)
+    ritrovati = [r for r in bot.log.righe if "non si rifà" in r]
+    attesa = {(a["numero"], a["simbolo"], pd.Timestamp(a["barra_ingresso"])) for a in bot.attesa}
+    check("24c. il collegamento cade subito dopo un ordine passato: il tentativo dopo trova la posizione (magic e "
+          "commento della barra), la tiene e non manda un secondo ordine; ordini identici al bot senza errori",
+          b.ordini == attesi and len(ritrovati) == b.cadute > 0 and len(attesa) == len(bot.attesa),
+          f"{b.cadute} cadute, {len(ritrovati)} posizioni ritrovate, {len(b.ordini)} ordini, {len(attesi)} attesi")
+
+
+class BrokerCheCade(BrokerFinto):
+    """Il broker finto che, con `cade`, riempie l'ordine e poi alza un errore (il collegamento caduto)."""
+    cade, cadute = False, 0
+
+    def apri(self, *a, **k):
+        e = super().apri(*a, **k)
+        if self.cade and e.ok:
+            self.cade = False
+            self.cadute += 1
+            raise ConnectionError("collegamento caduto dopo l'ordine (collaudo)")
+        return e
 
 
 if __name__ == "__main__":
