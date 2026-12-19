@@ -475,6 +475,18 @@ scartano:
 6. **Solo MT5:** un profilo che non è di MetaTrader 5 (le crypto) si esporta, ma il bot si ferma all'avvio e lo dice:
    il broker delle crypto arriva con l'incarico separato.
 7. **Le barre da MT5**: `engine/dati_mt5.ultime_barre_mt5`, la funzione della cella 1 con 5 tentativi (in aggiunta).
+8. **Una barra che si ferma per un errore non si salta** (Mattia, 19/12): si riprova al giro dopo (un giro al
+   secondo), finché riesce o finché arriva la barra successiva del simbolo. Ogni tentativo fallito ha la sua riga
+   `[ERRORE]` con il numero del tentativo; quando arriva la barra dopo, una riga `[ERRORE]` dice che la barra è stata
+   lasciata e dopo quanti tentativi. Il rifacimento non apre e non chiude due volte: quello che la barra ha già fatto
+   (i casi ML, le posizioni chiuse dallo stop, le decisioni, ogni chiusura e ogni ingresso già mandati, le righe del
+   registro già scritte) resta in memoria e non si rifà. Se il collegamento cade subito dopo un ordine passato, il
+   tentativo dopo trova la posizione dal magic e dal commento della barra, la tiene (riga `[STATO]`) e non manda un
+   secondo ordine.
+9. **L'avviso nella cella 10** (Mattia, 19/12): se sul PC ci sono modifiche non salvate in un commit fuori da `bot/`,
+   `docs/` e dai `.ipynb` (la regola della decisione 7), l'uscita della cella lo dice, con l'elenco dei file. È solo un
+   avviso, non ferma niente: l'esportazione porta il commit, ma è stata calcolata con il codice modificato. La regola
+   sta in un posto solo (`bot/ciclo.py`); la cella la chiama da `engine/vetrina_fabbrica.py` (4 righe in aggiunta).
 
 **I collaudi** (dati sintetici in `test_bot.py`, ricerca vera con lo script fuori dal repo
 `Analisi_fabbrica_fuori_repo/20261219_bot/collaudo_vero.py`):
@@ -498,6 +510,12 @@ scartano:
 - **5–7.** Lotti = `lotti_rischio_fisso` su 600 casi; con un saldo di 1 $ ogni ingresso salta (`[SKIP]` e riga nel
   registro). Riavvio: posizioni ritrovate, commento cambiato, magic sconosciuto non toccato, chiusura alla N-esima
   barra. Registro: 1.316 righe sulla ricerca vera, il teorico è il trade del broker finto, solo in aggiunta.
+- **La barra rifatta** (sintetici, 200 barre): con un errore alla fine del primo tentativo di ogni barra, dopo ordini e
+  casi ML, il giro dopo rifà la barra e gli ordini sono identici a quelli del bot senza errori, un solo ordine per
+  ingresso, nessun caso ML doppio; con il collegamento che cade dopo 22 ordini passati, nessun secondo ordine. Una
+  barra che non riesce mai si lascia quando arriva la barra dopo. Le due prove sono state fatte anche al contrario: con
+  il bot rotto apposta (la barra rifatta da capo, o senza il controllo della posizione già aperta) i collaudi cadono,
+  con 105 ordini invece di 63.
 
 **Identità:** i riferimenti salvati su main (74026ca) prima di toccare il codice (valutatore su BTC H1 vero,
 selezione, cassaforte, sessione, ML, ricerca di collaudo, lotti) sono identici al bit sul ramo.

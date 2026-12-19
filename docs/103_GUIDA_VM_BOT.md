@@ -110,7 +110,7 @@ con l'ora UTC e un'etichetta:
 | `[SL]` | posizione chiusa dal broker allo stop di emergenza |
 | `[SKIP]` | ingresso saltato: lotto sotto il minimo, margine che non basta, ordine rifiutato 3 volte |
 | `[REGISTRO]` | riga scritta nel registro dei trade: netto teorico accanto a quello vero |
-| `[ERRORE]` | qualcosa non va: il messaggio dice cosa; il bot riprova alla barra dopo |
+| `[ERRORE]` | qualcosa non va: il messaggio dice cosa e a che tentativo; il bot rifà la stessa barra al giro dopo (ogni secondo), finché riesce o finché arriva la barra successiva (allora una riga dice che la barra è stata lasciata) |
 
 **Cosa devi vedere nei primi minuti:**
 1. Alcune righe `[STATO]`, con «MT5 collegato al server PepperstoneUK-Demo» e alla fine «pronto: 0 posizioni aperte del
