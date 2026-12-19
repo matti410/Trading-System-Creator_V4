@@ -222,8 +222,8 @@ def _lotti(capitale, f, rischio_unita, valore, nozionale, limiti, aperto=None):
 
 
 def lotti_rischio_fisso(capitale: float, f: float, rischio_unita: float, valore_unita_lotto: float,
-                        limiti: dict | None = None, nozionale_lotto: float | None = None
-                        ) -> tuple[float, str]:
+                        limiti: dict | None = None, nozionale_lotto: float | None = None,
+                        aperto: float | None = None) -> tuple[float, str]:
     """
     I lotti di UN trade col rischio fisso in percentuale (cap. 4.1).
 
@@ -233,6 +233,9 @@ def lotti_rischio_fisso(capitale: float, f: float, rischio_unita: float, valore_
         valore_unita_lotto  valore di 1 unita' per 1 lotto, nella valuta del conto
         limiti              {"minimo", "passo", "massimo", "leva"} (vedi testa del modulo)
         nozionale_lotto     valore di 1 lotto (serve solo se c'e' la leva)
+        aperto              (19/12/2026, docs/103, il bot) il nozionale delle posizioni
+                            gia' aperte, che il tetto della leva toglie, come nel MM
+                            della lista (_ripercorri_ingressi); None = nessuna, come prima
 
     Ritorna (lotti, esito): esito e' una delle costanti OK, RIDOTTO_LEVA, ...
     Esempio del libro (p. 54): 100.000, 5%, stop 1.250 per contratto, passo 1
@@ -240,7 +243,8 @@ def lotti_rischio_fisso(capitale: float, f: float, rischio_unita: float, valore_
     """
     lotti, codice = _lotti(np.array([capitale]), f, np.array([rischio_unita]),
                            np.array([valore_unita_lotto]),
-                           None if nozionale_lotto is None else np.array([nozionale_lotto]), limiti)
+                           None if nozionale_lotto is None else np.array([nozionale_lotto]), limiti,
+                           aperto=None if aperto is None else np.array([float(aperto)]))
     return float(lotti[0]), _CODICI[int(codice[0])]
 
 

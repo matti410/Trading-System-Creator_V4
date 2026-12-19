@@ -4,7 +4,9 @@
 revisione e il via di Mattia: ramo `bot-demo`, codice, collaudi, PR in bozza (§6 dell'incarico). Aggiornata il
 19/12/2026 con le decisioni di Mattia (§11): campo `id_ricerca` nella cella 10, ML riaddestrato tenendo fuori gli ultimi
 500 casi del lato, storico intero se nessuna finestra è identica, controllo del commit solo su `engine/`, un bot per
-conto demo.
+conto demo. Aggiornata ancora il 19/12/2026 con il via al codice: decisione 7 nuova (il bot non parte se è cambiato
+qualcosa fuori da `bot/`, `docs/` e dai `.ipynb`) e il campo «tipo» dell'uscita nel `bot.json` (§3, §4). Il codice è
+fatto sul ramo `bot-demo` (§13).
 
 **Regole che valgono qui:** 20/11 (tutto semplice, una strada sola), 06/12 (nessun pezzo che scarta senza motivo), % al
 posto dei bp (i pips solo nel codice), 4 decimali per ATR e %.
@@ -12,7 +14,7 @@ posto dei bp (i pips solo nel codice), 4 decimali per ATR e %.
 **Indice:** §0 In breve · §1 Una voce che non si può fare come è scritta · §2 Cosa si riusa, cosa è nuovo · §3 La
 cella 10 · §4 Il ciclo del bot · §5 Il registro dei trade · §6 Nessun pezzo che scarta · §7 I collaudi · §8 Il tempo
 di calcolo per barra · §9 La guida per la VM · §10 La bozza del markdown della cella 10 · §11 Decisioni di Mattia (19/12) ·
-§12 Le ore di lavoro
+§12 Le ore di lavoro · §13 Fatto nel codice
 
 ---
 
@@ -146,13 +148,18 @@ cella 8 o di scrivere il rischio). La leva è quella dello stesso riassunto dell
 4. Scrive la cartella `<ricerca>/bot_<AAAAMMGG_HHMM>_<numeri>/` con:
    - `bot.json`: versione; quando; commit del codice; id e impronta della ricerca e della config; profilo; simboli
      (nome intero e nome MT5); timeframe; rischio a trade; leva per simbolo; finestra di riscaldamento; la config dei
-     blocchi; per ogni strategia: numero, id, **magic number**, lato, trigger, filtri, uscita (durata in barre, stop
-     al percentile), le regole in parole della scheda; per una strategia ML anche il modello riaddestrato, la soglia,
+     blocchi; per ogni strategia: numero, id, **magic number**, lato, trigger, filtri, uscita (con il campo **«tipo»**,
+     durata in barre, stop al percentile), le regole in parole della scheda; per una strategia ML anche il modello riaddestrato, la soglia,
      i casi di addestramento (quanti, primo e ultimo), **i 500 casi tenuti fuori con le loro date** (simbolo, barra,
      trigger, probabilità), e la riga «modello riaddestrato, non è quello provato in cassaforte»;
    - la copia del profilo della ricerca (`PEPPERSTONE_RAZOR.json`): costi, specifiche, giornata, rollover.
 5. Stampa: la cartella scritta, una riga per strategia (numero, regola corta, magic), il rischio, la finestra in barre,
    e per le strategie ML l'avviso del modello riaddestrato.
+
+**Il tipo dell'uscita** (richiesta di Mattia del 19/12): nel `bot.json` l'uscita di ogni strategia ha un campo «tipo».
+Oggi ce n'è uno solo, `tempo_e_stop`: l'uscita a N barre con lo stop di emergenza (il blocco X0 con il target spento,
+l'unica uscita della config standard). Un'uscita diversa (un'altra regola d'uscita, il target acceso, lo stop spento)
+la cella la scrive con il suo nome come tipo, per esempio `X3`, e il bot non parte (§4, All'avvio).
 
 **Il magic number** viene dall'id della strategia (un numero fisso ricavato dalle prime cifre dell'impronta): la stessa
 strategia ha lo stesso magic in ogni esportazione, così una posizione aperta non resta orfana quando si riesporta. La
@@ -175,9 +182,11 @@ entrato in cassaforte o se manca il rischio.
    controlla di essere sul server del profilo. Login e password non si scrivono mai nel log.
 3. Imposta giornata e rollover del profilo (`imposta_mercato`): sono impostazioni globali del motore e senza di loro
    ATR, quarantena e livelli cambierebbero.
-4. Controlla il codice (decisione 7): se i file di `engine/` sono diversi da quelli del commit dell'esportazione
-   (`git diff <commit> -- engine/`, modifiche non salvate comprese), il bot non parte e dice quale commit serve. Le
-   modifiche in `bot/` sono ammesse. Vedi la nota sotto la decisione 7 in §11.
+4. Controlla il codice (decisione 7, 19/12): se, rispetto al commit dell'esportazione, è cambiato qualcosa fuori da
+   `bot/`, `docs/` e dai file `.ipynb` (`git diff <commit>` su tutto il resto, modifiche non salvate comprese), il bot
+   non parte, elenca i file cambiati e dice quale commit serve. Le modifiche in `bot/`, `docs/` e nei notebook sono
+   ammesse. Controlla anche il tipo dell'uscita di ogni strategia: se ne trova uno che non conosce (oggi conosce solo
+   `tempo_e_stop`) non parte e dice quale, e di quale strategia.
 5. Scrive nel log il riepilogo: commit del bot e dell'esportazione, simboli, strategie con magic, rischio, finestra,
    e per le ML «modello riaddestrato, non è quello provato in cassaforte», con le date dei 500 casi tenuti fuori. Confronta lotti minimi e passi del
    profilo con quelli che MT5 dà oggi e scrive le differenze (non ferma niente).
@@ -367,8 +376,8 @@ credenziali e il suo `.bat`. La guida lo dice in testa.
    pacchetto MetaTrader5.
 2. Installare MT5 di Pepperstone, accedere al conto demo, aggiungere i simboli al «Market Watch», alzare «Barre max nel
    grafico».
-3. Clonare il repo e portarlo al commit scritto nel `bot.json` (`git checkout <commit>`): se `engine/` è diverso da
-   quello del commit il bot non parte (decisione 7).
+3. Clonare il repo e portarlo al commit scritto nel `bot.json` (`git checkout <commit>`): se è cambiato qualcosa fuori
+   da `bot/`, `docs/` e dai notebook il bot non parte (decisione 7).
 4. Scrivere il file delle credenziali fuori dal repo (per esempio `C:\bot\credenziali_mt5.txt`), con le quattro righe
    `login=`, `password=`, `server=`, `path=`.
 5. Copiare la cartella esportata dalla cella 10 (per esempio in `C:\bot\`) e scrivere i tre percorsi nel CONFIG di
@@ -412,14 +421,15 @@ credenziali e il suo `.bat`. La guida lo dice in testa.
 4. **A.** Lo stop sta alla stessa distanza in % del motore dal prezzo eseguito.
 5. **A.** Il capitale per i lotti è il saldo (i trade chiusi), come il MM.
 6. **A.** Un ordine rifiutato dal broker si riprova fino a 3 volte nella stessa barra, poi il bot rinuncia e lo scrive.
-7. **A, solo su `engine/`.** Il bot non parte solo se i file di `engine/` sono diversi da quelli del commit
-   dell'esportazione; le modifiche in `bot/` sono ammesse.
-   **Nota di Claude, da decidere:** i segnali non dipendono solo da `engine/`. I blocchi del catalogo leggono anche i
-   file nella radice del repo `entry_long.py`, `entry_short.py`, `exit_long.py`, `exit_short.py`,
-   `filter_conditions.py`, `vwap_regime_filter_conditions.py` e `helpers.py`, e i trigger generati leggono
-   `dati_catalogo/generati_v<versione>.json`. Con il controllo solo su `engine/`, una modifica a uno di questi file
-   cambierebbe i segnali senza fermare il bot. Se Mattia vuole, si aggiungono questi file al controllo (sempre con
-   `bot/` libero); così com'è scritto, si controlla solo `engine/`.
+7. **Tutto tranne `bot/`, `docs/` e i notebook** (decisione di Mattia del 19/12, sostituisce «solo su `engine/`»). Il
+   bot non parte se, rispetto al commit dell'esportazione, è cambiato qualcosa fuori da `bot/`, `docs/` e dai file
+   `.ipynb`, modifiche non salvate comprese.
+   **Nota di Claude (chiusa):** prima si controllava solo `engine/`, ma i segnali dipendono anche dai file nella radice
+   del repo (`entry_long.py`, `entry_short.py`, `exit_long.py`, `exit_short.py`, `filter_conditions.py`,
+   `vwap_regime_filter_conditions.py`, `helpers.py`) e da `dati_catalogo/generati_v<versione>.json`. Con la decisione
+   nuova sono tutti controllati. Il controllo guarda i file che il repo conosce (`git diff <commit>`): un file nuovo mai
+   aggiunto a git non ferma il bot, ma può cambiare i segnali solo se un file del repo lo richiama, e quella modifica
+   si vede.
 8. **A.** Quando si cambia esportazione, il bot nuovo porta a fine le posizioni con un magic che conosce e lascia (e
    scrive nel log) quelle con un magic che non conosce.
 
@@ -439,3 +449,73 @@ credenziali e il suo `.bat`. La guida lo dice in testa.
 | **totale** | **40** (circa 5 giornate) |
 
 Più la prova breve sul demo, lanciata da Mattia.
+
+---
+
+## §13 · Fatto nel codice (19/12, ramo `bot-demo`)
+
+Fatto come §2–§9 e le decisioni del §11. Le scelte di dettaglio prese scrivendo il codice, tutte senza pezzi che
+scartano:
+
+1. **Il contratto del broker** ha due voci in più di §2: `ora_ultima_barra(simbolo)` (l'inizio dell'ultima barra, per
+   sapere quando ne comincia una nuova) e `specifiche(simbolo)` (lotti e cifre di oggi, solo per la riga `[STATO]`
+   dell'avvio che li confronta con il profilo, decisione del 18/12: solo da leggere).
+2. **Il calcolo su una finestra** (`bot/segnali.py`, classe `Calcolo`) è lo stesso per il bot e per la misura della
+   cella 10: le barre si scrivono come la cella 1 e si rileggono con il lettore della ricerca, poi indicatori, cache,
+   costi del profilo e `Valutatore.segnali`. Per GER40 (e ogni simbolo con il cambio in dollari da un altro simbolo)
+   il calcolo riceve anche le barre del simbolo del cambio.
+3. **Il MM «volatilità»**: se il riassunto della cella 8 ha il modello «volatilità», il rischio del trade è l'ATR
+   giornaliero noto al segnale, come `mm_adattatore.tabella_trade`; con «rischio fisso» lo stop più i costi noti.
+4. **Il tetto della leva** conta il nozionale in dollari delle posizioni aperte del bot (`money_management.
+   lotti_rischio_fisso` ha un argomento in più, `aperto`, facoltativo: senza, tutto come prima). Dopo un riavvio il
+   nozionale delle posizioni ritrovate è prezzo d'ingresso × i dollari dell'ultima barra chiusa.
+5. **Due file in più nella cartella esportata**, scritti dal bot: `registro_in_attesa.json` (i trade che aspettano le N
+   barre per la riga del registro, per un riavvio) e, solo con il ML, `casi_ml.csv` (i casi visti dal bot, per il
+   percentile dopo un riavvio; si rileggono al bit).
+6. **Solo MT5:** un profilo che non è di MetaTrader 5 (le crypto) si esporta, ma il bot si ferma all'avvio e lo dice:
+   il broker delle crypto arriva con l'incarico separato.
+7. **Le barre da MT5**: `engine/dati_mt5.ultime_barre_mt5`, la funzione della cella 1 con 5 tentativi (in aggiunta).
+8. **Una barra che si ferma per un errore non si salta** (Mattia, 19/12): si riprova al giro dopo (un giro al
+   secondo), finché riesce o finché arriva la barra successiva del simbolo. Ogni tentativo fallito ha la sua riga
+   `[ERRORE]` con il numero del tentativo; quando arriva la barra dopo, una riga `[ERRORE]` dice che la barra è stata
+   lasciata e dopo quanti tentativi. Il rifacimento non apre e non chiude due volte: quello che la barra ha già fatto
+   (i casi ML, le posizioni chiuse dallo stop, le decisioni, ogni chiusura e ogni ingresso già mandati, le righe del
+   registro già scritte) resta in memoria e non si rifà. Se il collegamento cade subito dopo un ordine passato, il
+   tentativo dopo trova la posizione dal magic e dal commento della barra, la tiene (riga `[STATO]`) e non manda un
+   secondo ordine.
+9. **L'avviso nella cella 10** (Mattia, 19/12): se sul PC ci sono modifiche non salvate in un commit fuori da `bot/`,
+   `docs/` e dai `.ipynb` (la regola della decisione 7), l'uscita della cella lo dice, con l'elenco dei file. È solo un
+   avviso, non ferma niente: l'esportazione porta il commit, ma è stata calcolata con il codice modificato. La regola
+   sta in un posto solo (`bot/ciclo.py`); la cella la chiama da `engine/vetrina_fabbrica.py` (4 righe in aggiunta).
+
+**I collaudi** (dati sintetici in `test_bot.py`, ricerca vera con lo script fuori dal repo
+`Analisi_fabbrica_fuori_repo/20261219_bot/collaudo_vero.py`):
+- **1.** Sulla ricerca di collaudo la cella 10 ha misurato la finestra di **2.000 barre**: identica allo storico intero
+  su 416.465 barre di selezione e cassaforte dei 5 simboli (circa 0,4 secondi per simbolo a barra; la cella ha
+  lavorato 8 minuti).
+- **2.** Lookahead: 15 prove sui dati veri (segnali, stop, ATR e ingredienti dei due modelli di `ml.json`) e 9 sui
+  sintetici, anche con la barra in corso cambiata: nulla cambia fino alla barra del segnale.
+- **3.** La cassaforte (02/08/2025–17/12/2026) rigiocata barra per barra con il broker finto e la finestra di 2.000
+  barre: **1.316 trade identici** a `Valutatore.trade` e a `trade_completi` (ingressi, uscite, lati, prezzi al bit),
+  nessun `[ERRORE]` né `[SKIP]`. Sui sintetici 178 trade identici, con una strategia ML; su 30 barre il calcolo vero
+  del bot (finestra scaricata a ogni barra, barra in corso a metà) dà gli stessi ordini.
+- **4.** Con i due modelli di `ml.json` la finestra misurata è di **4.000 barre**: con 2.000 il filtro
+  F23_CYCLE_STRENGTH, una feature dei modelli che nessuna delle 7 strategie usa, non è ancora identico. Per questo la
+  cella 10 misura la finestra anche sugli ingredienti dei modelli delle strategie ML esportate. Con 4.000 barre i casi
+  della cassaforte (5.045 long, 11.915 short) sono quelli di `ml.casi` al bit, e i sì/no a soglia 70 sono identici a
+  `ml.segnali_ml` barra per barra. Il modello rifatto sui casi chiusi prima della selezione è quello di `ml.json`.
+  Sui sintetici: i casi fra esportazione e avvio rifatti dal bot sono quelli di `ml.casi`. Dopo un riavvio la finestra
+  del percentile riletta da `casi_ml.csv` è identica al bit: il lettore di base di pandas cambiava l'ultima cifra di un
+  terzo delle probabilità, e il bot le rilegge esatte.
+- **5–7.** Lotti = `lotti_rischio_fisso` su 600 casi; con un saldo di 1 $ ogni ingresso salta (`[SKIP]` e riga nel
+  registro). Riavvio: posizioni ritrovate, commento cambiato, magic sconosciuto non toccato, chiusura alla N-esima
+  barra. Registro: 1.316 righe sulla ricerca vera, il teorico è il trade del broker finto, solo in aggiunta.
+- **La barra rifatta** (sintetici, 200 barre): con un errore alla fine del primo tentativo di ogni barra, dopo ordini e
+  casi ML, il giro dopo rifà la barra e gli ordini sono identici a quelli del bot senza errori, un solo ordine per
+  ingresso, nessun caso ML doppio; con il collegamento che cade dopo 22 ordini passati, nessun secondo ordine. Una
+  barra che non riesce mai si lascia quando arriva la barra dopo. Le due prove sono state fatte anche al contrario: con
+  il bot rotto apposta (la barra rifatta da capo, o senza il controllo della posizione già aperta) i collaudi cadono,
+  con 105 ordini invece di 63.
+
+**Identità:** i riferimenti salvati su main (74026ca) prima di toccare il codice (valutatore su BTC H1 vero,
+selezione, cassaforte, sessione, ML, ricerca di collaudo, lotti) sono identici al bit sul ramo.
