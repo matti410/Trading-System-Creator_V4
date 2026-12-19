@@ -12,6 +12,7 @@ una per cella:
     cassaforte(r, strategie="1, 3")                          # 7 · La cassaforte
     mm_e_stress(r, numero=1, capitale=10_000, ...)           # 8 · MM, stress test e verifica dei trade
     schede(r)                                                # 9 · Le schede
+    esporta_per_bot(r, "1, 3", rischio_pct="0,5")            # 10 · Esporta per il bot (docs/103)
 
 - Come il Lab, le celle non hanno codice: chiamano queste funzioni. Nessuna ricalcola niente che la fabbrica non abbia
   già fatto: le regole sono quelle di engine/fabbrica/ (ricerca, classifica, selezione, cassaforte, sessione, schede).
@@ -39,6 +40,9 @@ una per cella:
 - Cella 8: money management (D17: percentuale scelta sui trade della selezione, curva fuori campione = selezione +
   cassaforte, con e senza MM), stress test e sempre la verifica dei trade; la lente su un trade è facoltativa. Il
   riassunto va in <ricerca>/mm/<id_strategia>.json, e da lì nella scheda.
+- Cella 10 (docs/103): la cartella per il bot (bot/) dentro la cartella della ricerca, con bot.json e la copia del
+  profilo (engine/fabbrica/esporta.py: strategie, rischio e leva del riassunto della 8, finestra misurata, ML
+  riaddestrato). Con «id_ricerca» lavora su una ricerca già fatta, letta dal disco.
 - Le celle 4–9 su una ricerca di una versione precedente si fermano con «ricerca non trovata».
 """
 from __future__ import annotations
@@ -1715,3 +1719,100 @@ def schede(r) -> list[tuple[str, str]]:
     else:
         print(testo_md(*prima))
     return fatte
+
+
+# ------------------------------------------------------------------ 10 · Esporta per il bot
+def _ricerca_per_id(cartella_dati, id_ricerca: str):
+    """(docs/103 §3) Una ricerca già fatta, letta dal disco per id: quello che serve alle funzioni delle celle 5–8
+    (id, cartella, tabella della selezione), senza rilanciare le celle 1–3."""
+    from types import SimpleNamespace
+
+    from engine.fabbrica.selezione import COLONNE
+    _, _, cartella, _ = cas_mod._ricerca(cartella_dati, id_ricerca)
+    with open(os.path.join(cartella, "selezione.json"), encoding="utf-8") as f:
+        tabella = pd.DataFrame(json.loads(f.read())["tabella"], columns=COLONNE)
+    return SimpleNamespace(id_ricerca=id_ricerca, cartella=cartella, selezione=SimpleNamespace(tabella=tabella))
+
+
+def _rischio(testo) -> float | None:
+    """Il campo «rischio_pct» (per esempio «0,5» = 0,50% del conto) come frazione; vuoto = None."""
+    t = str(testo if testo is not None else "").strip().replace(",", ".").removesuffix("%").strip()
+    if not t:
+        return None
+    try:
+        x = float(t)
+    except ValueError:
+        raise ValueError(f"rischio_pct {testo!r}: scrivi un numero, per esempio «0,5» per lo 0,50% del conto.") from None
+    if not 0.0 < x <= 100.0:
+        raise ValueError(f"rischio_pct {testo!r}: deve stare sopra 0 e fino a 100.")
+    return x / 100.0
+
+
+def esporta_per_bot(r, numeri, rischio_pct="", id_ricerca: str = "", cartella_dati=None) -> str:
+    """
+    Cella 10 (docs/103 §3). Per le strategie `numeri` della 5 (come la 8: «1, 3, 5» o «tutte»), entrate in
+    cassaforte, scrive <ricerca>/bot_<AAAAMMGG_HHMM>_<numeri>/ con bot.json e la copia del profilo: tutto quello che
+    serve al bot (bot/). `id_ricerca` vuoto = la ricerca aperta (`r`); scritto = una ricerca già fatta, letta dal disco
+    (`cartella_dati` = la cartella dei dati dell'Avvio). `rischio_pct` vuoto = la percentuale scelta dal Monte Carlo
+    della 8 lanciata con gli stessi numeri; modello del MM e leva sono quelli dello stesso riassunto. Ritorna la
+    cartella scritta.
+    """
+    import tempfile
+
+    from engine.fabbrica import esporta as esp_mod
+    id_ricerca = str(id_ricerca or "").strip()
+    if id_ricerca and (r is None or getattr(r, "id_ricerca", None) != id_ricerca):
+        if cartella_dati is None:
+            if r is None:
+                raise ValueError("scrivi anche la cartella dei dati (lancia l'Avvio).")
+            cartella_dati = _cartella_dati(r)
+        r = _ricerca_per_id(cartella_dati, id_ricerca)
+    elif r is None:
+        raise ValueError("nessuna ricerca aperta: lancia le celle 1–3, o scrivi l'id della ricerca in «id_ricerca».")
+    _controlla_versione(r)
+    cartella_dati = _cartella_dati(r)
+    membri = numeri_portafoglio(r, numeri)
+    percorso = os.path.join(r.cartella, "mm", f"{nome_riassunto(membri)}.json")
+    riassunto = None
+    if os.path.exists(percorso):
+        with open(percorso, encoding="utf-8") as f:
+            riassunto = json.load(f)
+    rischio = _rischio(rischio_pct)
+    numeri_testo = ", ".join(str(n) for n, _ in membri)
+    if rischio is None:
+        rischio = ((riassunto or {}).get("mm") or {}).get("percentuale")
+        if rischio is None:
+            raise ValueError(f"manca il rischio a trade: lancia la cella 8 con numeri «{numeri_testo}» (e una "
+                             "percentuale che rispetta il drawdown), oppure scrivi il rischio in «rischio_pct».")
+    parametri = (riassunto or {}).get("parametri") or {}
+    modello_mm, leva = parametri.get("modello", "rischio fisso"), float(parametri.get("leva", 0.0) or 0.0)
+    c = esito_cassaforte(r)
+    config = c.config
+    t = numerate(r).set_index("id_strategia")
+    righe = [{"numero": int(n), "id_strategia": i, "teoria": t.loc[i, "teoria"], "valori": t.loc[i, "valori"],
+              "regole": _regola_breve({"teoria": t.loc[i, "teoria"], "valori": t.loc[i, "valori"],
+                                       "id_strategia": i}, config)} for n, i in membri]
+    riga = _RigaCheCambia()
+    with tempfile.TemporaryDirectory() as lavoro:
+        cartella, dati = esp_mod.esporta(c, r.cartella, cartella_dati, r.id_ricerca, righe, float(rischio),
+                                         modello_mm, leva, lavoro, avanzamento=riga.scrivi)
+    riga.chiudi()
+    w = dati["finestra"]["barre"]
+    _titolo(f"Esporta per il bot · {os.path.basename(cartella)}")
+    _mostra(("", pd.DataFrame([{"numero": s["numero"], "lato": s["lato"], "magic": s["magic"],
+                                "uscita": s["uscita"]["tipo"], "regola": s["regole"]} for s in dati["strategie"]])))
+    _nota(f"Rischio {_f(100.0 * float(rischio), DECIMALI)}% del conto a trade ({modello_mm}"
+          + ("" if riassunto is None or _rischio(rischio_pct) is not None else ", dalla cella 8") + "); leva "
+          + ("la massima di ogni simbolo" if not leva else _f(leva)) + ". Finestra: "
+          + ("storico intero, perché nessuna finestra provata è identica allo storico intero" if w is None else
+             f"{_f(w, 0)} barre prima della barra nuova, identica allo storico intero su selezione e cassaforte")
+          + f"; calcolo misurato su questo PC: {_f(dati['finestra']['secondi_per_simbolo'], 1)} secondi per simbolo a "
+            "barra.")
+    for nome, info in dati["ml"].items():
+        _avviso(f"ML {nome}: {info['avviso']}. Addestrato su {_f(info['addestramento']['casi'], 0)} casi; i "
+                f"{len(info['tenuti_fuori'])} casi tenuti fuori vanno dal {info['tenuti_fuori'][0]['data'][:16]} al "
+                f"{info['tenuti_fuori'][-1]['data'][:16]} UTC.")
+    _dettaglio("Le finestre provate", ("", pd.DataFrame(dati["finestra"]["prove"])))
+    _nota(f"Cartella scritta: {cartella}. Copiala sulla VM e scrivi il suo percorso in bot\\avvia_bot.bat (guida in "
+          "docs/103_GUIDA_VM_BOT.md).")
+    return cartella
