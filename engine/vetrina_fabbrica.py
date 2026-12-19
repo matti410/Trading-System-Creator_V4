@@ -1813,6 +1813,10 @@ def esporta_per_bot(r, numeri, rischio_pct="", id_ricerca: str = "", cartella_da
                 f"{len(info['tenuti_fuori'])} casi tenuti fuori vanno dal {info['tenuti_fuori'][0]['data'][:16]} al "
                 f"{info['tenuti_fuori'][-1]['data'][:16]} UTC.")
     _dettaglio("Le finestre provate", ("", pd.DataFrame(dati["finestra"]["prove"])))
+    from bot.ciclo import avviso_non_salvati        # la regola della decisione 7, solo come avviso
+    non_salvati = avviso_non_salvati()
+    if non_salvati:
+        _avviso(non_salvati)
     _nota(f"Cartella scritta: {cartella}. Copiala sulla VM e scrivi il suo percorso in bot\\avvia_bot.bat (guida in "
           "docs/103_GUIDA_VM_BOT.md).")
     return cartella
