@@ -89,11 +89,14 @@ class Letture:
 
 def _riprova(azione, avvisa, cosa: str) -> bool:
     for prova in range(TENTATIVI):
-        e = azione()
-        if e is not None and e.ok:
-            return True
-        avvisa(f"{cosa}, tentativo {prova + 1} di {TENTATIVI}: "
-               f"{'posizione non trovata' if e is None else e.messaggio}")
+        try:
+            e = azione()
+            if e is not None and e.ok:
+                return True
+            perche = "posizione non trovata" if e is None else e.messaggio
+        except RuntimeError as errore:                   # MT5 non ha risposto
+            perche = str(errore)
+        avvisa(f"{cosa}, tentativo {prova + 1} di {TENTATIVI}: {perche}")
     return False
 
 

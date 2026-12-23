@@ -12,6 +12,8 @@ Il registro dei trade del bot (docs/103 §5): <cartella>/registro_trade.csv, sol
 - Il vero: netto in % = (profitto + commissione + swap) ÷ (lotti × contratto × prezzo d'ingresso × dollari) × 100;
   in ATR = lo stesso in prezzo ÷ l'ATR del segnale.
 - % e ATR a 4 decimali, dollari a 2 (decisione del 18/12: 4 decimali per ATR e %).
+- Il capitale del bot (docs/104 §2.4) è quello usato per i lotti, anche per un ingresso saltato. Un registro cominciato
+  prima di quella colonna continua con le sue colonne, così le righe non si sfasano.
 - Il file si scrive una riga alla volta in fondo (mai riscritto): se il bot si ferma a metà resta tutto quello di prima.
 """
 from __future__ import annotations
@@ -33,7 +35,7 @@ COLONNE = [
     "prezzo_uscita_teorico", "motivo_teorico", "netto_teorico_pct", "netto_teorico_atr",
     # broker (vero)
     "esito", "ora_ingresso", "prezzo_ingresso", "ora_uscita", "prezzo_uscita", "motivo", "spread_ordine_pct", "lotti",
-    "commissione_usd", "swap_usd", "profitto_usd", "netto_pct", "netto_atr",
+    "capitale_bot_usd", "commissione_usd", "swap_usd", "profitto_usd", "netto_pct", "netto_atr",
     # confronto
     "diff_ingresso_pct", "diff_uscita_pct", "diff_netto_pct", "diff_netto_atr",
 ]
@@ -78,7 +80,7 @@ def teorico(calc, sb, t_segnale) -> dict:
 
 
 def riga_trade(sb, simbolo: str, teo: dict, chiusura=None, contratto: float = 1.0, esito: str = "aperto",
-               spread_ordine_pct=None, lotti=None, ticket=None) -> dict:
+               spread_ordine_pct=None, lotti=None, ticket=None, capitale=None) -> dict:
     """
     La riga del registro (COLONNE). `chiusura` = bot.broker.Chiusura del trade vero (None = l'ingresso non è avvenuto:
     le colonne del broker restano vuote, `esito` dice perché).
@@ -90,7 +92,8 @@ def riga_trade(sb, simbolo: str, teo: dict, chiusura=None, contratto: float = 1.
                  "prezzo_ingresso_teorico": _r(teo["prezzo_in"], 10), "barra_uscita_teorica": _ora(teo["uscita"]),
                  "prezzo_uscita_teorico": _r(teo["prezzo_out"], 10), "motivo_teorico": teo["motivo"],
                  "netto_teorico_pct": _r(teo["netto_pct"], 4), "netto_teorico_atr": _r(teo["netto_atr"], 4),
-                 "esito": esito, "spread_ordine_pct": _r(spread_ordine_pct, 4), "lotti": _r(lotti, 4)})
+                 "esito": esito, "spread_ordine_pct": _r(spread_ordine_pct, 4), "lotti": _r(lotti, 4),
+                 "capitale_bot_usd": _r(capitale, 2)})
     if chiusura is None:
         return riga
     c = chiusura
@@ -113,13 +116,17 @@ def riga_trade(sb, simbolo: str, teo: dict, chiusura=None, contratto: float = 1.
 
 def aggiungi(percorso: str, riga: dict) -> None:
     """Una riga in fondo al registro (con l'intestazione se il file non c'è ancora). Mai riscritto."""
-    nuovo = not os.path.exists(percorso)
+    nuovo = not os.path.exists(percorso) or os.path.getsize(percorso) == 0
+    colonne = COLONNE
+    if not nuovo:
+        with open(percorso, newline="", encoding="utf-8") as f:
+            colonne = next(csv.reader(f))              # le colonne con cui il file è cominciato
     os.makedirs(os.path.dirname(os.path.abspath(percorso)), exist_ok=True)
     with open(percorso, "a", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=COLONNE)
+        w = csv.DictWriter(f, fieldnames=colonne)
         if nuovo:
             w.writeheader()
-        w.writerow({c: riga.get(c, "") for c in COLONNE})
+        w.writerow({c: riga.get(c, "") for c in colonne})
         f.flush()
         os.fsync(f.fileno())
 

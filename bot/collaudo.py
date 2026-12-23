@@ -3,6 +3,7 @@ Gli attrezzi dei collaudi del bot (docs/103 §7): usati da test_bot.py (dati sin
 sulla ricerca di collaudo. Non mandano ordini e non parlano con MT5.
 
     calc = CalcoloSettimanale(esp, barre, cartella)       # il calcolo del bot, uno per settimana (lo stesso lunedì)
+    bot = bot_finto(esp, broker, calc)                     # un bot da solo sul conto finto, con i suoi «attivi»
     bot, broker = rigioca(esp, barre, da, cartella, calc)  # il bot barra per barra con il BrokerFinto
     trade_bot(broker, esp)                                 # i trade del bot: strategia, simbolo, barre, prezzi
 
@@ -19,6 +20,7 @@ import os
 import numpy as np
 import pandas as pd
 
+from .attivi import Attivi
 from .broker_finto import BrokerFinto
 from .ciclo import Bot, Log
 from .segnali import Calcolo, inizio_finestra, pezzo_cambio, simbolo_del_cambio
@@ -54,6 +56,16 @@ class CalcoloSettimanale:
         return self._ultimo[simbolo][1]
 
 
+def bot_finto(esp, broker: BrokerFinto, calcolo=None, attivi: str | None = None) -> Bot:
+    """Il bot con il broker finto e il suo orologio, senza il controllo del codice. `attivi` = la cartella comune dei bot
+    attivi (None = una sua: il bot è solo sul conto)."""
+    def ora():
+        return broker.adesso or pd.Timestamp(0, tz="UTC")
+
+    return Bot(esp, broker, Log(None, stampa=False, orologio=ora),
+               Attivi(attivi or os.path.normpath(esp.cartella) + "_attivi", esp, ora), calcolo, controlla=False)
+
+
 def rigioca(esp, barre: dict, da, cartella: str, calcolo=None, saldo: float = 10_000.0, broker=None, bot=None,
             a=None, gioca=True) -> tuple:
     """
@@ -67,8 +79,7 @@ def rigioca(esp, barre: dict, da, cartella: str, calcolo=None, saldo: float = 10
     if bot is None:
         esp.cartella = cartella
         os.makedirs(cartella, exist_ok=True)
-        bot = Bot(esp, broker, Log(None, stampa=False, orologio=lambda: broker.adesso or pd.Timestamp(0, tz="UTC")),
-                  calcolo, controlla=False)
+        bot = bot_finto(esp, broker, calcolo)
         for m in esp.simboli:                       # le barre fino a `da` compresa sono già passate
             idx = pd.DatetimeIndex(barre[m].index)
             i = int(idx.searchsorted(pd.Timestamp(da), side="right")) - 1

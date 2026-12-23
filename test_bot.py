@@ -2,7 +2,7 @@
 Suite di collaudo del bot per le strategie della fabbrica (docs/103 §7, collaudi 1–7) e della cella 10 (engine/
 fabbrica/esporta.py), su dati SINTETICI: tre simboli inventati del profilo PEPPERSTONE_RAZOR (EURUSD, USDJPY e GER40,
 che prende il cambio in dollari da EURUSD), tre strategie con l'uscita a N barre e lo stop di emergenza e una
-strategia ML. Non servono MetaTrader 5, i file in dati/ o internet; nessun ordine.
+strategia ML. In fondo i collaudi di più bot sullo stesso conto (docs/104 §3). Non servono MetaTrader 5, i file in dati/ o internet; nessun ordine.
 
 Si lancia da terminale, dalla cartella del progetto:
 
@@ -33,9 +33,11 @@ from bot import ciclo, decisioni  # noqa: E402
 from bot import esportazione as esm  # noqa: E402
 from bot import lotti as lt_mod  # noqa: E402
 from bot import registro as reg  # noqa: E402
+from bot import broker_mt5  # noqa: E402
+from bot.attivi import Attivi, BotDoppio  # noqa: E402
 from bot.broker import Posizione  # noqa: E402
 from bot.broker_finto import BrokerFinto  # noqa: E402
-from bot.collaudo import CalcoloSettimanale, rigioca, trade_bot, trade_motore, uguali_trade  # noqa: E402
+from bot.collaudo import CalcoloSettimanale, bot_finto, rigioca, trade_bot, trade_motore, uguali_trade  # noqa: E402
 from bot.segnali import Calcolo, FinestraML, inizio_finestra, lunedi, pezzo_cambio  # noqa: E402
 from engine.fabbrica import esporta as ex  # noqa: E402
 from engine.fabbrica import ml as ml_mod  # noqa: E402
@@ -129,6 +131,11 @@ def esegui() -> int:
         _riavvio(radice, mondo)
         _registro(radice, mondo)
         _rifacimento(radice, mondo)
+        _piu_bot(radice, mondo)
+        _attivi(radice)
+        _otto_programmi(radice)
+        _chiusura(radice, mondo)
+        _non_lette(radice, mondo)
     print("\n" + "=" * 70)
     print(f"Durata: {time.perf_counter() - t0:.0f} s")
     ok, tot = sum(ESITI), len(ESITI)
@@ -228,7 +235,7 @@ def _unita(radice: str) -> None:
 
 # ------------------------------------------------------------------ decisione 7
 def _codice(radice: str) -> None:
-    print("\nIl codice (decisione 7): il bot non parte se è cambiato qualcosa fuori da bot/, docs/ e dai notebook",
+    print("\nIl codice (decisione 7): il bot non parte se è cambiato qualcosa fuori da bot/, docs/, notebook e collaudi",
           flush=True)
     repo = os.path.join(radice, "repo")
     os.makedirs(os.path.join(repo, "engine"))
@@ -239,14 +246,15 @@ def _codice(radice: str) -> None:
         return subprocess.run(["git", *a], cwd=repo, capture_output=True, text=True)
 
     for f, testo in (("engine/x.py", "a = 1\n"), ("bot/y.py", "b = 1\n"), ("docs/z.md", "z\n"),
-                     ("Notebook.ipynb", "{}\n"), ("entry_long.py", "c = 1\n")):
+                     ("Notebook.ipynb", "{}\n"), ("entry_long.py", "c = 1\n"), ("test_a.py", "t = 1\n"),
+                     ("suite_rapida.py", "s = 1\n"), ("engine/test_b.py", "e = 1\n")):
         with open(os.path.join(repo, f), "w", encoding="utf-8") as h:
             h.write(testo)
     git("init", "-q")
     git("-c", "user.email=collaudo@example.com", "-c", "user.name=collaudo", "add", ".")
     git("-c", "user.email=collaudo@example.com", "-c", "user.name=collaudo", "commit", "-q", "-m", "primo")
     commit = git("rev-parse", "HEAD").stdout.strip()
-    for f in ("bot/y.py", "docs/z.md", "Notebook.ipynb"):
+    for f in ("bot/y.py", "docs/z.md", "Notebook.ipynb", "test_a.py", "suite_rapida.py"):
         with open(os.path.join(repo, f), "a", encoding="utf-8") as h:
             h.write("# cambiato\n")
     with open(os.path.join(repo, "bot", "nuovo.py"), "w", encoding="utf-8") as h:
@@ -255,12 +263,13 @@ def _codice(radice: str) -> None:
     avviso_prima = ciclo.avviso_non_salvati(repo)
     with open(os.path.join(repo, "entry_long.py"), "a", encoding="utf-8") as h:
         h.write("c = 2\n")
-    with open(os.path.join(repo, "engine", "x.py"), "a", encoding="utf-8") as h:
-        h.write("a = 2\n")
+    for f in ("x.py", "test_b.py"):
+        with open(os.path.join(repo, "engine", f), "a", encoding="utf-8") as h:
+            h.write("a = 2\n")
     vietati = ciclo.file_cambiati(commit, repo)
-    check("6. modifiche non salvate in bot/, docs/ e nei notebook ammesse; un file in engine/ o nella radice cambiato "
+    check("6. modifiche non salvate in bot/, docs/, nei notebook e nei collaudi ammesse; un file in engine/ o nella radice cambiato "
           "(anche senza commit) ferma il bot con l'elenco dei file e il commit; commit sconosciuto o mancante: si ferma",
-          ammessi == [] and sorted(vietati) == ["engine/x.py", "entry_long.py"]
+          ammessi == [] and sorted(vietati) == ["engine/test_b.py", "engine/x.py", "entry_long.py"]
           and errore(lambda: ciclo.controlla_codice(commit, repo), ciclo.CodiceDiverso,
                      ("engine/x.py", "entry_long.py", commit, "non parte"))
           and errore(lambda: ciclo.controlla_codice("0" * 40, repo), ciclo.CodiceDiverso, ("git",))
@@ -397,8 +406,7 @@ def _trade(radice: str, mondo) -> None:
     broker = BrokerFinto(mondo.barre, {}, SALDO)
     broker.vai(t_avvio)
     calcolo = CalcoloSettimanale(esp, mondo.barre, os.path.join(radice, "settimane"))
-    bot = ciclo.Bot(esp, broker, ciclo.Log(None, stampa=False, orologio=lambda: broker.adesso), calcolo,
-                    controlla=False)
+    bot = bot_finto(esp, broker, calcolo)
     bot.avvio()
     rif = _riferimento(mondo, esp)
     f = bot.ml["long"]
@@ -415,8 +423,7 @@ def _trade(radice: str, mondo) -> None:
           and np.array_equal(recuperati["probabilita"].to_numpy(dtype=float), attesi["probabilita"].to_numpy(dtype=float))
           and np.isfinite(f.percentile(0.5, t_avvio)),
           f"{len(recuperati)} casi recuperati, {len(attesi)} attesi")
-    di_nuovo = ciclo.Bot(esp, broker, ciclo.Log(None, stampa=False, orologio=lambda: broker.adesso), calcolo,
-                         controlla=False)
+    di_nuovo = bot_finto(esp, broker, calcolo)
     di_nuovo._recupera_ml()
     g = di_nuovo.ml["long"]
     check("14b. (collaudo 4) un bot riavviato rilegge i casi salvati in casi_ml.csv: la finestra del percentile è "
@@ -448,7 +455,7 @@ def _trade(radice: str, mondo) -> None:
     esp2.cartella = cartella2
     b2 = BrokerFinto(mondo.barre, {}, SALDO)
     b2.vai(t_avvio)
-    bot2 = ciclo.Bot(esp2, b2, ciclo.Log(None, stampa=False, orologio=lambda: b2.adesso), None, controlla=False)
+    bot2 = bot_finto(esp2, b2, None)
     bot2.avvio()
     rigioca(esp2, mondo.barre, t_avvio, cartella2, None, broker=b2, bot=bot2, a=fine_tratto)
     attesi_ordini = [o for o in broker.ordini if o[-1] <= fine_tratto]
@@ -496,8 +503,7 @@ def _lotti(radice: str, mondo) -> None:
     b = BrokerFinto(mondo.barre, {}, 1.0)
     t_avvio = mondo.barre[EUR].index[AVVIO]
     b.vai(t_avvio)
-    bot = ciclo.Bot(esp, b, ciclo.Log(None, stampa=False, orologio=lambda: b.adesso),
-                    CalcoloSettimanale(esp, mondo.barre, os.path.join(radice, "settimane_piccolo")), controlla=False)
+    bot = bot_finto(esp, b, CalcoloSettimanale(esp, mondo.barre, os.path.join(radice, "settimane_piccolo")))
     bot.avvio()
     rigioca(esp, mondo.barre, t_avvio, cartella, bot.calcolo, broker=b, bot=bot, a=mondo.barre[EUR].index[AVVIO + 200])
     skip = [r for r in bot.log.righe if "[SKIP]" in r]
@@ -532,8 +538,7 @@ def _riavvio(radice: str, mondo) -> None:
                                ciclo.commento(4, idx[AVVIO + 97]), idx[AVVIO + 97])}
     b.storia = dict(b.aperte)
     b.prossimo = 200
-    bot = ciclo.Bot(esp, b, ciclo.Log(None, stampa=False, orologio=lambda: b.adesso),
-                    CalcoloSettimanale(esp, mondo.barre, os.path.join(radice, "settimane_riavvio")), controlla=False)
+    bot = bot_finto(esp, b, CalcoloSettimanale(esp, mondo.barre, os.path.join(radice, "settimane_riavvio")))
     bot.avvio()
     dopo_avvio = set(b.aperte)
     nozionale = dict(bot.nozionale)
@@ -605,9 +610,7 @@ def _rifacimento(radice: str, mondo) -> None:
     t_avvio, fine = idx[AVVIO], idx[AVVIO + 200]
     b = BrokerFinto(mondo.barre, {}, SALDO)
     b.vai(t_avvio)
-    bot = ciclo.Bot(esp, b, ciclo.Log(None, stampa=False, orologio=lambda: b.adesso),
-                    CalcoloSettimanale(esp, mondo.barre, os.path.join(radice, "settimane_rifacimento")),
-                    controlla=False)
+    bot = bot_finto(esp, b, CalcoloSettimanale(esp, mondo.barre, os.path.join(radice, "settimane_rifacimento")))
     bot.avvio()
     # il primo tentativo di ogni barra si ferma alla fine, dopo i casi ML, le chiusure e gli ingressi già fatti
     vero, fallite = bot._registra, []
@@ -668,9 +671,7 @@ def _rifacimento(radice: str, mondo) -> None:
     esp.cartella = cartella
     b = BrokerCheCade(mondo.barre, {}, SALDO)
     b.vai(t_avvio)
-    bot = ciclo.Bot(esp, b, ciclo.Log(None, stampa=False, orologio=lambda: b.adesso),
-                    CalcoloSettimanale(esp, mondo.barre, os.path.join(radice, "settimane_rifacimento")),
-                    controlla=False)
+    bot = bot_finto(esp, b, CalcoloSettimanale(esp, mondo.barre, os.path.join(radice, "settimane_rifacimento")))
     bot.avvio()
     for t in tempi:
         b.vai(t)
@@ -697,6 +698,317 @@ class BrokerCheCade(BrokerFinto):
             self.cadute += 1
             raise ConnectionError("collegamento caduto dopo l'ordine (collaudo)")
         return e
+
+
+# ------------------------------------------------------------------ più bot sullo stesso conto (docs/104 §3)
+def _esporta_con(radice: str, mondo, nome: str, numeri: tuple) -> str:
+    """Una cartella esportata con solo le strategie `numeri` (senza ML)."""
+    cartella = os.path.join(radice, nome)
+    shutil.copytree(mondo.cartella, cartella, ignore=shutil.ignore_patterns("casi_ml.csv", "registro_*", "log", "dati"))
+    percorso = os.path.join(cartella, "bot.json")
+    with open(percorso, encoding="utf-8") as f:
+        d = json.load(f)
+    d["strategie"], d["ml"] = [s for s in d["strategie"] if s["numero"] in numeri], {}
+    with open(percorso, "w", encoding="utf-8") as f:
+        json.dump(d, f)
+    return cartella
+
+
+def _piu_bot(radice: str, mondo) -> None:
+    print("\nPiù bot, collaudo 1 · tre bot sullo stesso conto, che partono e si fermano in momenti diversi", flush=True)
+    comune, idx = os.path.join(radice, "attivi"), mondo.barre[EUR].index
+    b = BrokerFinto(mondo.barre, {EUR: 100_000.0, JPY: 700.0, GER: 1.0}, 1_000_000.0)
+    # nome: (strategia, barra d'avvio, barra di fine, come si ferma)
+    piano = {"bot_A": (1, 0, 900, "resta"), "bot_B": (2, 200, 600, "chiuso"), "bot_C": (3, 400, 750, "crash")}
+    vivi, calcolo, chi, conti, chiusure = {}, None, [None], [], []
+    vera_lotti, vera_chiudi = lt_mod.lotti, b.chiudi
+
+    def lotti_spia(capitale, rischio, segnale, spec, modello, leva, aperto):
+        esito = vera_lotti(capitale, rischio, segnale, spec, modello, leva, aperto)
+        magic = vivi[chi[0]].esp.strategie[0].magic
+        mio = sum(p.lotti for p in b.aperte.values() if p.magic == magic)
+        d = esito[2]
+        rifatto = lotti_rischio_fisso(b.saldo() / len(vivi), rischio, d["rischio_pips"], d["valore_pip_lotto"],
+                                      d["limiti"], d["nozionale_lotto"], aperto)
+        conti.append((chi[0], len(vivi), capitale == b.saldo() / len(vivi), esito[:2] == rifatto, (aperto > 0) == (mio > 0)))
+        return esito
+
+    def chiudi_spia(p):
+        chiusure.append((vivi[chi[0]].esp.strategie[0].magic, p.magic))
+        return vera_chiudi(p)
+
+    lt_mod.lotti, b.chiudi, log, bot_fermi = lotti_spia, chiudi_spia, {}, {}
+    try:
+        for i in range(0, 901):
+            t = idx[AVVIO + i]
+            b.vai(t)
+            for x in vivi.values():                      # nella realtà ogni minuto; qui una barra è un passo solo
+                x.attivi.aggiorna()
+            for nome, (numero, da, a, fine) in piano.items():
+                if i == da:
+                    esp = esm.leggi(_esporta_con(radice, mondo, nome, (numero,)))
+                    esp.finestra = mondo.w
+                    calcolo = calcolo or CalcoloSettimanale(esp, mondo.barre, os.path.join(radice, "settimane_tre"))
+                    vivi[nome] = bot_finto(esp, b, calcolo, comune)
+                    vivi[nome].attivi.entra()
+                    chi[0] = nome
+                    vivi[nome].avvio()
+                    log[nome] = vivi[nome].log
+                elif i == a and fine != "resta":
+                    bot_fermi[nome] = vivi.pop(nome)
+                    if fine == "chiuso":
+                        bot_fermi[nome].attivi.esci()
+                    else:                                # il crash: Windows apre il lucchetto, il file resta
+                        bot_fermi[nome].attivi.lucchetto.close()
+            for nome, x in vivi.items():
+                chi[0] = nome
+                x.giro()
+            b.gioca(t)
+    finally:
+        lt_mod.lotti = vera_lotti
+        for x in vivi.values():
+            x.attivi.esci()
+    per_n = {n: sum(c[1] == n for c in conti) for n in (1, 2, 3)}
+    errori = [r for x in log.values() for r in x.righe if "[ERRORE]" in r]
+    check("25. a ogni ingresso n è il numero dei bot attivi in quel momento, il capitale è saldo ÷ n e i lotti sono "
+          "lotti_rischio_fisso su quel capitale, con il nozionale delle sole posizioni del bot",
+          all(per_n.values()) and {c[0] for c in conti} == set(piano) and all(all(c[2:]) for c in conti) and not errori,
+          f"ingressi per n: {per_n}; {errori[:1]}")
+    check("26. nessun bot chiude le posizioni di un altro",
+          len(chiusure) > 0 and all(x == y for x, y in chiusure) and len({x for x, _ in chiusure}) == 3,
+          f"{len(chiusure)} chiusure di {len({x for x, _ in chiusure})} bot")
+    avvio_c = [r for r in log["bot_C"].righe if "bot attivi" in r][0]
+    entrate = [r for x in log.values() for r in x.righe if "[ENTRY]" in r]
+    righe = reg.leggi(os.path.join(radice, "bot_A", reg.FILE))
+    check("27. log: all'avvio saldo, n, capitale e nomi dei bot attivi, a ogni ingresso saldo, n e capitale; registro: "
+          "la colonna capitale_bot_usd è piena",
+          "3 bot attivi" in avvio_c and "bot_A, bot_B, bot_C" in avvio_c and len(entrate) > 0
+          and all("capitale del bot" in r and "saldo" in r for r in entrate)
+          and len(righe) > 0 and (righe["capitale_bot_usd"].astype(float) > 0).all()
+          and righe["capitale_bot_usd"].astype(float).max() > 2.5 * righe["capitale_bot_usd"].astype(float).min(),
+          avvio_c)
+    piccolo = reg.leggi(os.path.join(radice, "piccolo", reg.FILE))
+    check("28. la colonna del capitale c'è anche per gli ingressi saltati",
+          len(piccolo) > 0 and set(piccolo["capitale_bot_usd"].astype(float)) == {1.0})
+    vecchio = os.path.join(radice, "vecchio.csv")
+    prime = [x for x in reg.COLONNE if x != "capitale_bot_usd"]
+    with open(vecchio, "w", encoding="utf-8", newline="") as f:
+        f.write(",".join(prime) + "\r\n")
+    reg.aggiungi(vecchio, righe.iloc[0].to_dict())
+    v = reg.leggi(vecchio)
+    check("29. un registro cominciato dal bot vecchio continua con le sue colonne, senza righe sfasate",
+          list(v.columns) == prime and v.iloc[0].to_dict() == righe.iloc[0][prime].to_dict())
+
+
+def _finto(cartella: str, magici: list) -> SimpleNamespace:
+    return SimpleNamespace(cartella=cartella, strategie=[SimpleNamespace(magic=m) for m in magici], simboli=[EUR],
+                           timeframe="M15")
+
+
+def _attivi(radice: str) -> None:
+    print("\nPiù bot, collaudi 2 e 3 · crash, stesso magic, doppio avvio", flush=True)
+    comune, ora = os.path.join(radice, "attivi_2"), [pd.Timestamp("2026-12-23 10:00:00", tz="UTC")]
+
+    def bot(nome, *magici):
+        return Attivi(comune, _finto(os.path.join(radice, nome), list(magici)), lambda: ora[0])
+
+    def dopo(secondi):
+        ora[0] = ora[0] + pd.Timedelta(seconds=secondi)
+
+    a, b = bot("uno", 11, 12), bot("due", 21)
+    a.entra()
+    b.entra()
+    insieme = a.nomi()
+    b.lucchetto.close()                                  # il crash di «due»
+    dopo(300)
+    a.aggiorna()
+    a_300 = a.nomi()
+    dopo(1)
+    check("30. crash: il file fermo da 5 minuti esatti conta ancora, un secondo dopo no; il bot conta sempre sé stesso",
+          insieme == ["due", "uno"] and a_300 == ["due", "uno"] and a.nomi() == ["uno"]
+          and (dopo(3600) or a.nomi() == ["uno"]))
+    a.aggiorna()
+    dopo(20)
+    c = bot("tre", 31, 12)
+    check("31. stesso magic: il secondo bot non parte, dice quale magic, quale bot e da quanto; il suo file non resta",
+          errore(c.entra, BotDoppio, ("12", "«uno»", "20 secondi")) and a.nomi() == ["uno"]
+          and not os.path.exists(os.path.join(comune, "tre.json")))
+    check("32. la stessa cartella avviata due volte: il secondo non parte (lucchetto) e non toglie il file del primo",
+          errore(bot("uno", 11, 12).entra, BotDoppio, ("«uno»", "già avviato")) and os.path.exists(os.path.join(comune, "uno.json")))
+    a.lucchetto.close()                                  # il crash di «uno»
+    di_nuovo = bot("uno", 11, 12)
+    di_nuovo.entra()                                     # riparte subito, con il suo file ancora fresco
+    di_nuovo.lucchetto.close()
+    dopo(301)
+    d = bot("quattro", 12)
+    d.entra()
+    check("33. dopo un crash lo stesso bot riparte subito; un altro bot con lo stesso magic parte quando il file è scaduto",
+          d.nomi() == ["quattro"])
+    d.esci()
+    d.aggiorna()
+    d.esci()
+    check("34. alla chiusura il file e il lucchetto spariscono e non tornano",
+          not any(f.startswith("quattro") for f in os.listdir(comune)))
+
+
+OTTO = '''
+import sys, time, os
+from types import SimpleNamespace as S
+import bot.attivi as at
+at.OGNI = 0                                            # scrive di continuo: molto peggio che una volta al minuto
+i, comune, via = sys.argv[1], sys.argv[2], sys.argv[3]
+a = at.Attivi(comune, S(cartella="bot_" + i, strategie=[S(magic=int(i))], simboli=["X"], timeframe="M15"))
+a.entra()
+fine = time.time() + 40
+while not os.path.exists(via) and time.time() < fine: time.sleep(0.01)
+visti, errori, t = {}, [], time.time() + 3
+while time.time() < t:
+    try:
+        a.aggiorna()
+        n = len(a.nomi()); visti[n] = visti.get(n, 0) + 1
+    except Exception as e: errori.append(repr(e))
+print(sorted(visti), sum(visti.values()), len(errori), errori[:1])
+'''
+
+
+def _otto_programmi(radice: str) -> None:
+    print("\nPiù bot, collaudo 5 · otto programmi veri che scrivono e contano insieme", flush=True)
+    comune, via = os.path.join(radice, "attivi_8"), os.path.join(radice, "via")
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    p = [subprocess.Popen([sys.executable, "-c", OTTO, str(i), comune, via], cwd=os.path.dirname(os.path.abspath(__file__)),
+                          env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+         for i in range(8)]
+    fine = time.time() + 40
+    while time.time() < fine and not (os.path.isdir(comune)
+                                      and sum(f.endswith(".json") for f in os.listdir(comune)) == 8):
+        time.sleep(0.05)
+    open(via, "w").close()
+    esiti = [x.communicate(timeout=60)[0].strip() for x in p]
+    check("35. otto programmi insieme per 3 secondi, scrivendo di continuo: ognuno conta sempre 8 bot, nessun errore",
+          all(e.startswith("[8] ") and e.endswith(" 0 []") for e in esiti), f"{esiti[:2]}")
+
+
+FINESTRA = '''
+import ctypes, os, sys, time
+from types import SimpleNamespace as S
+from bot.attivi import Attivi
+from bot.ciclo import alla_chiusura
+a = Attivi(sys.argv[1], S(cartella="bot_x", strategie=[S(magic=1)], simboli=["X"], timeframe="M15"))
+alla_chiusura(a.esci)
+a.entra()
+ctypes.windll.kernel32.GetConsoleWindow.restype = ctypes.c_void_p
+with open(sys.argv[2] + ".tmp", "w") as f: f.write(str(ctypes.windll.kernel32.GetConsoleWindow()))
+os.replace(sys.argv[2] + ".tmp", sys.argv[2])
+time.sleep(60)
+'''
+
+
+def _chiusura(radice: str, mondo) -> None:
+    print("\nPiù bot, collaudo 4 · il file si toglie con Ctrl+C, con la X della finestra e se il bot non parte", flush=True)
+    comune, visti = os.path.join(radice, "attivi_4"), []
+    file = os.path.join(comune, "bot_avvio.json")
+    cartella = _esporta_con(radice, mondo, "bot_avvio", (1,))
+    veri = (broker_mt5.BrokerMT5, broker_mt5.leggi_credenziali, ciclo.controlla_codice, ciclo.Bot.giro)
+
+    def giro(self):
+        visti.append(os.path.exists(file))
+        raise KeyboardInterrupt
+
+    def broker(*a):
+        b = BrokerFinto(mondo.barre, {}, SALDO)
+        b.vai(mondo.barre[EUR].index[AVVIO])
+        return b
+
+    def non_va(*a):
+        visti.append(os.path.exists(file))
+        raise RuntimeError("MT5 non si apre (collaudo)")
+
+    def stampa_zitta(*a, **k):
+        return None
+
+    ciclo.print = stampa_zitta                           # il log del bot non si mescola con quello dei collaudi
+    try:
+        broker_mt5.leggi_credenziali, ciclo.controlla_codice, ciclo.Bot.giro = (lambda x: {}), (lambda c: None), giro
+        broker_mt5.BrokerMT5 = broker
+        ciclo.avvia(cartella, "credenziali", comune)
+        dopo_ctrl_c = os.listdir(comune)
+        broker_mt5.BrokerMT5 = non_va
+        fermo = errore(lambda: ciclo.avvia(cartella, "credenziali", comune), SystemExit)
+        dopo_errore = os.listdir(comune)
+    finally:
+        broker_mt5.BrokerMT5, broker_mt5.leggi_credenziali, ciclo.controlla_codice, ciclo.Bot.giro = veri
+        del ciclo.print
+    check("36. con Ctrl+C e con un avvio fallito il file, che c'era, viene tolto",
+          visti == [True, True] and dopo_ctrl_c == [] and fermo and dopo_errore == [], f"{visti} {dopo_ctrl_c}")
+    import ctypes
+    si = subprocess.STARTUPINFO()
+    si.dwFlags, si.wShowWindow = subprocess.STARTF_USESHOWWINDOW, 7          # ridotta a icona
+    comune, pronta = os.path.join(radice, "attivi_x"), os.path.join(radice, "finestra")
+    script = os.path.join(radice, "finestra.py")
+    with open(script, "w", encoding="utf-8") as f:
+        f.write(FINESTRA)
+    env = {**os.environ, "PYTHONPATH": os.path.dirname(os.path.abspath(__file__))}
+    p = subprocess.Popen(["conhost.exe", "cmd.exe", "/c", sys.executable, script, comune, pronta], startupinfo=si, env=env)
+    fine = time.time() + 40
+    while not os.path.exists(pronta) and time.time() < fine:
+        time.sleep(0.1)
+    c_era = os.path.exists(os.path.join(comune, "bot_x.json"))
+    with open(pronta) as f:
+        finestra = int(f.read())
+    ctypes.windll.user32.PostMessageW(ctypes.c_void_p(finestra), 0x0010, 0, 0)          # WM_CLOSE = la X
+    try:
+        p.wait(20)
+    except subprocess.TimeoutExpired:
+        p.kill()
+    check("37. chiudendo la finestra con la X il file, che c'era, viene tolto", c_era and os.listdir(comune) == [],
+          f"{os.listdir(comune)}")
+
+
+class BrokerMuto(BrokerFinto):
+    """Il broker finto che, con `muto`, una volta non risponde alla richiesta delle posizioni."""
+    muto, volte = False, 0
+
+    def posizioni(self):
+        if self.muto:
+            self.muto = False
+            self.volte += 1
+            raise RuntimeError("MT5 non ha risposto alla richiesta delle posizioni (collaudo)")
+        return super().posizioni()
+
+
+def _non_lette(radice: str, mondo) -> None:
+    print("\nPiù bot, collaudo 7 · posizioni non lette: un errore, non «nessuna posizione»", flush=True)
+    b5 = broker_mt5.BrokerMT5.__new__(broker_mt5.BrokerMT5)
+    b5.interi = {}
+    b5.mt5 = SimpleNamespace(positions_get=lambda: None, last_error=lambda: (-10005, "IPC timeout"))
+    muto = errore(b5.posizioni, RuntimeError, ("non ha risposto", "IPC timeout"))
+    b5.mt5.positions_get = lambda: ()
+    esp = esm.leggi(mondo.cartella)
+    esp.finestra = mondo.w
+    cartella = os.path.join(radice, "muto")
+    shutil.copytree(mondo.cartella, cartella, ignore=shutil.ignore_patterns("casi_ml.csv", "registro_*", "log"))
+    esp.cartella = cartella
+    idx = mondo.barre[EUR].index
+    b = BrokerMuto(mondo.barre, {}, SALDO)
+    b.vai(idx[AVVIO])
+    bot = bot_finto(esp, b, CalcoloSettimanale(esp, mondo.barre, os.path.join(radice, "settimane_muto")))
+    bot.avvio()
+    tempi = sorted(set().union(*[pd.DatetimeIndex(mondo.barre[m].index) for m in SIMBOLI]))
+    tempi = [t for t in tempi if idx[AVVIO] < t <= idx[AVVIO + 200]]
+    for t in tempi:
+        b.vai(t)
+        b.muto = True
+        bot.giro()
+        bot.giro()
+        b.gioca(t)
+    attesi = [o for o in mondo.broker.ordini if o[-1] <= idx[AVVIO + 200]]
+
+    def senza_sequenza(ordini):         # il simbolo senza risposta si rifà dopo gli altri: nella barra cambia la sequenza
+        return sorted((str(o[-1]), o[1], o[0], o[2:6] if o[0] == "apri" else ()) for o in ordini)
+
+    check("38. MT5 che non risponde sulle posizioni è un errore; la barra si rifà e gli ordini sono quelli del bot senza "
+          "errori (stessi lotti), nessuno doppio", muto and b5.posizioni() == [] and b.volte == len(tempi)
+          and senza_sequenza(b.ordini) == senza_sequenza(attesi) and len(attesi) > 0, f"{b.volte} risposte mancate, {len(b.ordini)} ordini, {len(attesi)} attesi")
 
 
 if __name__ == "__main__":
