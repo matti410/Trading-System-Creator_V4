@@ -424,6 +424,9 @@ credenziali e il suo `.bat`. La guida lo dice in testa.
 7. **Tutto tranne `bot/`, `docs/` e i notebook** (decisione di Mattia del 19/12, sostituisce «solo su `engine/`»). Il
    bot non parte se, rispetto al commit dell'esportazione, è cambiato qualcosa fuori da `bot/`, `docs/` e dai file
    `.ipynb`, modifiche non salvate comprese.
+   **Aggiunta di Mattia (23/12):** il controllo esclude anche `test_*.py` e `suite_rapida.py`: i collaudi non cambiano i
+   segnali, e un collaudo nuovo non deve fermare i bot già esportati. Il codice (`bot/ciclo.py`) la segue con il lavoro
+   «più bot» (`docs/104_PROPOSTA_PIU_BOT.md`); fino ad allora il controllo è quello del 19/12.
    **Nota di Claude (chiusa):** prima si controllava solo `engine/`, ma i segnali dipendono anche dai file nella radice
    del repo (`entry_long.py`, `entry_short.py`, `exit_long.py`, `exit_short.py`, `filter_conditions.py`,
    `vwap_regime_filter_conditions.py`, `helpers.py`) e da `dati_catalogo/generati_v<versione>.json`. Con la decisione

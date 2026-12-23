@@ -38,6 +38,11 @@ Il bot controlla solo che il server sia quello del profilo (`PepperstoneUK-Demo`
 ## §2 · MetaTrader 5
 
 1. Installa MetaTrader 5 di Pepperstone e accedi al conto **demo** (server `PepperstoneUK-Demo`).
+   **Il saldo del demo** si sceglie quando apri il conto, con la tabella del lotto minimo di
+   `docs/104_PROPOSTA_PIU_BOT.md` (§1.1): se il saldo è piccolo, molti ingressi saltano perché i lotti sono sotto il
+   minimo del broker. Con più bot sullo stesso conto ognuno usa saldo ÷ numero di bot, quindi serve un saldo più alto:
+   per esempio **100.000 $ per 8 bot** (12.500 $ a bot). Con quel saldo e il rischio 0,5% a trade, nel conto di
+   collaudo sulle valute non salta nessun ingresso e sull'oro ne salta il 34%; con 200.000 $ il 3%.
 2. Nel «Market Watch» (Ctrl+M), con il tasto destro → «Simboli», aggiungi tutti i simboli dell'esportazione e quelli
    per il cambio in dollari. La cella 10 li scrive nel `bot.json`, alle voci `simboli` e `simboli_cambio` (per esempio
    EURUSD, GBPUSD, USDJPY, NZDUSD, XAUUSD).
