@@ -367,7 +367,8 @@ repo:
 ## §9 · La guida per la VM (incarico §4.6)
 
 `docs/103_GUIDA_VM_BOT.md`, per un non informatico, un passo per paragrafo, con cosa si deve vedere:
-**Un bot per conto demo** (decisione di Mattia, 19/12): il bot prende i lotti dal saldo del conto e conta come sue
+**Superato dal 23/12: più bot per conto** (`docs/104_PROPOSTA_PIU_BOT.md`). Prima: **un bot per conto demo** (decisione di
+Mattia, 19/12): il bot prende i lotti dal saldo del conto e conta come sue
 tutte le posizioni con i suoi magic; un secondo bot, o trade a mano, sullo stesso conto cambierebbe saldo, margine e
 tetto della leva. Per far girare due esportazioni insieme servono due conti demo, ognuno con il suo file delle
 credenziali e il suo `.bat`. La guida lo dice in testa.
@@ -419,14 +420,16 @@ credenziali e il suo `.bat`. La guida lo dice in testa.
    del percentile: il bot può entrare dal primo trigger. Nel `bot.json` le date dei 500 casi e la riga «modello
    riaddestrato, non è quello provato in cassaforte» (§3, §4).
 4. **A.** Lo stop sta alla stessa distanza in % del motore dal prezzo eseguito.
-5. **A.** Il capitale per i lotti è il saldo (i trade chiusi), come il MM.
+5. **A.** Il capitale per i lotti è il saldo (i trade chiusi), come il MM. **Dal 23/12** (decisione di Mattia del 20/12,
+   `docs/104_PROPOSTA_PIU_BOT.md`): con più bot sullo stesso conto il capitale di ogni bot è saldo ÷ bot attivi. Sostituisce
+   «un bot per conto demo».
 6. **A.** Un ordine rifiutato dal broker si riprova fino a 3 volte nella stessa barra, poi il bot rinuncia e lo scrive.
 7. **Tutto tranne `bot/`, `docs/` e i notebook** (decisione di Mattia del 19/12, sostituisce «solo su `engine/`»). Il
    bot non parte se, rispetto al commit dell'esportazione, è cambiato qualcosa fuori da `bot/`, `docs/` e dai file
    `.ipynb`, modifiche non salvate comprese.
    **Aggiunta di Mattia (23/12):** il controllo esclude anche `test_*.py` e `suite_rapida.py`: i collaudi non cambiano i
-   segnali, e un collaudo nuovo non deve fermare i bot già esportati. Il codice (`bot/ciclo.py`) la segue con il lavoro
-   «più bot» (`docs/104_PROPOSTA_PIU_BOT.md`); fino ad allora il controllo è quello del 19/12.
+   segnali, e un collaudo nuovo non deve fermare i bot già esportati (nel codice dal lavoro «più bot»,
+   `docs/104_PROPOSTA_PIU_BOT.md`).
    **Nota di Claude (chiusa):** prima si controllava solo `engine/`, ma i segnali dipendono anche dai file nella radice
    del repo (`entry_long.py`, `entry_short.py`, `exit_long.py`, `exit_short.py`, `filter_conditions.py`,
    `vwap_regime_filter_conditions.py`, `helpers.py`) e da `dati_catalogo/generati_v<versione>.json`. Con la decisione

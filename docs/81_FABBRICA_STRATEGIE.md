@@ -235,7 +235,8 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
   e leva della 8, la finestra di barre misurata (la più corta fra 2.000, 4.000, … identica allo storico intero su
   selezione e cassaforte), il commit del codice e, per le strategie ML, il modello riaddestrato (tutti i casi tranne
   gli ultimi 500 del lato). Con `id_ricerca` lavora su una ricerca già fatta, senza rilanciare le celle 1–9. Il bot
-  (`bot/`, `python -m bot`) e la guida per la VM: `docs/103_PROPOSTA_BOT.md`, `docs/103_GUIDA_VM_BOT.md`.
+  (`bot/`, `python -m bot`) e la guida per la VM: `docs/103_PROPOSTA_BOT.md`, `docs/103_GUIDA_VM_BOT.md`. Dal 23/12
+  più bot sullo stesso conto, ognuno con capitale = saldo ÷ bot attivi: `docs/104_PROPOSTA_PIU_BOT.md`.
 - **7 La cassaforte** (`docs/94`, 13/12): accanto all'EV, solo da leggere, «costo pagato (%)» e «costo massimo (%)».
 - **Avvio** (`docs/94` voce 8): sul PC, l'avviso «In dati/ ci sono N file più recenti di quelli su Drive…» solo quando
   è vero; le altre righe sulla cartella dei dati restano nascoste.

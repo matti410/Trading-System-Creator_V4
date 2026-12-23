@@ -1,11 +1,11 @@
 # 104 · Proposta: più bot sullo stesso conto (capitale = saldo ÷ bot attivi)
 
 **Stato:** proposta del 23/12/2026 per l'incarico `docs/104_INCARICO_PIU_BOT.md` (§3). **Mattia ha deciso il 23/12: 1 A,
-2 A, 3 A** (§4), più un'aggiunta alla decisione 7 di `docs/103` (§1.3). Ramo `piu-bot`: per ora c'è solo lo script di
-prova di MT5 (`bot/prova_mt5.py`, §2.5); il resto si scrive dopo l'esito della prova sulla VM.
+2 A, 3 A** (§4), più un'aggiunta alla decisione 7 di `docs/103` (§1.3). La prova di MT5 sulla VM è andata bene (§2.5):
+**si usa un MT5 solo per tutti i bot**. Il codice è fatto sul ramo `piu-bot` (§6).
 
 **Indice:** §0 In breve · §1 Tre cose da sapere prima · §2 I sei punti dell'incarico · §3 I collaudi · §4 Decisioni di
-Mattia (23/12) · §5 Le ore
+Mattia (23/12) · §5 Le ore · §6 Fatto nel codice
 
 ---
 
@@ -18,8 +18,8 @@ Mattia (23/12) · §5 Le ore
 4. Tutto sta in un file nuovo (`bot/attivi.py`) e in poche righe di `bot/`. `engine/`, la cella 10 e il `bot.json` non
    cambiano.
 
-Tutte le voci dell'incarico si possono fare come sono scritte. Una sola non è ancora certa: **più programmi Python sullo
-stesso MT5** (§2.5). Va provata sul demo prima di scrivere il resto.
+Tutte le voci dell'incarico si possono fare come sono scritte. L'unica incerta, **più programmi Python sullo stesso
+MT5**, è stata provata sul demo ed è andata bene (§2.5).
 
 ---
 
@@ -84,7 +84,7 @@ minuto. n = i file con la data degli ultimi 5 minuti, il suo sempre compreso.
 - **Per contare si guarda solo la data del file, senza aprirlo.** Prova con 8 programmi che scrivono e contano insieme
   senza pause: 98.072 letture della data e 12.259 scritture, nessun errore. Aprendo i file, invece, Windows rifiuta il
   7% delle letture e il 9% delle scritture. I file si aprono solo all'avvio, per i magic, riprovando se serve. Una
-  scrittura rifiutata si riprova al giro dopo.
+  scrittura rifiutata si riprova subito per mezzo secondo, poi dopo un minuto (riga `[ERRORE]`).
 - **Chiusura regolare.** La guida dice di fermare il bot con la X della finestra, ma in quel caso Windows chiude Python
   senza fargli eseguire altro: provato, il file resta. Serve una piccola funzione che Windows chiama alla chiusura
   (`SetConsoleCtrlHandler`): provata, il file viene tolto. Con Ctrl+C o se il bot non parte, lo toglie il programma.
@@ -150,13 +150,17 @@ Quindi si prova, prima del resto.
 - Collegamento e ordini sono quelli del bot (`BrokerMT5`). Collaudo senza MT5: `test_prova_mt5.py`, con un MT5 finto e
   programmi veri separati.
 
-**Se non va, l'alternativa:** un'installazione di MT5 per bot, in cartelle diverse, tutte sullo stesso conto; ogni bot
+**L'esito (VM di Mattia, conto demo): VA BENE.** 40 ordini aperti e 40 chiusi, nessuna posizione rimasta, nessuna
+risposta mancata su 3.600, quinto programma collegato; un ordine dura 0,13 secondi di solito e 0,23 al massimo. **Si usa
+un MT5 solo per tutti i bot**; l'alternativa qui sotto non serve.
+
+**Se non fosse andata, l'alternativa:** un'installazione di MT5 per bot, in cartelle diverse, tutte sullo stesso conto; ogni bot
 ha il suo file delle credenziali con il suo `path=`. Nessun codice in più, ma più memoria e più passi sulla VM. Si prova
 con lo stesso script e decide Mattia.
 
-**Una correzione necessaria.** Se MT5 non risponde alla richiesta delle posizioni, oggi il bot legge «nessuna posizione»
-(`bot/broker_mt5.py`, `posizioni()`): potrebbe crederle chiuse e aprirne una seconda. Con più bot sullo stesso terminale
-una risposta mancata è più probabile. Diventa un errore, e la barra si rifà al giro dopo.
+**Una correzione necessaria.** Se MT5 non rispondeva alla richiesta delle posizioni, il bot leggeva «nessuna posizione»
+(`bot/broker_mt5.py`, `posizioni()`): poteva crederle chiuse e aprirne una seconda. Adesso è un errore, e la barra si
+rifà al giro dopo.
 
 **Il carico sulla VM.** Su questo PC un bot occupa almeno 150 MB di memoria e calcola in circa 0,4 secondi per simbolo a
 barra. Con 8 bot da 5 simboli sullo stesso timeframe sono circa 14 secondi di calcolo in tutto alla stessa barra: con 4
@@ -240,3 +244,26 @@ Tempo di Claude, quasi tutto per far girare i collaudi:
 | **totale** | **poco più di un'ora** |
 
 Tempo di Mattia: circa un quarto d'ora per la prova di MT5 sulla VM, più i tre bot su M1 lasciati girare qualche ora.
+
+---
+
+## §6 · Fatto nel codice (23/12, ramo `piu-bot`)
+
+Fatto come §2 e le decisioni del §4. `engine/`, la cella 10 e il `bot.json` non cambiano.
+
+- **Nuovo `bot/attivi.py`**: il file del bot, il conto dei bot attivi, il controllo dei magic e il lucchetto.
+- **`bot/ciclo.py`**: capitale = saldo ÷ n a ogni ingresso (`Bot._capitale`); il file si aggiorna nel giro; tolto con
+  Ctrl+C, con la X della finestra e se il bot non parte; decisione 7 con i collaudi esclusi (solo quelli nella cartella
+  principale del repo: un `test_*.py` dentro `engine/` conta ancora).
+- **`bot/registro.py`**: colonna `capitale_bot_usd`; un registro già cominciato tiene le sue colonne.
+- **`bot/broker_mt5.py`**: posizioni non lette = errore. **`bot/avvia_bot.bat`**: il campo `ATTIVI`.
+
+**Un dettaglio:** se un file non si riesce a scrivere per 5 minuti di fila, gli altri bot smettono di contarlo. Il log lo
+dice con una riga `[ERRORE]` al minuto.
+
+**Identità con un bot solo:** rispetto al codice di prima, ordini, lotti, trade, saldo e registro (senza la colonna nuova)
+identici al bit: 1.316 trade della cassaforte di collaudo (2.465 ordini) e 178 trade sintetici, ML compreso.
+
+**I collaudi del §3** sono i numeri 25–38 di `test_bot.py`: tre bot con avvii e fermate diverse, crash a 5 minuti, stesso
+magic, doppio avvio, chiusure, otto programmi veri insieme, log e registro, posizioni non lette.
+**Resta da fare sul demo, da Mattia:** due o tre bot veri per qualche ora (§3).
