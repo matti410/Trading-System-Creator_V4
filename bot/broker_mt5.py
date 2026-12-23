@@ -93,7 +93,10 @@ class BrokerMT5(Broker):
 
     def posizioni(self) -> list[Posizione]:
         out = []
-        for p in self.mt5.positions_get() or ():
+        tutte = self.mt5.positions_get()
+        if tutte is None:                               # MT5 non ha risposto: non vuol dire «nessuna posizione»
+            raise RuntimeError(f"MT5 non ha risposto alla richiesta delle posizioni ({self.mt5.last_error()})")
+        for p in tutte:
             if p.symbol not in self.interi:
                 continue
             out.append(Posizione(int(p.ticket), self.interi[p.symbol], 1 if p.type == self.mt5.POSITION_TYPE_BUY else -1,

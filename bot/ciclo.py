@@ -1,7 +1,8 @@
 """
 Il ciclo del bot (docs/103 §4).
 
-    bot = Bot(esp, broker, log)       # esp = bot.esportazione.leggi(cartella), broker = BrokerMT5 o BrokerFinto
+    bot = Bot(esp, broker, log, attivi)   # esp = bot.esportazione.leggi(cartella), broker = BrokerMT5 o BrokerFinto,
+                                      # attivi = bot.attivi.Attivi (i bot sullo stesso conto)
     bot.avvio()                       # stato dalle posizioni aperte, casi ML recuperati, posizioni scadute chiuse
     bot.giro()                        # ogni secondo: per ogni simbolo con una barra nuova, barra_nuova(simbolo, t)
 
@@ -11,8 +12,12 @@ calcola i segnali di j con le funzioni della ricerca (bot/segnali.py), chiude le
 quelle dei segnali con i lotti del MM e lo stop di emergenza sull'ordine, scrive il registro dei trade arrivati a N
 barre. Una volta a ogni barra, mai a intervalli fissi.
 
-Il codice (decisione 7 di Mattia, 19/12): il bot non parte se, rispetto al commit dell'esportazione, è cambiato
-qualcosa fuori da bot/, docs/ e dai file .ipynb (git diff, modifiche non salvate comprese).
+Più bot sullo stesso conto (docs/104): a ogni ingresso i lotti e il tetto della leva si calcolano sul capitale del bot =
+saldo del conto ÷ bot attivi, riletti in quel momento. Le posizioni già aperte non si ridimensionano.
+
+Il codice (decisione 7 di Mattia, 19/12 e 23/12): il bot non parte se, rispetto al commit dell'esportazione, è cambiato
+qualcosa fuori da bot/, docs/, dai file .ipynb e dai collaudi (test_*.py e suite_rapida.py); git diff, modifiche non
+salvate comprese.
 
 Un ingresso non avviene solo se il lotto è sotto il minimo, se il margine libero non basta o se il broker rifiuta
 l'ordine 3 volte nella stessa barra (decisione 6): riga [SKIP] nel log e riga nel registro (§6).
@@ -38,6 +43,7 @@ from engine.profili import imposta_mercato, specifiche
 
 from . import lotti as lotti_mod
 from . import registro
+from .attivi import Attivi
 from .decisioni import Apri, Chiudi, PosizioneBot, barre_da, decidi
 from .segnali import Calcolo, FinestraML, inizio_finestra, pezzo_cambio, segnale, simbolo_del_cambio
 
@@ -47,7 +53,9 @@ FILE_ATTESA = "registro_in_attesa.json"
 FILE_CASI = "casi_ml.csv"
 COLONNE_CASI = ["data", "simbolo", "trigger", "lato", "probabilita"]
 TENERE_CASI = 4 * 500                    # i casi ML tenuti in memoria (ne bastano 500 per il percentile)
-ESCLUSI = ("bot", "docs")                # decisione 7: cartelle che possono cambiare
+# decisione 7: quello che può cambiare senza fermare il bot (percorsi di git)
+ESCLUSI = (":(exclude)bot", ":(exclude)docs", ":(exclude)*.ipynb", ":(exclude,glob)test_*.py",
+           ":(exclude)suite_rapida.py")
 
 
 # ------------------------------------------------------------------ il log
@@ -80,13 +88,12 @@ class CodiceDiverso(RuntimeError):
 
 
 def file_cambiati(commit: str, radice: str = RADICE) -> list[str]:
-    """I file del repo cambiati rispetto a `commit` fuori da bot/, docs/ e dai .ipynb, modifiche non salvate comprese
-    (git diff <commit>). Si ferma se git non c'è o non conosce il commit."""
+    """I file del repo cambiati rispetto a `commit` fuori da bot/, docs/, dai .ipynb e dai collaudi (ESCLUSI), modifiche
+    non salvate comprese (git diff <commit>). Si ferma se git non c'è o non conosce il commit."""
     if not commit or commit == "sconosciuto":
         raise CodiceDiverso("l'esportazione non dice il commit del codice (la cella 10 girava senza git): "
                             "rifai l'esportazione da una copia del repo con git.")
-    comando = ["git", "diff", "--name-only", commit, "--", ".", *[f":(exclude){c}" for c in ESCLUSI],
-               ":(exclude)*.ipynb"]
+    comando = ["git", "diff", "--name-only", commit, "--", ".", *ESCLUSI]
     try:
         r = subprocess.run(comando, cwd=radice, capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError) as e:
@@ -102,13 +109,14 @@ def controlla_codice(commit: str, radice: str = RADICE) -> None:
     if cambiati:
         elenco = ", ".join(cambiati[:20]) + (f" e altri {len(cambiati) - 20}" if len(cambiati) > 20 else "")
         raise CodiceDiverso(f"rispetto al commit {commit} dell'esportazione sono cambiati {len(cambiati)} file fuori da "
-                            f"bot/, docs/ e dai notebook: {elenco}. Il bot non parte: porta il repo a quel commit "
+                            f"bot/, docs/, dai notebook e dai collaudi: {elenco}. Il bot non parte: porta il repo a quel "
+                            f"commit "
                             f"(«git checkout {commit}», guida docs/103_GUIDA_VM_BOT.md) o rifai l'esportazione.")
 
 
 def avviso_non_salvati(radice: str = RADICE) -> str | None:
-    """La cella 10: l'avviso se sul PC ci sono modifiche non salvate (non in un commit) fuori da bot/, docs/ e dai
-    notebook, con la regola della decisione 7; None se non ce ne sono (o se git non risponde)."""
+    """La cella 10: l'avviso se sul PC ci sono modifiche non salvate (non in un commit) fuori da bot/, docs/, dai
+    notebook e dai collaudi, con la regola della decisione 7; None se non ce ne sono (o se git non risponde)."""
     try:
         cambiati = file_cambiati("HEAD", radice)
     except CodiceDiverso:
@@ -116,7 +124,8 @@ def avviso_non_salvati(radice: str = RADICE) -> str | None:
     if not cambiati:
         return None
     elenco = ", ".join(cambiati[:20]) + (f" e altri {len(cambiati) - 20}" if len(cambiati) > 20 else "")
-    return (f"Sul PC ci sono modifiche non salvate in un commit fuori da bot/, docs/ e dai notebook: {elenco}. "
+    return (f"Sul PC ci sono modifiche non salvate in un commit fuori da bot/, docs/, dai notebook e dai collaudi: "
+            f"{elenco}. "
             "L'esportazione porta il commit di adesso, ma è stata calcolata con il codice modificato: sulla VM, al "
             "commit, il bot può dare segnali diversi. Salva le modifiche in un commit (o annullale) e rifai "
             "l'esportazione.")
@@ -151,11 +160,11 @@ def _p(x: float) -> str:
 
 # ------------------------------------------------------------------ il bot
 class Bot:
-    """Vedi la testa del file. `calcolo` = la funzione (simbolo, t_k) -> Calcolo; None = la finestra scaricata dal
+    """Vedi la testa del file. `attivi` = i bot attivi sullo stesso conto (bot/attivi.py). `calcolo` = la funzione (simbolo, t_k) -> Calcolo; None = la finestra scaricata dal
     broker a ogni barra (il bot vero). I collaudi la cambiano (bot/collaudo.py)."""
 
-    def __init__(self, esp, broker, log: Log, calcolo=None, controlla=True):
-        self.esp, self.broker, self.log = esp, broker, log
+    def __init__(self, esp, broker, log: Log, attivi: Attivi, calcolo=None, controlla=True):
+        self.esp, self.broker, self.log, self.attivi = esp, broker, log, attivi
         self.cartella = esp.cartella
         self.calcolo = calcolo or self._calcolo_finestra
         self.controlla = controlla
@@ -186,6 +195,14 @@ class Bot:
         with open(self._f(FILE_ATTESA), encoding="utf-8") as f:
             dati = json.load(f)
         return [{**a, "barra_ingresso": pd.Timestamp(a["barra_ingresso"])} for a in dati]
+
+    # ------------------------------------------------------------ il capitale del bot
+    def _capitale(self) -> tuple[float, str]:
+        """(capitale del bot, il testo per il log): saldo del conto ÷ bot attivi, letti adesso (docs/104 §2.2)."""
+        saldo, nomi = self.broker.saldo(), self.attivi.nomi()
+        capitale = saldo / len(nomi)
+        return capitale, (f"saldo {saldo:.2f} $, {len(nomi)} bot {'attivo' if len(nomi) == 1 else 'attivi'}, capitale "
+                          f"del bot {capitale:.2f} $")
 
     # ------------------------------------------------------------ la finestra
     def _barre_fino_a(self, simbolo: str, t_k, barre_prima: int | None) -> pd.DataFrame:
@@ -245,11 +262,13 @@ class Bot:
         if self.controlla:
             controlla_codice(esp.commit)
         imposta_mercato(esp.profilo)
+        self.attivi.aggiorna()
         log("STATO", f"bot al commit {commit_qui()}, esportazione {os.path.basename(esp.cartella)} (ricerca "
                      f"{esp.dati['id_ricerca']}, commit {esp.commit})")
         log("STATO", f"simboli: {', '.join(esp.mt5[m] for m in esp.simboli)} · timeframe {esp.timeframe} · rischio "
-                     f"{_p(esp.rischio)} del saldo a trade ({esp.modello_mm}) · finestra "
+                     f"{_p(esp.rischio)} del capitale del bot a trade ({esp.modello_mm}) · finestra "
                      f"{'storico intero' if esp.finestra is None else f'{esp.finestra} barre'}")
+        log("STATO", f"{self._capitale()[1]} (attivi: {', '.join(self.attivi.nomi())})")
         for sb in esp.strategie:
             log("STATO", f"strategia {sb.numero} · magic {sb.magic} · {'long' if sb.lato == 1 else 'short'} · "
                          f"{sb.durata} barre · {sb.regole}")
@@ -386,6 +405,10 @@ class Bot:
         for m in self.esp.simboli:
             nome = self.esp.mt5[m]
             try:
+                self.attivi.aggiorna()
+            except OSError as e:
+                self.log("ERRORE", f"file dei bot attivi non scritto ({e}); si riprova fra un minuto")
+            try:
                 t = self.broker.ora_ultima_barra(m)
             except Exception as e:                     # il broker non risponde: si riprova al giro dopo
                 self.log("ERRORE", f"{nome}: ora dell'ultima barra non letta ({e})")
@@ -507,25 +530,27 @@ class Bot:
             return
         gia = next((p for p in self._mie(simbolo) if p.magic == sb.magic
                     and leggi_commento(p.commento) == (sb.numero, t_k)), None)
-        saldo = self.broker.saldo()
+        capitale, conto = self._capitale()
         aperto = float(sum(self.nozionale.values()))
-        lt, esito, d = lotti_mod.lotti(saldo, self.esp.rischio, s, self.spec[simbolo], self.esp.modello_mm,
+        lt, esito, d = lotti_mod.lotti(capitale, self.esp.rischio, s, self.spec[simbolo], self.esp.modello_mm,
                                        self.esp.leva[simbolo], aperto)
         bid, ask = self.broker.prezzo(simbolo)
         spread = (ask - bid) / ((ask + bid) / 2.0) if ask and bid else None
         att = {"numero": sb.numero, "simbolo": simbolo, "barra_ingresso": pd.Timestamp(t_k), "ticket": None,
-               "esito": esito, "spread_ordine_pct": None if spread is None else spread * 100.0, "lotti": lt}
+               "esito": esito, "spread_ordine_pct": None if spread is None else spread * 100.0, "lotti": lt,
+               "capitale": capitale}
         if gia is not None:
             pb = self._da_posizione(gia)
             self.note[pb.ticket] = pb
             self.nozionale[pb.ticket] = pb.lotti * d["nozionale_lotto"]
-            self.attesa.append({**att, "ticket": pb.ticket, "lotti": pb.lotti, "spread_ordine_pct": None})
+            self.attesa.append({**att, "ticket": pb.ticket, "lotti": pb.lotti, "spread_ordine_pct": None,
+                                "capitale": None})
             self._salva_attesa()
             self.log("STATO", f"strategia {sb.numero} · {nome}: l'ingresso di questa barra c'è già (ticket "
                               f"{pb.ticket}), non si rifà")
             return
         if lotti_mod.saltato(esito):
-            self.log("SKIP", f"strategia {sb.numero} · {nome}: {esito} (saldo {saldo:.2f}, rischio "
+            self.log("SKIP", f"strategia {sb.numero} · {nome}: {esito} ({conto}, rischio "
                              f"{d['rischio_pips']:.1f} pips, lotti {lt})")
             self.attesa.append(att)
             self._salva_attesa()
@@ -533,7 +558,8 @@ class Bot:
         serve, libero = self.broker.margine(simbolo, sb.lato, lt), self.broker.margine_libero()
         if serve > libero:
             att["esito"] = "saltato: margine libero insufficiente"
-            self.log("SKIP", f"strategia {sb.numero} · {nome}: margine {serve:.2f} oltre il libero {libero:.2f}")
+            self.log("SKIP", f"strategia {sb.numero} · {nome}: margine {serve:.2f} oltre il libero {libero:.2f} "
+                             f"({conto})")
             self.attesa.append(att)
             self._salva_attesa()
             return
@@ -546,7 +572,8 @@ class Bot:
                                f"{TENTATIVI_ORDINE} ({e.messaggio})")
         if not e.ok:
             att["esito"] = "saltato: ordine rifiutato dal broker"
-            self.log("SKIP", f"strategia {sb.numero} · {nome}: ordine rifiutato {TENTATIVI_ORDINE} volte")
+            self.log("SKIP", f"strategia {sb.numero} · {nome}: ordine rifiutato {TENTATIVI_ORDINE} volte "
+                             f"({conto})")
             self.attesa.append(att)
             self._salva_attesa()
             return
@@ -557,7 +584,8 @@ class Bot:
         self.attesa.append(att)
         self._salva_attesa()
         self.log("ENTRY", f"strategia {sb.numero} · {nome} · {'long' if sb.lato == 1 else 'short'} {lt} lotti a "
-                          f"{e.prezzo} · stop {e.stop} ({_p(s.frazione_stop)}) · ticket {e.ticket} · {esito}")
+                          f"{e.prezzo} · stop {e.stop} ({_p(s.frazione_stop)}) · ticket {e.ticket} · {esito} · "
+                          f"{conto}")
 
     def _registra(self, calc: Calcolo, simbolo: str, k: int) -> None:
         """Le righe del registro dei trade del simbolo arrivati a N barre (k − e ≥ N) e già chiusi. Un trade esce
@@ -580,7 +608,7 @@ class Bot:
                 if a["ticket"] is not None and ch is None:
                     continue                              # il broker non ha ancora i deal: alla prossima barra
                 riga = registro.riga_trade(sb, simbolo, teo, ch, float(self.spec[simbolo]["contratto"]), a["esito"],
-                                           a["spread_ordine_pct"], a["lotti"], a["ticket"])
+                                           a["spread_ordine_pct"], a["lotti"], a["ticket"], a.get("capitale"))
                 registro.aggiungi(self._f(registro.FILE), riga)
                 self.attesa.remove(a)
                 scritte += 1
@@ -591,26 +619,51 @@ class Bot:
                 self._salva_attesa()
 
 
-def avvia(cartella: str, credenziali: str) -> None:
-    """Il bot vero: legge l'esportazione e le credenziali, apre MT5, poi un giro al secondo."""
+_GESTORI = []                                          # i gestori di Windows restano vivi quanto il programma
+
+
+def alla_chiusura(azione) -> None:
+    """`azione()` quando si chiude la finestra con la X: Windows chiude Python senza fargli eseguire altro, tranne
+    questa funzione. Ctrl+C (evento 0) non passa di qui: lo gestisce `avvia`."""
+    import ctypes
+
+    @ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)
+    def gestore(evento):
+        if evento != 0:
+            azione()
+        return 0
+
+    _GESTORI.append(gestore)
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(gestore, 1)
+
+
+def avvia(cartella: str, credenziali: str, cartella_attivi: str) -> None:
+    """Il bot vero: legge l'esportazione e le credenziali, entra fra i bot attivi, apre MT5, poi un giro al secondo."""
     from .broker_mt5 import BrokerMT5, leggi_credenziali
     from .esportazione import leggi
     esp = leggi(cartella)
     log = Log(cartella)
+    attivi = Attivi(cartella_attivi, esp)
     try:
-        if esp.profilo["mercato"]["dati"]["valore"][:3].upper() != "MT5":
-            raise RuntimeError(f"il profilo {esp.profilo['profilo']} non è di MetaTrader 5: il broker per questo "
-                               "profilo non c'è ancora.")
-        broker = BrokerMT5(leggi_credenziali(credenziali), esp, log)
-        bot = Bot(esp, broker, log)
-        bot.avvio()
-    except Exception as e:
-        log("ERRORE", f"il bot non parte: {e}")
-        sys.exit(1)
-    log("LOOP", "giro ogni secondo: si lavora a ogni barra nuova di un simbolo")
-    while True:
         try:
-            bot.giro()
-        except Exception as e:                         # mai fermarsi per un errore di una barra
-            log("ERRORE", f"{type(e).__name__}: {e}")
-        time.sleep(1.0)
+            if esp.profilo["mercato"]["dati"]["valore"][:3].upper() != "MT5":
+                raise RuntimeError(f"il profilo {esp.profilo['profilo']} non è di MetaTrader 5: il broker per questo "
+                                   "profilo non c'è ancora.")
+            alla_chiusura(attivi.esci)
+            attivi.entra()
+            bot = Bot(esp, BrokerMT5(leggi_credenziali(credenziali), esp, log), log, attivi)
+            bot.avvio()
+        except Exception as e:
+            log("ERRORE", f"il bot non parte: {e}")
+            sys.exit(1)
+        log("LOOP", "giro ogni secondo: si lavora a ogni barra nuova di un simbolo")
+        while True:
+            try:
+                bot.giro()
+            except Exception as e:                     # mai fermarsi per un errore di una barra
+                log("ERRORE", f"{type(e).__name__}: {e}")
+            time.sleep(1.0)
+    except KeyboardInterrupt:
+        log("STATO", "bot fermato con Ctrl+C: le posizioni aperte e i loro stop restano sul broker")
+    finally:
+        attivi.esci()

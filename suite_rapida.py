@@ -78,7 +78,7 @@ DURATE = {
     "test_vetrina_fabbrica": 60, "test_notebook_fabbrica": 80, "test_generatore": 240,
     "test_lab_trigger_generati": 185, "test_fabbrica_monete": 220,
     "test_flusso": 10, "test_profili": 5, "test_compila_profilo": 5, "test_dati_mt5": 10, "test_costi_cfd": 5,
-    "test_bot": 100
+    "test_bot": 160, "test_prova_mt5": 27
 }
 INSIEME = 3          # suite che girano insieme, nella rapida e nella completa
 RISULTATO = re.compile(r"RISULTATO:\s*(\d+)\s*/\s*(\d+)")
