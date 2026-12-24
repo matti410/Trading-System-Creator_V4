@@ -25,10 +25,10 @@ Il portafoglio e la durata (docs/89 §3 passi 4–7). La ricerca prova solo i tr
 Passo 1 (P4). Sul solo pezzo di ricerca, una teoria alla volta: la griglia completa (con la config dalla versione 8,
 un punto). L'obiettivo è il t netto; la condizione di qualità 1 decide: la teoria è tenuta se la sua strategia passa
 e vale il suo t. C2 (docs/82 §11.4): il passo 1 si fa in due turni. Turno 1: le teorie T+U e T+F+U (passo_1.jsonl,
-fase «passo_1»). Turno 2: alle `teorie_turno_2` teorie T+F tenute con il t più alto (i due lati insieme, a parità
-l'id più piccolo) si aggiunge un secondo filtro, tutti quelli compatibili (turno_2.jsonl, fase «passo_1_turno_2»).
-All'altopiano vanno le `teorie_passo_2` teorie tenute dei due turni insieme con il t più alto (a parità, l'id più
-piccolo).
+fase «passo_1»). Turno 2: a `teorie_turno_2` teorie T+F tenute si aggiunge un secondo filtro, tutti quelli compatibili
+(turno_2.jsonl, fase «passo_1_turno_2»). All'altopiano vanno `teorie_passo_2` teorie tenute dei due turni insieme. Nei
+due punti la scelta è la stessa (posti_per_lato, docs/105): prima le migliori di ogni lato, metà dei posti per uno; i
+posti rimasti liberi vanno alle migliori rimaste, di qualunque lato (migliori = t più alto, a parità l'id più piccolo).
 
 Passo 2, l'altopiano (P5, docs/82 §16.2). Le candidate sono le strategie della teoria che passano la condizione 1, dalla
 migliore, fino a `candidati_max`. Per ognuna si provano i vicini, un numero alla volta (vicini: durata ±15% alla barra
@@ -643,6 +643,19 @@ def massimo_turno_2(config: dict, teorie_tf: int, filtri_lato_max: int) -> int:
     return min(config["budget"]["teorie_turno_2"], teorie_tf) * max(filtri_lato_max - 1, 0)
 
 
+def posti_per_lato(righe: list[dict], posti: int) -> list[dict]:
+    """
+    Le teorie che prendono i `posti` del turno 2 e dell'altopiano (docs/105): prima le migliori `posti` // 2 di ogni
+    lato; i posti rimasti liberi vanno alle migliori rimaste, di qualunque lato. `righe` = le teorie tenute, già
+    ordinate dalla migliore (t decrescente, poi id); le scelte escono nello stesso ordine.
+    """
+    lati = [r["teoria"].split("|")[0] for r in righe]          # «L» o «S», l'inizio dell'id della teoria
+    prime = [i for lato in ("L", "S") for i in [k for k, x in enumerate(lati) if x == lato][: posti // 2]]
+    gia = set(prime)
+    altre = [i for i in range(len(righe)) if i not in gia]
+    return [righe[i] for i in sorted(prime + altre[: posti - len(prime)])]
+
+
 def prepara(config: dict, pezzi, cartella_dati) -> Preparazione:
     """
     Sul solo pezzo di ricerca di ogni moneta: lo studio (valori degeneri e classifica, riletti dalla cartella della
@@ -872,7 +885,7 @@ def lancia(config: dict, cartella_dati, *, ferma_dopo: int | None = None, verbos
         t0 = time.perf_counter()
         tf = sorted((r for r in ris_1 if r["migliore"] is not None and len(per_id[r["teoria"]].filtri) == 1),
                     key=lambda r: (-r["t"], r["teoria"]))
-        scelte = [per_id[r["teoria"]] for r in tf[: config["budget"]["teorie_turno_2"]]]
+        scelte = [per_id[r["teoria"]] for r in posti_per_lato(tf, config["budget"]["teorie_turno_2"])]
         teorie_2 = teorie_turno_2(scelte, config, prep.blocchi, prep.tenuti)
         per_id.update({t.id: t for t in teorie_2})
         stato("turno_2", fatte_turno_1=len(ris_1), teorie_turno_2=len(teorie_2))
@@ -885,7 +898,7 @@ def lancia(config: dict, cartella_dati, *, ferma_dopo: int | None = None, verbos
 
         # ---------------------------------------------------------- passo 2: l'altopiano, dalle teorie dei due turni
         tenute = sorted((r for r in ris_1 + ris_t2 if r["migliore"] is not None), key=lambda r: (-r["t"], r["teoria"]))
-        al_passo_2 = [r["teoria"] for r in tenute[: config["budget"]["teorie_passo_2"]]]
+        al_passo_2 = [r["teoria"] for r in posti_per_lato(tenute, config["budget"]["teorie_passo_2"])]
         stato("passo_2", fatte_turno_1=len(ris_1), fatte_turno_2=len(ris_t2), al_passo_2=len(al_passo_2))
         t0 = time.perf_counter()
         righe_1 = {r["teoria"]: r["prove"] for r in ris_1 + ris_t2}
