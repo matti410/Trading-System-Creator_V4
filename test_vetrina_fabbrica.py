@@ -1183,9 +1183,13 @@ def _foto_celle(radice):
           "nessun «bp» nelle tabelle; il .json ha ancora i campi in bp", trovate and all(trovate)
           and "_bp |" not in md and "(bp)" not in md and "ev_bp" in js["esiti"][0],
           f"{sum(trovate)}/{len(trovate)} righe")
+    # dal 24/12 (incarico 106) la config dice catalogo_generato 2: cambia la sua impronta, e con lei l'id della ricerca
+    vecchia, nuova = (json.loads(next(v for k, v in x["schede"].items() if k.endswith(".json")))["impronta_config"].encode()
+                      for x in (foto, oggi))
+    foto_schede = {k: v.replace(vecchia, nuova).replace(vecchia[:12], nuova[:12]) for k, v in foto["schede"].items()}
     check("V5. la cella 9 dopo la 8 con un numero solo: le stesse schede (.md e .json) della foto, byte per byte "
-          "(tranne il commit del software, che cambia a ogni commit)",
-          _senza_commit(oggi["schede"]) == _senza_commit(foto["schede"]), f"{len(oggi['schede'])} file")
+          "(tranne il commit del software, che cambia a ogni commit, e l'impronta della config)",
+          _senza_commit(oggi["schede"]) == _senza_commit(foto_schede), f"{len(oggi['schede'])} file")
     cella_5 = oggi["cella_5"].drop(columns=["simili"], errors="ignore")
     check("V6. la tabella della cella 5: le stesse righe, gli stessi numeri e gli stessi valori della foto",
           uguali_profondo(cella_5, foto["cella_5"]), f"{len(cella_5)} righe")

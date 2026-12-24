@@ -91,7 +91,8 @@ Da ogni indicatore nascono trigger con regole fisse, uguali per tutti. Un evento
 - Con 7 livelli × 2 versi × 2 lati nascono fino a **28 trigger per indicatore**. Lo «zero» vale solo per gli indicatori
   con segno.
 - **I percentili sono mobili**, calcolati sulle ultime **500 barre**, barra esclusa. Così il trigger
-  non dipende da come si taglia il train: è identico nel ML, nella fabbrica, dal vivo e in Pine.
+  non dipende da come si taglia il train: è identico nel ML, nella fabbrica, dal vivo e in Pine. (24/12, incarico 106:
+  contano i valori che ci sono, se sono almeno 250; il primo percentile arriva 500 barre dopo il primo valore.)
 - **Scatta solo la prima barra** in cui la condizione diventa vera (la funzione `_evento` già usata nel catalogo).
 - Ogni trigger passa i controlli che V4 ha già: `verifica_lookahead` (non guarda il futuro) e
   `verifica_degenerazione` (non scatta sempre o mai).
@@ -176,7 +177,8 @@ Codice in `engine/generatore/` (ricette.py, trigger.py, catalogo.py), test in `t
   rango = quota della finestra (barra compresa) sotto il valore, pari a metà; ÷ dà NaN dove il denominatore è zero;
   v = Volume / mediana delle ultime 50 barre (barra compresa); pos = 0,5 e corpo = 0 se High = Low;
 - **attraversare**: sopra il livello sulla barra e sotto o uguale sulla barra prima (verso il basso al contrario),
-  poi `_evento`. I percentili vogliono tutte le 500 barre prima valide;
+  poi `_evento`. I percentili vogliono tutte le 500 barre prima valide (dal 24/12,
+  incarico 106, catalogo versione 2: almeno 250 valori su 500, e 10 su 20 per MEDIA20);
 - **nomi**: `G0001_P25_SU` (long), `G0001_SHORT_P25_SU` (short); livelli ZERO, MEDIA20, P10–P90; versi SU, GIU;
 - **famiglia dichiarata**, dagli ingredienti di prezzo: «volume-pressione» (r, sv, corpo, pos: la direzione della
   barra, tipo OBV, MFI, Chaikin), «volume-conferma» (ar, rng: sforzo e risultato), «volume-momento» (tp); più

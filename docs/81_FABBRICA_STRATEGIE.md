@@ -58,6 +58,8 @@ e indicatore TradingView sono fuori da questo incarico.
   insieme: gli eventi e il guadagno medio prima dei costi a H teorico barre, in ATR con la % accanto (i bp nei file); il costo medio
   (commissione e spread) accanto, solo da leggere. Per lato, dal più alto. Ogni trigger e lato misurato è una
   prova nel conto. Accanto a ogni riga, da leggere: quante barre ha in comune con il trigger più simile fra quelli sopra.
+- **Livelli dei trigger generati (24/12, incarico 106):** percentili e media dell'indicatore si calcolano sui valori che ci
+  sono, se sono almeno la metà della finestra (250 barre su 500, 10 su 20); una barra senza valore non dà un evento.
 - **Portafoglio (08/12):** i primi trigger sopra zero della classifica, per lato; Mattia scrive quanti (0 = il lato non
   si usa). Sono i soli trigger della ricerca; i loro nomi stanno nella config.
 - **Curva dell'orizzonte (08/12):** per lato, il guadagno medio prima dei costi di tutti gli eventi del portafoglio,
@@ -83,7 +85,7 @@ e indicatore TradingView sono fuori da questo incarico.
   turno 2 aggiunge un secondo filtro alle 150 migliori teorie con un filtro: 75 long e 75 short; se un lato ne ha meno,
   i posti liberi vanno all'altro (24/12, `docs/105`). All'altopiano i 150 posti si dividono allo stesso modo.
 - **Condizione di qualità:** regole sì/no che una strategia deve passare (trade minimi, drawdown, peso massimo di un
-  singolo trade, costi inclusi).
+  singolo trade, costi inclusi). I trade minimi sono 50 in ricerca e 30 in selezione (24/12).
 - **Budget:** il numero massimo di strategie provate. Ogni strategia provata è una **prova**.
 - **Cassaforte:** l'ultimo pezzo di dati dell'asset, mai usato per costruire le strategie. Ogni strategia ci entra
   quante volte si vuole (10/11); ogni ingresso è registrato, solo come annotazione da leggere.

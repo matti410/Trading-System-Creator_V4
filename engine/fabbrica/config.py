@@ -55,6 +55,9 @@ La config della fabbrica (docs/82 P2 e §6, lavoro L3a).
 - Dal 24/12 (docs/105) i posti di `teorie_turno_2` e `teorie_passo_2` sono divisi fra i due lati: metà ai migliori di
   ogni lato, i posti liberi ai migliori rimasti (ricerca.posti_per_lato). I due campi restano i posti in tutto, 150:
   versione e budget_massimo non cambiano.
+- Dal 24/12 (incarico 106) `classifica.catalogo_generato` vale 2: i livelli dei trigger generati si calcolano sui valori
+  che ci sono (generatore/trigger.py). Le classifiche e le ricerche con il catalogo 1 restano su disco e non si riaprono.
+- Dal 24/12 («pochi ma buoni») i trade minimi sono 50 in ricerca (`qualita_1`) e 30 in selezione (`qualita_2`).
 """
 from __future__ import annotations
 
@@ -554,13 +557,13 @@ def config_standard(monete, timeframe: str = "M15", seme: int = 0, processi: int
         "confini": dict(CONFINI_STANDARD if confini is None else confini),
         "lati": lati,
         "blocchi": blocchi,
-        "classifica": {"orizzonte": int(orizzonte), "min_eventi": MIN_EVENTI, "catalogo_generato": 1},
+        "classifica": {"orizzonte": int(orizzonte), "min_eventi": MIN_EVENTI, "catalogo_generato": 2},
         "portafoglio": {"long": list((portafoglio or {}).get("long", [])),
                         "short": list((portafoglio or {}).get("short", []))},
         "durata": {"long": int((durata or {}).get("long", orizzonte)), "short": int((durata or {}).get("short", orizzonte))},
         "modelli": [{"trigger": 1, "filtri": [0, 2], "uscite": 1}],
-        "qualita_1": {"trade_min": 100, "ev_min": 0, "peso_max": 0.10, "totale_su_dd_min": 1.0},
-        "qualita_2": {"trade_min": 50, "peso_max": 0.15, "totale_su_dd_min": 0.5},
+        "qualita_1": {"trade_min": 50, "ev_min": 0, "peso_max": 0.10, "totale_su_dd_min": 1.0},
+        "qualita_2": {"trade_min": 30, "peso_max": 0.15, "totale_su_dd_min": 0.5},
         "altopiano": {"variazione_ore": 0.15, "spostamento_min_barre": 1, "mediana_min": 0.7, "peggiore_min": 0.4,
                       "candidati_max": 3, "prove_max": 60},
         "budget": {"totale": 0, "teorie_turno_2": 150, "teorie_passo_2": 150},

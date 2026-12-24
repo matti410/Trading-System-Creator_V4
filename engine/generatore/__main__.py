@@ -1,7 +1,7 @@
 """
 Crea il catalogo generato (docs/83 §6).
 
-    python -m engine.generatore --n 80              le prime 80 ricette diverse -> dati_catalogo/generati_v1.json
+    python -m engine.generatore --n 80              le prime 80 ricette diverse -> dati_catalogo/generati_v2.json
     python -m engine.generatore --n 80 --esempi 10  e mostra 10 ricette leggibili
     python -m engine.generatore --elenco            ricette e nomi dei trigger del catalogo salvato (per il Lab)
 
