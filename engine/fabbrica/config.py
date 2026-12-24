@@ -52,6 +52,9 @@ La config della fabbrica (docs/82 P2 e §6, lavoro L3a).
   senza volume comprato a mercato i 10 filtri di flusso escono con il motivo del profilo. La giornata è del profilo:
   inizio e fine dei pezzi cadono a un inizio di giornata (crypto la mezzanotte UTC, come prima; CFD le 17:00 di New
   York), con livelli.prima_giornata e livelli.ultima_giornata. Sul crypto stessa config, stessa impronta.
+- Dal 24/12 (docs/105) i posti di `teorie_turno_2` e `teorie_passo_2` sono divisi fra i due lati: metà ai migliori di
+  ogni lato, i posti liberi ai migliori rimasti (ricerca.posti_per_lato). I due campi restano i posti in tutto, 150:
+  versione e budget_massimo non cambiano.
 """
 from __future__ import annotations
 

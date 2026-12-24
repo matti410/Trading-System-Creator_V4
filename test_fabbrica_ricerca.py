@@ -120,6 +120,16 @@ def _in_ordine(righe, quante, solo_passano=False):
     return [r for _, r in scelte[:quante]]
 
 
+def _posti_a_mano(righe, posti):
+    """(docs/105) La regola dei posti rifatta a mano: metà a ogni lato, i posti liberi ai migliori rimasti."""
+    ordine = sorted(righe, key=lambda r: (-r["t"], r["teoria"]))
+    scelte = [r for lato in "LS" for r in [x for x in ordine if x["teoria"][0] == lato][: posti // 2]]
+    for r in ordine:
+        if len(scelte) < posti and r not in scelte:
+            scelte.append(r)
+    return sorted(scelte, key=lambda r: (-r["t"], r["teoria"]))
+
+
 def esegui() -> int:
     ESITI = []
     t0 = time.perf_counter()
@@ -266,19 +276,21 @@ def esegui() -> int:
         tf = sorted((r for r in r1 if r["migliore"] and r["teoria"].split("|")[2] not in ("-",)),
                     key=lambda r: (-r["t"], r["teoria"]))
         attese_t2 = []
-        for r in tf[:3]:
+        for r in _posti_a_mano(tf, 3):
             lato, trig, f1, u = r["teoria"].split("|")
             for f2 in ("F3_VOLUME_ABOVE_AVG", "ADX", "ATR_RELATIVO"):
                 if f2 != f1 and {f1, f2} != {"ADX", "ATR_RELATIVO"}:
                     filtri = [x for x in ("F3_VOLUME_ABOVE_AVG", "ADX", "ATR_RELATIVO") if x in (f1, f2)]
                     attese_t2.append(f"{lato}|{trig}|{'+'.join(filtri)}|{u}")
         attese_t2 = list(dict.fromkeys(attese_t2))
-        check("16. turno 2: le 3 teorie T+F tenute con il t più alto (i due lati insieme), ognuna con tutti i secondi filtri "
-              "compatibili, mai ADX con ATR relativo, i doppi tolti", [r["teoria"] for r in rt2] == attese_t2
+        check("16. turno 2: 3 teorie T+F tenute (la migliore di ogni lato, poi la migliore rimasta), ognuna con tutti i secondi "
+              "filtri compatibili, mai ADX con ATR relativo, i doppi tolti", [r["teoria"] for r in rt2] == attese_t2
               and len(tf) > 3, f"{[r['teoria'] for r in rt2]}")
         tenute = sorted((r for r in r1 + rt2 if r["migliore"]), key=lambda r: (-r["t"], r["teoria"]))
-        check("17. all'altopiano le 4 teorie tenute dei due turni con il t più alto della migliore che passa la condizione 1",
-              [r["teoria"] for r in r2] == [r["teoria"] for r in tenute[:4]]
+        check("17. all'altopiano 4 teorie tenute dei due turni: le 2 migliori long e le 2 migliori short (docs/105)",
+              [r["teoria"] for r in r2] == [r["teoria"] for r in _posti_a_mano(tenute, 4)]
+              and [r["teoria"][0] for r in r2].count("L") == 2
+              and [r["teoria"] for r in r2] != [r["teoria"] for r in tenute[:4]]
               and all(next(p for p in r["prove"] if p["id"] == r["migliore"])["passa"] for r in tenute),
               f"{[r['teoria'] for r in r2]}")
         bene = True
@@ -501,6 +513,9 @@ def esegui() -> int:
         # ------------------------------------------------------------------ §12 e §16: i valori standard
         n = _valori_standard(check, radice, n)
 
+        # ------------------------------------------------------------------ docs/105: i posti divisi fra i due lati
+        n = _posti_divisi(check, radice, n)
+
     print("\n" + "=" * 70)
     print(f"Durata: {time.perf_counter() - t0:.0f} s")
     ok, tot = sum(ESITI), len(ESITI)
@@ -598,11 +613,11 @@ def _caso_timeframe(check, radice, symbol, tf, minuti, confini, n) -> int:
     t1 = p1[p1["turno"] == 1]
     tf_tenute = t1[t1["tenuta"] & ~t1["teoria"].str.contains(r"\|-\|") & ~t1["teoria"].str.contains(r"\+")]
     scelte = [Teoria(1 if t.startswith("L") else -1, t.split("|")[1], (t.split("|")[2],), t.split("|")[3])
-              for t in tf_tenute.sort_values(["t", "teoria"], ascending=[False, True])["teoria"][:3]]
+              for t in (r["teoria"] for r in _posti_a_mano(tf_tenute[["teoria", "t"]].to_dict("records"), 3))]
     attese = [t.id for t in teorie_turno_2(scelte, cfg, blocchi_da_config(cfg), _tenuti_da_registro(e))]
     t2 = list(p1[p1["turno"] == 2]["teoria"])
-    check(f"{n + 2}. {nome}: turno 1 = trigger del portafoglio × (1 + filtri) × 1 uscita; turno 2 = le 3 T+F migliori "
-          "con tutti i secondi filtri compatibili, mai ADX con ATR relativo; tutte dei lati della ricerca",
+    check(f"{n + 2}. {nome}: turno 1 = trigger del portafoglio × (1 + filtri) × 1 uscita; turno 2 = 3 T+F (la migliore "
+          "di ogni lato, poi la migliore rimasta) con tutti i secondi filtri compatibili, mai ADX con ATR relativo; tutte dei lati della ricerca",
           e.imbuto["turno_1"] == len(t1) == sum(res[x]["trigger"]["tenuti"] * (1 + res[x]["filtro"]["tenuti"])
                                                 for x in lati)
           and t2 == attese and len(t2) > 0 and not any("ADX" in t and "ATR_RELATIVO" in t for t in t2)
@@ -899,6 +914,54 @@ def _valori_standard(check, radice, n) -> int:
           f"classifica {cl_w[cl_w['posto'] > 0][['lato', 'blocco', 'posto']].values.tolist()}; oltre la selezione "
           f"{list(passano['teoria'])} {[d['X0'] for d in donchian]}")
     return n + 8
+
+
+# ------------------------------------------------------------------ docs/105: i posti divisi fra long e short
+def _posti_divisi(check, radice, n) -> int:
+    """La funzione da sola, poi una ricerca con un lato solo identica al bit alla regola di prima."""
+    print("\nI posti del turno 2 e dell'altopiano divisi fra long e short (docs/105)")
+
+    def righe(long, short, t_long=1.0, t_short=2.0):
+        out = [{"teoria": f"L|T{k:03d}|-|X0", "t": t_long + k / 1000} for k in range(long)]
+        out += [{"teoria": f"S|T{k:03d}|-|X0", "t": t_short + k / 1000} for k in range(short)]
+        return sorted(out, key=lambda r: (-r["t"], r["teoria"]))
+
+    def lati(scelte):
+        return tuple(sum(1 for r in scelte if r["teoria"][0] == x) for x in "LS")
+
+    casi = {(200, 200, 150): (75, 75), (25, 300, 150): (25, 125), (300, 25, 150): (125, 25), (40, 60, 150): (40, 60),
+            (200, 200, 151): (75, 76), (0, 0, 150): (0, 0), (5, 5, 1): (0, 1)}
+    visti = {k: ric.posti_per_lato(righe(k[0], k[1]), k[2]) for k in casi}
+    check(f"{n}. posti_per_lato: 200 e 200 → 75 e 75; 25 e 300 → 25 e 125; meno di 150 in tutto → tutte; con posti "
+          "dispari quello in più va alla migliore rimasta; le scelte sono le migliori, nello stesso ordine",
+          all(lati(v) == casi[k] and v == _posti_a_mano(righe(k[0], k[1]), k[2]) for k, v in visti.items()),
+          str({k: lati(v) for k, v in visti.items()}))
+    check(f"{n + 1}. un lato solo: i primi 150, come prima",
+          all(ric.posti_per_lato(r, 150) == r[:150] and len(r[:150]) == 150 for r in (righe(300, 0), righe(0, 300))))
+    pari = sorted(({"teoria": f"{x}|T{k}|-|X0", "t": 1.0} for x in "LS" for k in range(5)),
+                  key=lambda r: (-r["t"], r["teoria"]))
+    check(f"{n + 2}. a parità di t vince l'id più piccolo, nei posti del lato e in quelli liberi",
+          [r["teoria"][:4] for r in ric.posti_per_lato(pari, 5)] == ["L|T0", "L|T1", "L|T2", "S|T0", "S|T1"])
+
+    nuova, giusti, imbuti = ric.posti_per_lato, [], []
+    for lato, altro in (("long", "short"), ("short", "long")):
+        esiti = []
+        for regola, nome in ((nuova, "oggi"), (lambda r, posti: r[:posti], "prima")):
+            c = os.path.join(radice, f"posti_{lato}_{nome}")
+            _dati(c)
+            cfg = _config()
+            cfg["portafoglio"][altro] = []
+            ric.posti_per_lato = regola
+            try:
+                esiti.append(lancia(cfg, c, verbose=False, data=DATA))
+            finally:
+                ric.posti_per_lato = nuova
+        giusti.append(_file_ricerca(esiti[0]) == _file_ricerca(esiti[1]) and esiti[0].finita
+                      and esiti[0].imbuto["passo_2"] == 4)
+        imbuti.append(esiti[0].imbuto["passo_2"])
+    check(f"{n + 3}. una ricerca con un lato solo (long, poi short): ogni file identico al bit alla regola di prima "
+          "(i primi, senza divisione)", all(giusti), f"all'altopiano {imbuti}")
+    return n + 4
 
 
 if __name__ == "__main__":
