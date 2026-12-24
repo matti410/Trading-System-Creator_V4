@@ -75,6 +75,9 @@ def _config_di_prova(monete, tf, ultima, prima, flusso, mercato, inizio=None):
 
 
 def _impronte(config) -> tuple:
+    """Con `catalogo_generato` riportato a 1: dal 24/12 (incarico 106) vale 2, ed e' il solo campo cambiato da allora."""
+    assert config["classifica"]["catalogo_generato"] == 2
+    config = {**config, "classifica": {**config["classifica"], "catalogo_generato": 1}}
     return (impronta_config(config), impronta_studio(config), nome_lista(config["monete"]),
             config["confini"]["inizio"], config["budget"]["totale"])
 

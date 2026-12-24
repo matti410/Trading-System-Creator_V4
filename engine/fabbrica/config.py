@@ -55,6 +55,8 @@ La config della fabbrica (docs/82 P2 e §6, lavoro L3a).
 - Dal 24/12 (docs/105) i posti di `teorie_turno_2` e `teorie_passo_2` sono divisi fra i due lati: metà ai migliori di
   ogni lato, i posti liberi ai migliori rimasti (ricerca.posti_per_lato). I due campi restano i posti in tutto, 150:
   versione e budget_massimo non cambiano.
+- Dal 24/12 (incarico 106) `classifica.catalogo_generato` vale 2: i livelli dei trigger generati si calcolano sui valori
+  che ci sono (generatore/trigger.py). Le classifiche e le ricerche con il catalogo 1 restano su disco e non si riaprono.
 """
 from __future__ import annotations
 
@@ -554,7 +556,7 @@ def config_standard(monete, timeframe: str = "M15", seme: int = 0, processi: int
         "confini": dict(CONFINI_STANDARD if confini is None else confini),
         "lati": lati,
         "blocchi": blocchi,
-        "classifica": {"orizzonte": int(orizzonte), "min_eventi": MIN_EVENTI, "catalogo_generato": 1},
+        "classifica": {"orizzonte": int(orizzonte), "min_eventi": MIN_EVENTI, "catalogo_generato": 2},
         "portafoglio": {"long": list((portafoglio or {}).get("long", [])),
                         "short": list((portafoglio or {}).get("short", []))},
         "durata": {"long": int((durata or {}).get("long", orizzonte)), "short": int((durata or {}).get("short", orizzonte))},

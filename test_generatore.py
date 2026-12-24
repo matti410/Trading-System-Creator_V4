@@ -19,9 +19,14 @@ E  verifica_lookahead (troncamento) su ricette da 1, 2 e 3 operazioni che usano 
 F  verifica_degenerazione: i degeneri sono segnalati (non tolti), l'esito sul sintetico sta nel catalogo, il
    registro del motore torna com'era;
 G  i cinque percentili in un passaggio (trigger.percentili_mobili, docs/91 §4, F3): uguali al bit (anche il segno
-   dello zero) a pandas rolling(500, min_periods=500).quantile(q).shift(1) su serie casuali, con tanti valori uguali,
+   dello zero) a pandas rolling(500, min_periods=250).quantile(q).shift(1), dal punto in cui sono passate 500 barre dal
+   primo valore, su serie casuali, con tanti valori uguali,
    con NaN sparsi e a blocchi, con ±infinito, corte, e su ogni ricetta del catalogo; le maschere di tutti i trigger
-   generati uguali a quelle con i livelli di pandas.
+   generati uguali a quelle con i livelli di pandas;
+H  le barre senza valore (24/12/2026, incarico 106): le ricette senza buchi danno gli stessi livelli ed eventi della
+   regola di prima, al bit; con i buchi i livelli sono quelli calcolati a mano sui soli valori presenti, e con meno di
+   250 valori su 500 (10 su 20 per MEDIA20) non ci sono; una barra ferma non spegne più i trigger; cambiando le barre
+   future gli eventi passati non cambiano; su una finestra, come nel bot, gli stessi eventi dello storico intero.
 
 Come si lancia (da terminale, dalla cartella del progetto):
 
@@ -355,9 +360,18 @@ def sezione_f():
 
 # ------------------------------------------------------------ sezione G --
 def _percentili_pandas(x: pd.Series) -> dict:
-    """Il metro: i cinque livelli come li calcolava trigger.livello prima del 11/12/2026 (pandas, uno alla volta)."""
-    return {f"P{p}": x.rolling(T.PERCENTILI_BARRE, min_periods=T.PERCENTILI_BARRE).quantile(p / 100.0).shift(1)
-            for p in T.PERCENTILI}
+    """Il metro: i cinque livelli con pandas, uno alla volta: almeno 250 valori fra le 500 barre prima, e 500 barre
+    passate dal primo valore (incarico 106)."""
+    passate = np.isfinite(x).cummax().shift(T.PERCENTILI_BARRE, fill_value=False)
+    return {f"P{p}": x.rolling(T.PERCENTILI_BARRE, min_periods=T.PERCENTILI_MINIMO).quantile(p / 100.0).shift(1)
+            .where(passate) for p in T.PERCENTILI}
+
+
+def _livelli_di_prima(x: pd.Series) -> dict:
+    """I livelli fino al 24/12/2026: tutte le barre della finestra con un valore."""
+    n = T.PERCENTILI_BARRE
+    return {**{f"P{p}": x.rolling(n, min_periods=n).quantile(p / 100.0).shift(1) for p in T.PERCENTILI},
+            "MEDIA20": x.rolling(T.MEDIA_BARRE, min_periods=T.MEDIA_BARRE).mean()}
 
 
 def _al_bit(a: pd.Series, b: pd.Series) -> bool:
@@ -390,7 +404,7 @@ def sezione_g():
     # con 500 barre la posizione q × 499 cade sempre fra due valori: lo 0 con segno si prova sul nucleo con 5 barre,
     # dove P25 e P50 cadono su un valore solo e il −0 esce, nello stesso posto della skiplist di pandas
     zeri = rng.choice([0.0, -0.0, 0.0, -0.0, 1.0], 3000)
-    piccola = T._percentili_nb(zeri, 5, np.array([0.25, 0.5, 0.75]))
+    piccola = T._percentili_nb(zeri, 5, 5, np.array([0.25, 0.5, 0.75]))
     metro = [pd.Series(zeri).rolling(5, min_periods=5).quantile(q).shift(1) for q in (0.25, 0.5, 0.75)]
     segno = all(_al_bit(pd.Series(piccola[k]), metro[k]) for k in range(3)) and np.signbit(piccola[1]).any()
     check("G2. tanti valori uguali, anche +0 e −0 mescolati: uguali a pandas; con 5 barre il −0 esce negli stessi "
@@ -403,7 +417,7 @@ def sezione_g():
     blocchi[1000:1300] = np.nan
     blocchi[2000:2499] = np.nan
     blocchi[3500:3501] = np.nan
-    check("G3. NaN sparsi e a blocchi (la finestra con un NaN dà NaN): uguali a pandas, al bit",
+    check("G3. NaN sparsi e a blocchi (contano i valori che ci sono, se sono almeno 250): uguali a pandas, al bit",
           _uguali_a_pandas(pd.Series(sparsi)) and _uguali_a_pandas(pd.Series(blocchi)))
     infiniti = v.copy()
     infiniti[rng.random(5000) < 0.01] = np.inf
@@ -412,7 +426,7 @@ def sezione_g():
     uno[700] = np.inf
     check("G4. ±infinito (pandas lo conta come NaN): uguali a pandas, al bit",
           _uguali_a_pandas(pd.Series(infiniti)) and _uguali_a_pandas(pd.Series(uno))
-          and np.isnan(T.percentili_mobili(pd.Series(uno))["P50"].iloc[701:1201]).all())
+          and np.isnan(T.percentili_mobili(pd.Series(uno))["P50"].iloc[500:]).sum() == 0)
     corte = [pd.Series(rng.standard_normal(n), index=pd.date_range("2024-01-01", periods=n, freq="15min"), name="c")
              for n in (0, 1, 2, 499, 500, 501)]
     check("G5. serie più corte di 500 barre, di 500 e di 501 (e vuote): uguali a pandas, al bit",
@@ -441,6 +455,98 @@ def sezione_g():
           contati > 0 and not diversi, ", ".join(diversi[:5]))
 
 
+# ------------------------------------------------------------ sezione H --
+DIVISE = [("b", "div", ing("rng"), ing("sv")), ("b", "div", ing("ar"), ing("sv")), ("b", "div", ing("v"), ing("corpo")),
+          ("b", "div", ing("v"), ing("r"))]
+
+
+def _con_barre_ferme(barre: int, seme: int, quota: float = 0.02) -> pd.DataFrame:
+    """Il mercato sintetico con una quota di barre che chiudono allo stesso prezzo di quella prima (come i CFD)."""
+    d = C.dataset_sintetico(barre=barre, seme=seme)
+    c = d["Close"].to_numpy(copy=True)
+    for i in np.flatnonzero(np.random.default_rng(seme).random(barre) < quota):
+        c[i] = c[max(i - 1, 0)]
+    d["Close"] = c
+    d["High"], d["Low"] = d[["High", "Open", "Close"]].max(axis=1), d[["Low", "Open", "Close"]].min(axis=1)
+    return d
+
+
+def _eventi(e, d) -> dict:
+    x = R.calcola(e, d)
+    return {(k, v): T.attraversa(x, T.livello(x, k), v) for k in T.LIVELLI for v in T.VERSI}
+
+
+def sezione_h():
+    print("\nH · Le barre senza valore (incarico 106)")
+    d, diverse, senza = C.dataset_sintetico(), [], 0
+    for r in C.carica_catalogo()["ricette"]:
+        x = R.calcola(r["albero"], d)
+        if x.loc[x.first_valid_index():].isna().any():
+            continue
+        senza += 1
+        for k, metro in _livelli_di_prima(x).items():
+            liv = T.livello(x, k)
+            if not _al_bit(liv, metro) or any(not T.attraversa(x, liv, v).equals(T.attraversa(x, metro, v))
+                                              for v in T.VERSI):
+                diverse.append(f"{r['id']} {k}")
+    check(f"H1. le {senza} ricette senza buchi sul sintetico: percentili, MEDIA20 ed eventi della regola di prima, al bit",
+          senza >= 90 and not diverse, ", ".join(diverse[:5]))
+
+    rng = np.random.default_rng(106)
+    v = rng.standard_normal(3000)
+    v[:37] = np.nan                                       # il primo valore alla barra 37
+    v[37 + np.flatnonzero(rng.random(2963) < 0.05)] = np.nan
+    v[37] = 0.5
+    v[1200:1460] = np.nan                                 # per un tratto meno di 250 valori su 500
+    x = pd.Series(v)
+    liv, m20, sbagliate, spente = T.percentili_mobili(x), T.livello(x, "MEDIA20"), 0, 0
+    for i in range(3000):
+        w, w20 = v[max(i - 500, 0):i], v[max(i - 19, 0):i + 1]
+        w, w20 = w[~np.isnan(w)], w20[~np.isnan(w20)]
+        for p in T.PERCENTILI:
+            atteso = np.quantile(w, p / 100) if i >= 537 and len(w) >= 250 else np.nan
+            sbagliate += not np.isclose(liv[f"P{p}"].iloc[i], atteso, rtol=1e-12, atol=1e-12, equal_nan=True)
+        spente += i >= 537 and len(w) < 250
+        atteso = w20.mean() if i >= 56 and len(w20) >= 10 else np.nan
+        sbagliate += not np.isclose(m20.iloc[i], atteso, rtol=1e-9, atol=1e-12, equal_nan=True)
+    check("H2. con i buchi: percentili e MEDIA20 uguali al calcolo a mano sui soli valori presenti; con meno di 250 (10) "
+          "valori nessun livello", sbagliate == 0 and spente > 0, f"{sbagliate} diverse, {spente} barre sotto i 250")
+    limite = pd.Series(rng.standard_normal(1001))
+    limite.iloc[1:251] = np.nan                           # le 500 barre prima della 500: 250 valori; tolto uno, 249
+    meno = limite.copy()
+    meno.iloc[300] = np.nan
+    check("H3. il confine: con 250 valori su 500 il percentile c'è, con 249 no",
+          np.isfinite(T.livello(limite, "P50").iloc[500]) and np.isnan(T.livello(meno, "P50").iloc[500]))
+
+    f = _con_barre_ferme(6000, seme=106)
+    x = R.calcola(DIVISE[0], f)
+    prima = _livelli_di_prima(x)["P75"].iloc[600:].notna().mean()
+    dopo = T.livello(x, "P75").iloc[600:].notna().mean()
+    muti = [k for e in DIVISE for k, s in _eventi(e, f).items() if (s & R.calcola(e, f).isna()).any()]
+    check("H4. con il 2% di barre ferme il percentile di rng ÷ sv c'è sempre (prima quasi mai); le barre senza valore non "
+          "danno eventi", prima < 0.05 and dopo == 1.0 and not muti, f"prima {prima:.1%}, dopo {dopo:.1%}")
+
+    taglio, futuro = 4200, f.copy()
+    altro = _con_barre_ferme(6000, seme=107)
+    futuro.iloc[taglio:] = altro.iloc[taglio:].to_numpy()
+    cambiati = [k for e in DIVISE for k, s in _eventi(e, f).items()
+                if not s.iloc[:taglio].equals(_eventi(e, futuro)[k].iloc[:taglio])]
+    diversi_dopo = any(not s.iloc[taglio:].equals(_eventi(DIVISE[0], futuro)[k].iloc[taglio:])
+                       for k, s in _eventi(DIVISE[0], f).items())
+    check("H5. nessun lookahead: cambiando le barre future gli eventi passati non cambiano",
+          not cambiati and diversi_dopo, str(cambiati[:3]))
+
+    diverse, provate = [], 0
+    for fine in range(2500, 6001, 250):                   # come il bot: 2.000 barre fino alla barra di adesso
+        w = f.iloc[fine - 2000:fine]
+        for e in DIVISE:
+            tutto, finestra = _eventi(e, f.iloc[:fine]), _eventi(e, w)
+            provate += 1
+            diverse += [k for k in tutto if not tutto[k].iloc[-1000:].equals(finestra[k].iloc[-1000:])]
+    check("H6. su una finestra di 2.000 barre, come nel bot, gli stessi eventi dello storico intero",
+          provate > 0 and not diverse, f"{provate} finestre, diverse {diverse[:3]}")
+
+
 def esegui() -> int:
     print("=" * 70)
     print("test_generatore · generatore di indicatori e trigger prezzo + volume (docs/83)")
@@ -453,6 +559,7 @@ def esegui() -> int:
         sezione_e()
         sezione_f()
         sezione_g()
+        sezione_h()
     finally:
         T.svuota_cache()
     print("\n" + "=" * 70)

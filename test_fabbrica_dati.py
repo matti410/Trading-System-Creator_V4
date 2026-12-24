@@ -404,7 +404,7 @@ def esegui() -> int:
         check("28. la config standard ha i campi di §6 e passa i controlli", tuple(cfg) == CAMPI and controlla_config(cfg) is cfg
               and len(cfg["blocchi"]) == 76 + N_GENERATI and cfg["versione"] == 10 and cfg["lati"] == ["long", "short"]
               and cfg["monete"] == [PERP] and "ev_min" in cfg["qualita_1"] and "p_ev_neg_max" not in cfg["qualita_2"]
-              and cfg["classifica"] == {"orizzonte": 21, "min_eventi": 200, "catalogo_generato": 1}
+              and cfg["classifica"] == {"orizzonte": 21, "min_eventi": 200, "catalogo_generato": 2}
               and cfg["portafoglio"] == {"long": [], "short": []} and cfg["durata"] == {"long": 21, "short": 21}
               and cfg["confini"] == STANDARD and cfg["budget"] == {"totale": cfg["budget"]["totale"],
                                                                    "teorie_turno_2": 150, "teorie_passo_2": 150}
@@ -454,7 +454,7 @@ def esegui() -> int:
                                                           "rosa": {"orizzonti_barre": [4, 16, 32]}},
             "H teorico 0": {**cfg, "classifica": {**cfg["classifica"], "orizzonte": 0}},
             "H teorico non intero": {**cfg, "classifica": {**cfg["classifica"], "orizzonte": 2.5}},
-            "catalogo generato 2": {**cfg, "classifica": {**cfg["classifica"], "catalogo_generato": 2}},
+            "catalogo generato 1": {**cfg, "classifica": {**cfg["classifica"], "catalogo_generato": 1}},
             "durata 0": {**cfg, "durata": {**cfg["durata"], "long": 0}},
             "durata non intera": {**cfg, "durata": {**cfg["durata"], "short": "21"}},
             "portafoglio con un trigger sconosciuto": {**cfg, "portafoglio": {**cfg["portafoglio"], "long": ["E999"]}},

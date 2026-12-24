@@ -7,7 +7,7 @@ percentili mobili su 500 barre). Non guarda dati veri: le ricette uguali si tolg
 
 Si lancia dal terminale, dalla cartella del progetto:
 
-    python -m engine.generatore --n 80          # crea dati_catalogo/generati_v1.json con le prime 80 ricette
+    python -m engine.generatore --n 80          # crea dati_catalogo/generati_v2.json con le prime 80 ricette
 
 Moduli: ricette.py (ricette ed elenco), trigger.py (da indicatore a trigger), catalogo.py (catalogo e file).
 Modulo ADDITIVO: non tocca entry_long.py, entry_short.py, la fabbrica e i loro test.

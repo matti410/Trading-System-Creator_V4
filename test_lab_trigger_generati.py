@@ -24,7 +24,7 @@ Come si lancia (da terminale, dalla cartella del progetto):
 
     python test_lab_trigger_generati.py
 
-Non serve la rete ne' i dati veri (usa dati_catalogo/generati_v1.json del repo e un mercato inventato).
+Non serve la rete ne' i dati veri (usa dati_catalogo/generati_v2.json del repo e un mercato inventato).
 Alla fine stampa «RISULTATO: N/N test superati».
 """
 from __future__ import annotations

@@ -628,7 +628,7 @@ def _e_generato(nome: str) -> bool:
 
 def carica_trigger_generati(nomi, solo_long: bool = False, percorso=None) -> dict:
     """
-    17/11/2026 (docs/83): i trigger del catalogo generato (dati_catalogo/generati_v1.json) indicati per nome, es.
+    17/11/2026 (docs/83): i trigger del catalogo generato (dati_catalogo/generati_v2.json) indicati per nome, es.
     "G0002_P90_SU, G0002_SHORT_P90_SU" o una lista; "tutti" = tutto il catalogo (sullo spot solo i long).
     Ritorna {nome: TriggerGenerato}; vuoto = {}.
     Catalogo mancante, nome che non c'e' o short sullo spot scritto per nome: si ferma con un messaggio che dice
@@ -1530,7 +1530,7 @@ def prepara(symbol: str = "EURUSD", H: int = 25, quota_in_sample: float = 0.8,
                       il confine dello studio (solo sul PC); "" = niente
     macchina          25/10/2026 (docs/70 §4.3): il nome del giornale ("pc", "colab");
                       None = "colab" su Colab, "pc" altrove
-    trigger_generati  17/11/2026 (docs/83): nomi del catalogo generato (dati_catalogo/generati_v1.json),
+    trigger_generati  17/11/2026 (docs/83): nomi del catalogo generato (dati_catalogo/generati_v2.json),
                       separati da virgola o in una lista, es. "G0002_P90_SU, G0002_SHORT_P90_SU": entrano
                       nel registro e da qui in poi sono trigger come E1-E52 (2c, rosa, 3b, atlante...).
                       Vuoto (default) = come prima. Elenco dei nomi: python -m engine.generatore --elenco.

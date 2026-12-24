@@ -2,7 +2,7 @@
 Il catalogo generato (docs/83 §4, §6).
 
     cat = genera_catalogo(n=80)                    # le prime 80 ricette diverse, nell'ordine fisso
-    salva_catalogo(cat)                            # dati_catalogo/generati_v1.json
+    salva_catalogo(cat)                            # dati_catalogo/generati_v2.json
     cat = carica_catalogo()                        # dal file
     lunghi, corti = trigger_del_catalogo(cat)      # {nome: TriggerGenerato}, come TRIGGER_LONG / TRIGGER_SHORT
     registra_trigger_generati(cat)                 # nel motore (engine.registry), come registra_trigger_long
@@ -29,7 +29,7 @@ import pandas as pd
 from . import ricette as R
 from . import trigger as T
 
-VERSIONE = 1
+VERSIONE = 2         # 2 dal 24/12/2026 (incarico 106): stesse ricette e nomi, i livelli contano i valori che ci sono (trigger.py)
 CARTELLA = Path(__file__).resolve().parents[2] / "dati_catalogo"
 SEME_SINTETICO = 83
 BARRE_SINTETICO = 6000
