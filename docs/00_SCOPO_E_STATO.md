@@ -72,6 +72,8 @@ sospeso dal 20/10/2026.
   (provato sul demo con `bot/prova_mt5.py`). Con un bot solo tutto come prima, al bit.
 - **Posti divisi per lato** (incarico 105, 24/12, PR in bozza): i 150 posti del turno 2 e dell'altopiano vanno prima ai 75
   migliori di ogni lato, poi quelli liberi ai migliori rimasti; la config resta alla versione 10.
+- **Trigger generati con barre senza valore** (incarico 106, 24/12, PR in bozza): una barra ferma non spegne più il trigger
+  per 500 barre; il catalogo generato passa alla versione 2, le classifiche e le ricerche di prima non si riaprono.
 - **Notebook sospesi**, in `archivio/`: Lab Crypto, Grid Search, Mappa delle anomalie, Collaudo del catalogo, Lab
   broker. Non si mantengono e non si fanno prove di identità. I moduli di `engine/` restano tutti.
 - Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`, `lightgbm==4.7.0` (la cella Avvio li installa se mancano).
