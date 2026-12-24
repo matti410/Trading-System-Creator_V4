@@ -140,7 +140,7 @@ def _file(nb):
     check("4. il glossario in testa spiega le sigle e le parole usate nelle celle; lo zoom non c'è più (docs/82 §16); "
           "via bp, trade sovrapposti, modello, teoria, budget, lista di monete a parte (docs/93 voci 4–5)",
           all(s in glossario for s in sigle) and "**Zoom:**" not in glossario and "zoom" not in glossario.lower()
-          and not any(x in glossario for x in via) and "almeno 100 trade" in glossario
+          and not any(x in glossario for x in via) and "almeno 50 trade" in glossario
           and "Sotto 1 il risultato non si distingue dal caso" in glossario,
           f"mancano: {[s for s in sigle if s not in glossario]}")
     chiamate = []

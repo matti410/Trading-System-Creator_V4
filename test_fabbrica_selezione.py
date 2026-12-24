@@ -196,7 +196,7 @@ def esegui() -> int:
           f"{negativo['motivo']}; {negativo_l['motivo']}")
     alterni = np.tile([2.0, -1.0], 25)
     casi = {
-        "49 trade": (alterni[:49], "49 trade, meno di 50"),
+        "29 trade": (alterni[:29], "29 trade, meno di 30"),
         "un trade pesa troppo": (np.r_[np.tile([2.0, -1.0], 99), 2.0, 60.0], "il trade migliore pesa"),
         "totale / drawdown sotto 0,5": (np.r_[np.full(300, 2.0)[:150], np.full(101, -4.0), np.full(150, 2.0)],
                                         "totale / drawdown"),
@@ -214,9 +214,9 @@ def esegui() -> int:
     check("5. le due regole sopra fermano strategie che il t da solo farebbe passare",
           g_tdd["t"] > 1.96 and g_peso["t"] > 1.96 and not g_tdd["passa"] and not g_peso["passa"],
           f"t {g_tdd['t']:.2f} e {g_peso['t']:.2f}")
-    g50 = giudica(_m(alterni), cfg_q)
-    check("6. 50 trade esatti: la regola dei trade passa (alterni +2 / -1, EV sopra zero)", g50["passa"] and g50["trade"] == 50,
-          f"t {g50['t']:.2f}")
+    g30 = giudica(_m(alterni[:30]), cfg_q)
+    check("6. 30 trade esatti: la regola dei trade passa (alterni +2 / -1, EV sopra zero)", g30["passa"] and g30["trade"] == 30,
+          f"t {g30['t']:.2f}")
     vuota = giudica(_m(np.array([])), cfg_q)
     check("7. nessun trade: scartata, nessun errore", not vuota["passa"] and vuota["trade"] == 0)
     zero, p_neg = giudica(_m(np.tile([1.0, -1.0], 50)), cfg_q), giudica(_m(np.tile([1.27, -1.0], 50)), cfg_q)
@@ -266,10 +266,10 @@ def esegui() -> int:
         check("12. passa la regola: condizione 2 e EV netto sopra zero, esito «scelta»",
               bool(r["qualita_2"]) and r["ev_atr"] > 0 and r["esito"] == "scelta", f"t {r['t']:.1f}")
         B = os.path.join(radice, "mano_b")
-        sel_b = giro_a_mano(B, [0.6, 0.4] * 24 + [0.6])[0].tabella.iloc[0]
-        check("13. 49 segnali chiusi più quello aperto alla fine: 49 trade, non passa (meno di 50)",
-              int(sel_b["trade"]) == 49 and not sel_b["qualita_2"] and sel_b["esito"] == "scartata"
-              and sel_b["motivo"] == "condizione 2: 49 trade, meno di 50", sel_b["motivo"])
+        sel_b = giro_a_mano(B, [0.6, 0.4] * 14 + [0.6])[0].tabella.iloc[0]
+        check("13. 29 segnali chiusi più quello aperto alla fine: 29 trade, non passa (meno di 30)",
+              int(sel_b["trade"]) == 29 and not sel_b["qualita_2"] and sel_b["esito"] == "scartata"
+              and sel_b["motivo"] == "condizione 2: 29 trade, meno di 30", sel_b["motivo"])
         C = os.path.join(radice, "mano_c")
         gs_c = [0.25, 0.15] * 30
         sel_c = giro_a_mano(C, gs_c)[0].tabella.iloc[0]

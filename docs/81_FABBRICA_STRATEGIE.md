@@ -85,7 +85,7 @@ e indicatore TradingView sono fuori da questo incarico.
   turno 2 aggiunge un secondo filtro alle 150 migliori teorie con un filtro: 75 long e 75 short; se un lato ne ha meno,
   i posti liberi vanno all'altro (24/12, `docs/105`). All'altopiano i 150 posti si dividono allo stesso modo.
 - **Condizione di qualità:** regole sì/no che una strategia deve passare (trade minimi, drawdown, peso massimo di un
-  singolo trade, costi inclusi).
+  singolo trade, costi inclusi). I trade minimi sono 50 in ricerca e 30 in selezione (24/12).
 - **Budget:** il numero massimo di strategie provate. Ogni strategia provata è una **prova**.
 - **Cassaforte:** l'ultimo pezzo di dati dell'asset, mai usato per costruire le strategie. Ogni strategia ci entra
   quante volte si vuole (10/11); ogni ingresso è registrato, solo come annotazione da leggere.
