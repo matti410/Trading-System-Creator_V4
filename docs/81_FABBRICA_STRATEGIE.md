@@ -80,7 +80,8 @@ e indicatore TradingView sono fuori da questo incarico.
   tutte le monete insieme, solo barre precedenti. La finestra parte dall'inizio della selezione: nei primi 500 casi non
   si entra.
 - **Turno:** una delle due ricerche del passo 1 (C2, 14/11). Il turno 1 prova le teorie con al massimo un filtro; il
-  turno 2 aggiunge un secondo filtro alle 150 migliori teorie con un filtro.
+  turno 2 aggiunge un secondo filtro alle 150 migliori teorie con un filtro: 75 long e 75 short; se un lato ne ha meno,
+  i posti liberi vanno all'altro (24/12, `docs/105`). All'altopiano i 150 posti si dividono allo stesso modo.
 - **Condizione di qualità:** regole sì/no che una strategia deve passare (trade minimi, drawdown, peso massimo di un
   singolo trade, costi inclusi).
 - **Budget:** il numero massimo di strategie provate. Ogni strategia provata è una **prova**.
@@ -131,7 +132,8 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
 5. **Passo 1, scrematura in due turni:** sui soli dati di ricerca, ogni trigger del portafoglio da solo e con un filtro
    (turno 1), poi un secondo filtro alle 150 migliori (turno 2); una teoria = un punto solo, al netto di commissione,
    spread e funding o swap, con l'uscita X0 alla durata del suo lato. Condizione di qualità 1 → tenuta o scartata. ADX e ATR
-   relativo, e due stati della stessa colonna di flusso, non stanno mai nella stessa teoria.
+   relativo, e due stati della stessa colonna di flusso, non stanno mai nella stessa teoria. Al turno 2 e all'altopiano
+   vanno 150 teorie: prima le 75 migliori di ogni lato, poi i posti liberi alle migliori rimaste, di qualunque lato.
 6. **Uscita:** a H barre del suo lato, con lo stop di emergenza al 90° percentile delle escursioni delle ultime 500
    barre; target spento. Nella config standard c'è solo X0; X1 e X3 scritte a mano funzionano ancora.
 7. **Passo 2, altopiano:** la strategia deve reggere anche con i valori vicini, mossi uno alla volta (±15% dei quattro

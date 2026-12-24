@@ -28,8 +28,8 @@ long tenute erano 251.
 ## 3 · Cosa non cambia
 
 - **La versione della config resta 10.** Le ricerche già fatte si devono ancora aprire ed esportare con la cella 10
-  (`id_ricerca`). Conseguenza accettata: rilanciando la cella 3 con la stessa identica config di una ricerca già finita si
-  riapre quella, fatta con la regola vecchia.
+  (`id_ricerca`). Conseguenza accettata: rilanciando la cella 3 con la stessa identica config di una ricerca fatta con la
+  regola vecchia, la ripresa può fermarsi con un messaggio; i file restano com'erano.
 - Condizioni di qualità, altopiano, selezione, famiglie, cassaforte, ML, MM e bot.
 - `budget_massimo`: i posti totali sono gli stessi. Verificalo e scrivilo nella PR.
 

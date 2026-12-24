@@ -14,7 +14,7 @@ sospeso dal 20/10/2026.
 > collaudo, non come verdetto. Non si commenta se un sistema «tiene», non si propone di cambiare asset o approccio. La
 > decisione di ricerca è di Mattia.
 
-## Stato al 23/12/2026
+## Stato al 24/12/2026
 
 - **La fabbrica di strategie** (`81_FABBRICA_STRATEGIE.md`, notebook `Fabbrica_Strategie_Crypto.ipynb`) è il lavoro
   vivo: lavora su crypto e CFD, su una lista di simboli (di base 5: per esempio Binance perp BTC, ETH, XRP, SOL, ADA) e
@@ -70,6 +70,8 @@ sospeso dal 20/10/2026.
   bozza): ogni bot tiene un file in una cartella comune (`bot/attivi.py`) e calcola i lotti su saldo ÷ bot attivi, riletto
   a ogni ingresso; non parte se una sua strategia è già in un altro bot attivo o se è già avviato. Un MT5 solo per tutti
   (provato sul demo con `bot/prova_mt5.py`). Con un bot solo tutto come prima, al bit.
+- **Posti divisi per lato** (incarico 105, 24/12, PR in bozza): i 150 posti del turno 2 e dell'altopiano vanno prima ai 75
+  migliori di ogni lato, poi quelli liberi ai migliori rimasti; la config resta alla versione 10.
 - **Notebook sospesi**, in `archivio/`: Lab Crypto, Grid Search, Mappa delle anomalie, Collaudo del catalogo, Lab
   broker. Non si mantengono e non si fanno prove di identità. I moduli di `engine/` restano tutti.
 - Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`, `lightgbm==4.7.0` (la cella Avvio li installa se mancano).
