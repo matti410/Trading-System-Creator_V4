@@ -302,6 +302,11 @@ def esito_cassaforte(cartella_dati, id_ricerca: str) -> EsitoCassaforte:
     config, base, cartella, tabella = _ricerca(cartella_dati, id_ricerca)
     id_tratto = tratto(config["monete"], config["timeframe"], Confini.da_config(config["confini"]))
     ingressi = [e for e in _ingressi(registro.leggi_registro(base), id_tratto) if e.get("id_ricerca") == id_ricerca]
+    # docs/107 §3: una strategia ML entrata con un modello che non è più in ml.json non si può rifare, le altre sì
+    note = set(tabella["id_strategia"])
+    ingressi = [{**e, "strategie": [s for s in e["strategie"] if s["id_strategia"] in note or "|ML|" not in s["teoria"]]}
+                for e in ingressi]
+    ingressi = [e for e in ingressi if e["strategie"]]
     if not ingressi:
         raise ValueError(f"nessuna strategia della ricerca {id_ricerca} è entrata in cassaforte.")
     return _apri_e_valuta(cartella_dati, config, base, cartella, id_ricerca, ingressi, tabella, scrivi=True)

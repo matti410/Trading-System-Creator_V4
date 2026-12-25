@@ -34,7 +34,7 @@ from engine.fabbrica.dati import Confini, carica_pezzi, imposta_mercato_crypto, 
 from engine.fabbrica.ricerca import lancia
 from engine.fabbrica.schede import leggi_scheda, regole_in_parole, trade_da_scheda
 from engine.fabbrica.selezione import pezzo_selezione, valutatore_lista
-from engine.indicatori import FINESTRE_ML
+from engine.indicatori import FINESTRE_ML, atr_giornaliero_chiuso
 
 warnings.simplefilter("ignore")
 matplotlib.use("Agg")
@@ -118,6 +118,7 @@ def esegui() -> int:
             cfg, pezzi = _config(A)
             _funzioni()
             vl = _casi_e_feature(cfg, pezzi)
+            _colonne_continue(pezzi)
             _modello(radice, cfg, pezzi, vl)
             _giro(A, cfg)
     finally:
@@ -213,8 +214,10 @@ def _casi_e_feature(cfg, pezzi):
     filtri = ml.filtri_ml(blocchi_da_config(cfg))
     X, nomi = ml.feature(vl, c, filtri, TRIGGER)
     flusso = [f"{x}_{w}" for w in FINESTRE_ML for x in ("sbil", "accordo", "assorb", "pct")]
-    check("9. le feature: i filtri della config sì/no, il trigger, le 16 colonne di flusso continue",
-          nomi == [*filtri, "trigger", *flusso] and X.shape == (len(c), len(filtri) + 17)
+    check("9. le feature: i filtri della config sì/no, il trigger, le 16 colonne di flusso continue, le 27 colonne "
+          "continue (docs/107)",
+          nomi == [*filtri, "trigger", *flusso, *ml.nomi_continue()] and X.shape == (len(c), len(filtri) + 44)
+          and len(set(ml.nomi_continue())) == 27
           and len([f for f in filtri if f.startswith("FLUSSO_")]) == 10,
           f"{len(nomi)} feature")
     # per data: rifatte dal file grezzo, ognuna alla data del suo caso
@@ -235,11 +238,103 @@ def _casi_e_feature(cfg, pezzi):
         for j, col in enumerate(flusso):
             a, b = df.at[data, col], X[i, len(filtri) + 1 + j]
             uguali &= (np.isnan(a) and np.isnan(b)) or a == b
+        atr = atr_giornaliero_chiuso(df).to_numpy()
+        uguali &= _uguali(X[i, len(filtri) + 17:], _a_mano(df, atr, riga, 1))
     spostato = X.copy()
     spostato[:, len(filtri) + 1:] = np.roll(spostato[:, len(filtri) + 1:], 1, axis=0)
     check("10. per 100 casi presi a caso ogni feature è quella rifatta dal file grezzo alla stessa data (e le colonne di "
-          "flusso spostate di un caso non lo sono)", uguali and not np.array_equal(spostato, X, equal_nan=True))
+          "flusso e continue spostate di un caso non lo sono)", uguali and not np.array_equal(spostato, X, equal_nan=True))
     return vl
+
+
+# ------------------------------------------------------------------ le 27 colonne continue (docs/107)
+def _a_mano(df, atr, i: int, lato: int) -> list[float]:
+    """Le 27 colonne della barra i, rifatte una per una dalla tabella del docs/107 §2 (senza pandas)."""
+    nan = float("nan")
+    col = {c: df[c].to_numpy(dtype=float) for c in ("Close", "High", "Low", "Volume", "realized_vol", "vwap", "ema50",
+                                                     "rsi", "macd_hist", "adx", "chop", "ker", "hurst", "vr", "rvol",
+                                                     "vfi", "tsmom")}
+    c, a = col["Close"], (atr[i] if atr[i] > 0 else nan)
+    pezzo = lambda nome, w: col[nome][i - w + 1: i + 1] if i - w + 1 >= 0 else np.array([nan])
+    out = [lato * (c[i] - c[i - w]) / a if i >= w else nan for w in (1, 4, 16, 48, 96, 480)]
+    for w in (96, 480):
+        su, giu = max(pezzo("High", w)), min(pezzo("Low", w))
+        x = (c[i] - giu) / (su - giu) if su > giu else nan
+        out.append(x if lato == 1 else 1 - x)
+    out += [(max(pezzo("High", w)) - min(pezzo("Low", w))) / a for w in (16, 96)]
+    out += [col["realized_vol"][i] / (sum(pezzo("realized_vol", 480)) / 480), c[i] / a,
+            col["Volume"][i] / (sum(pezzo("Volume", 480)) / 480),
+            lato * (c[i] - col["vwap"][i]) / a, lato * (c[i] - col["ema50"][i]) / a,
+            col["rsi"][i] if lato == 1 else 100 - col["rsi"][i], lato * col["macd_hist"][i] / a]
+    out += [col[n][i] for n in ("adx", "chop", "ker", "hurst", "vr", "rvol")]
+    ny = df.index[i].tz_convert("America/New_York")
+    return out + [lato * col["vfi"][i], lato * col["tsmom"][i], ny.hour + ny.minute / 60, float(ny.dayofweek)]
+
+
+def _uguali(a, b) -> bool:
+    """Uguali a 6 decimali (l'ultima cifra può cadere da un lato o dall'altro dell'arrotondamento), vuoti compresi."""
+    return bool(np.allclose(np.asarray(a, dtype=float), np.asarray(b, dtype=float), rtol=0, atol=1.001e-6,
+                            equal_nan=True))
+
+
+def _colonne_continue(pezzi):
+    print("\nLe 27 colonne continue (docs/107 §2 e §5)")
+    from engine.profili import imposta_mercato, leggi_profilo
+    rng = np.random.default_rng(7)
+    crypto = pezzi[BTC].ricerca
+    cfd = sintetici.mercato_piantato(4000, seme=9, minuti=15, inizio="2024-02-15", prezzo=1.1)
+    cfd[["Open", "High", "Low", "Close"]] = cfd[["Open", "High", "Low", "Close"]].round(5)
+    flusso = ml.colonne_flusso_ml()
+    mano = futuro = speculari = vuote = True
+    pieni = {}
+    girate = [*(f"mossa_{w}" for w in ml.BARRE_MOSSA), "dist_vwap", "dist_ema50", "macd_lato", "vfi_lato", "tsmom_lato"]
+    for nome, grezzo, profilo in (("crypto H1", crypto, "BINANCE_PERP"), ("CFD M15", cfd, "PEPPERSTONE_RAZOR")):
+        imposta_mercato(leggi_profilo(profilo))
+        df = indicatori_fabbrica(grezzo)
+        atr = atr_giornaliero_chiuso(df).to_numpy()
+        tab = {lato: ml.colonne_continue(df, atr, lato) for lato in (1, -1)}
+        righe = [0, 1, 94, 95, 478, 479, 480, *rng.choice(np.arange(481, len(df)), 60, replace=False)]
+        for lato in (1, -1):
+            mano &= list(tab[lato].columns) == ml.nomi_continue()
+            mano &= all(_uguali(tab[lato].iloc[i], _a_mano(df, atr, int(i), lato)) for i in righe)
+        x = tab[1]
+        vuote &= (x["mossa_480"].isna().to_numpy()[:480].all() and x["posizione_480"].isna().to_numpy()[:479].all()
+                  and x["volume_rel"].isna().to_numpy()[:479].all() and x.iloc[2500:].notna().all().all()
+                  and not np.isinf(x.to_numpy()).any())
+        pieni[nome] = bool(df[flusso].iloc[1000:].notna().any().any())
+        # le barre dopo t cambiate a caso: fino a t niente cambia, al bit
+        t = len(grezzo) - 700
+        finto = grezzo.copy()
+        fattore = np.exp(np.cumsum(rng.normal(0, 0.01, 699)))
+        for c in ("Open", "High", "Low", "Close"):
+            finto.iloc[t + 1:, finto.columns.get_loc(c)] *= fattore
+        finto.iloc[t + 1:, finto.columns.get_loc("Volume")] *= rng.uniform(0.1, 9, 699)
+        df_f = indicatori_fabbrica(finto)
+        for lato in (1, -1):
+            y = ml.colonne_continue(df_f, atr_giornaliero_chiuso(df_f).to_numpy(), lato)
+            p = tab[lato].loc[: grezzo.index[t]]
+            futuro &= len(p) > 1000 and np.array_equal(p.to_numpy(), y.loc[: grezzo.index[t]].to_numpy(), equal_nan=True)
+            futuro &= not np.array_equal(tab[lato].iloc[-600:].to_numpy(), y.iloc[-600:].to_numpy(), equal_nan=True)
+        lungo, corto = tab[1], tab[-1]
+        speculari &= all(np.array_equal(lungo[c], -corto[c], equal_nan=True) for c in girate)
+        speculari &= all(_uguali(lungo[f"posizione_{w}"], 1 - corto[f"posizione_{w}"]) for w in ml.BARRE_POSIZIONE)
+        speculari &= _uguali(lungo["rsi_lato"], 100 - corto["rsi_lato"])
+        altre = [c for c in lungo if c not in (*girate, "posizione_96", "posizione_480", "rsi_lato")]
+        speculari &= len(altre) == 13 and lungo[altre].equals(corto[altre])
+    imposta_mercato_crypto()
+    check("30. le 27 colonne uguali al calcolo a mano, long e short, su una crypto H1 e un CFD M15 (barre iniziali "
+          "comprese)", mano)
+    check("31. finestra non piena = vuoto; dopo il riscaldamento tutte piene, nessun infinito", vuote)
+    check("32. la crypto ha le 16 colonne di flusso piene, il CFD vuote: le 27 ci sono su tutti e due",
+          pieni == {"crypto H1": True, "CFD M15": False}, str(pieni))
+    check("33. nessun lookahead: cambiando le barre dopo t i valori fino a t non cambiano, al bit", futuro)
+    check("34. long e short sulla stessa barra: le colonne per lato sono speculari, le altre uguali", speculari)
+    piatto = pd.DataFrame({c: 1.0 for c in ("Close", "High", "Low", "vwap", "ema50", "rsi", "macd_hist", *ml.COM_E,
+                                            "vfi", "tsmom")}, index=crypto.index[:600]).assign(Volume=0.0, realized_vol=0.0)
+    z = ml.colonne_continue(piatto, np.r_[np.zeros(300), np.ones(300)], 1)
+    check("35. valori non calcolabili (prezzo fermo, volume nullo, ATR nullo) = vuoto, non infinito",
+          z[["posizione_96", "volatilita_rel", "volume_rel"]].isna().all().all()
+          and z["prezzo_su_atr"].isna().to_numpy()[:300].all() and (z["prezzo_su_atr"].to_numpy()[300:] == 1.0).all())
 
 
 # ------------------------------------------------------------------ il modello
@@ -393,8 +488,72 @@ def _giro(A, cfg):
           and all(rifatti["cassaforte"][m].equals(c7.trade[ids_ml[0]][m]) for m in MONETE)
           and all(rifatti["in_sample"][m].equals(ins[m]) for m in MONETE)
           and "Modello ML" in md and "buy & hold" in md and sc["esiti"][0]["passo"] == "ML in selezione")
+    _versione_1(A, r, ids_ml)
     check("29. soglia fuori da 0–100 o non un numero: errore", errore(lambda: _zitto(vf.ml, r, soglia_long=120))
           and errore(lambda: _zitto(vf.ml, r, soglia_long="settanta")))
+
+
+def _versione_1(A, r, ids_ml):
+    """(docs/107 §3 punto 3) Un ml.json della versione 1 vale come se non ci fosse."""
+    percorso = os.path.join(r.cartella, ml.FILE_ML)
+    with open(percorso, encoding="utf-8") as f:
+        dati = json.load(f)
+    num = vf.numerate(r)
+    scelte = num[num["esito"].eq("scelta") & ~num["id_strategia"].isin(ids_ml)]
+    altra, n_altra = scelte["id_strategia"].iloc[0], str(scelte["numero"].iloc[0])
+    con_ml = _zitto(vf.cassaforte, r, n_altra)
+    with open(percorso, "w", encoding="utf-8") as f:
+        json.dump({**dati, "versione": 1}, f)
+    vf._ESITI_CASSAFORTE.clear()
+    avviso = "Il ML di questa ricerca è della versione di prima"
+    t5, testo5 = _parlato(vf.strategie_rimaste, r)
+    c7, testo7 = _parlato(vf.cassaforte, r, n_altra)
+    c7b, _ = _parlato(vf.cassaforte, r, "")
+    vf._ESITI_CASSAFORTE.clear()
+    e8, testo8 = _parlato(vf.mm_e_stress, r, n_altra, simulazioni=200, simulazioni_stress=500)
+    fatte, testo9 = _parlato(vf.schede, r)
+    check("36. con un ml.json della versione 1 le celle 5, 7, 8 e 9 vanno avanti per le strategie non ML, con gli stessi "
+          "trade e una riga di avviso, anche se in cassaforte erano entrate delle strategie ML",
+          ml.leggi(r.cartella) is None and ml.vecchio(r.cartella)
+          and all(t.count(avviso) == 1 for t in (testo5, testo7, testo8, testo9))
+          and not set(ids_ml) & set(t5["id_strategia"]) and altra in set(t5["id_strategia"])
+          and set(c7b.trade) == {altra} and e8["mm"] is not None and len(fatte) == 1
+          and all(c7b.trade[altra][m].equals(con_ml.trade[altra][m]) and c7.trade[altra][m].equals(con_ml.trade[altra][m])
+                  for m in MONETE))
+    # la 10: le strategie da esportare arrivano a esporta (il resto della cella 10 è in test_bot)
+    from engine.fabbrica import esporta as esp_mod
+    arrivate = {}
+
+    class Arrivata(Exception):
+        pass
+
+    def finta(esito, cartella, cartella_dati, id_ricerca, righe, *a, **k):
+        arrivate.update(esito=esito, righe=righe)
+        raise Arrivata
+
+    vera, esp_mod.esporta = esp_mod.esporta, finta
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            arrivo = errore(lambda: vf.esporta_per_bot(None, n_altra, "0,5", r.id_ricerca, A), Arrivata)
+    finally:
+        esp_mod.esporta = vera
+    check("37. anche la 10 va avanti con la strategia non ML, con l'avviso", arrivo and avviso in buf.getvalue()
+          and [x["id_strategia"] for x in arrivate["righe"]] == [altra] and set(arrivate["esito"].trade) == {altra})
+    _, testo6 = _parlato(vf.ml, r)
+    rifatto = ml.leggi(r.cartella)
+    vf._ESITI_CASSAFORTE.clear()
+    dopo, testo7 = _parlato(vf.cassaforte, r, "")
+    check("38. la cella 6 lo dice e rifà ml.json: versione 2, gli stessi modelli, senza strategie; dopo l'avviso sparisce e "
+          "la 7 va avanti", avviso in testo6 and rifatto["versione"] == ml.VERSIONE_ML == 2
+          and rifatto["modelli"] == dati["modelli"] and not rifatto["strategie"] and not ml.vecchio(r.cartella)
+          and avviso not in testo7 and altra in dopo.trade)
+    with open(percorso, "w", encoding="utf-8") as f:
+        json.dump({**dati, "versione": 99}, f)
+    check("39. un ml.json di una versione sconosciuta: errore, come prima",
+          errore(lambda: ml.leggi(r.cartella), ValueError, "versione 99"))
+    ml.scrivi(r.cartella, dati)
+    vf._ESITI_CASSAFORTE.clear()
 
 
 if __name__ == "__main__":

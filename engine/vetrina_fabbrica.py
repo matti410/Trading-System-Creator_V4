@@ -1126,6 +1126,14 @@ def numerate(r) -> pd.DataFrame:
     return t
 
 
+def _avviso_ml_vecchio(r) -> None:
+    """(docs/107 §3) La riga di avviso delle celle 5–10 se il ML della ricerca è della versione di prima."""
+    from engine.fabbrica import ml as ml_mod
+    if ml_mod.vecchio(r.cartella):
+        _avviso("Il ML di questa ricerca è della versione di prima: vale come non fatto e le sue strategie non compaiono. "
+                "Le altre strategie non cambiano. Per rifarlo lancia la cella 6.")
+
+
 def _regola_breve(riga, config) -> str:
     from engine.fabbrica.schede import regole_in_parole
     from engine.fabbrica.selezione import strategia_da_riga
@@ -1147,6 +1155,7 @@ def strategie_rimaste(r) -> pd.DataFrame:
     come prima, con «simili» e i numeri della ricerca.
     """
     _controlla_versione(r)
+    _avviso_ml_vecchio(r)
     config = _config_ricerca(r)
     t = numerate(r)
     p2 = r.passo_2.set_index("teoria")
@@ -1225,6 +1234,7 @@ def ml(r, soglia_long=None, soglia_short=None) -> dict:
     _controlla_versione(r)
     if r.selezione is None:
         raise ValueError("la ricerca non è finita: rilancia la 3 fino in fondo.")
+    _avviso_ml_vecchio(r)
     config = _config_ricerca(r)
     soglie = {1: _soglia(soglia_long, "long"), -1: _soglia(soglia_short, "short")}
     pezzi = carica_pezzi(config["monete"], config["timeframe"], Confini.da_config(config["confini"]),
@@ -1333,6 +1343,7 @@ def cassaforte(r, strategie: str = ""):
     questa ricerca, una riga ciascuna.
     """
     _controlla_versione(r)
+    _avviso_ml_vecchio(r)
     cartella = _cartella_dati(r)
     ids = numeri_strategie(r, strategie)
     gia = _cassaforte_dal_registro(r)
@@ -1593,6 +1604,7 @@ def mm_e_stress(r, numeri, capitale: float = 10_000.0, drawdown_max_pct: float =
     from engine import vetrina_verifica
     from engine.fabbrica import sessione as ses
     _controlla_versione(r)
+    _avviso_ml_vecchio(r)
     membri = numeri_portafoglio(r, numeri)
     c = esito_cassaforte(r)
     numeri_m = [n for n, _ in membri]
@@ -1692,6 +1704,7 @@ def schede(r) -> list[tuple[str, str]]:
     from engine.fabbrica import sessione as ses
     from engine.fabbrica.schede import componi_scheda, scrivi_scheda, testo_md
     _controlla_versione(r)
+    _avviso_ml_vecchio(r)
     entrate = _cassaforte_dal_registro(r)["entrate"]
     if not entrate:
         _nota("Nessuna strategia è entrata in cassaforte: nessuna scheda.")
@@ -1770,6 +1783,7 @@ def esporta_per_bot(r, numeri, rischio_pct="", id_ricerca: str = "", cartella_da
     elif r is None:
         raise ValueError("nessuna ricerca aperta: lancia le celle 1–3, o scrivi l'id della ricerca in «id_ricerca».")
     _controlla_versione(r)
+    _avviso_ml_vecchio(r)
     cartella_dati = _cartella_dati(r)
     membri = numeri_portafoglio(r, numeri)
     percorso = os.path.join(r.cartella, "mm", f"{nome_riassunto(membri)}.json")

@@ -17,7 +17,8 @@ conto demo le strategie scelte, con le stesse regole e lo stesso money managemen
   4.000, 8.000, … barre) e per ogni barra di selezione e cassaforte di ogni simbolo, il calcolo del bot (bot/segnali:
   la finestra parte dal lunedì 00:00 UTC più recente con almeno quelle barre prima della barra nuova, decisione 2)
   deve dare segnali, stop e ATR identici al bit allo storico intero (dall'inizio della ricerca); per le strategie ML
-  anche i trigger del portafoglio, i filtri e le colonne di flusso del modello. Le barre nuove con la stessa finestra
+  anche i trigger del portafoglio, i filtri, le colonne di flusso e le 27 colonne continue (docs/107) del modello.
+  Le barre nuove con la stessa finestra
   (lo stesso lunedì) si provano con un calcolo solo, fino all'ultima barra del gruppo: nessun valore fino alla barra
   del segnale dipende dalle barre dopo (il collaudo del lookahead, test_bot). Si tiene la più corta identica; se
   nessuna lo è, «storico intero».
@@ -81,7 +82,7 @@ def ingredienti(calc, strategie, modelli=()) -> dict:
     I valori che fanno i segnali del bot su una finestra (bot.segnali.Calcolo), {nome: (array, scarto)}: scarto 0 =
     il valore alla barra del segnale j, 1 = alla barra d'ingresso k = j + 1. ATR giornaliero; per ogni strategia
     segnale e stop (Valutatore.segnali); per ogni modello ML i trigger del portafoglio (ml.strategia_evento), i filtri
-    sì/no ai valori centrali e le colonne di flusso.
+    sì/no ai valori centrali, le colonne di flusso e le 27 colonne continue del lato (ml.colonne_continue).
     """
     out = {"atr": (calc.atr, 0)}
     for sb in strategie:
@@ -99,6 +100,8 @@ def ingredienti(calc, strategie, modelli=()) -> dict:
             out[f"ML {lato:+d} filtro {f}"] = (b.maschera(cache, lato, b.centrali() if b.parametri else None), 0)
         for c in ml_mod.colonne_flusso_ml():
             out[f"flusso {c}"] = (calc.df[c].to_numpy(dtype=float), 0)
+        for c, x in ml_mod.colonne_continue(calc.df, calc.atr, lato).items():
+            out[f"ML {lato:+d} colonna {c}"] = (x.to_numpy(), 0)
     return out
 
 

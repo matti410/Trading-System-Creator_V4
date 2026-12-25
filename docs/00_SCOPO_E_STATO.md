@@ -14,7 +14,7 @@ sospeso dal 20/10/2026.
 > collaudo, non come verdetto. Non si commenta se un sistema «tiene», non si propone di cambiare asset o approccio. La
 > decisione di ricerca è di Mattia.
 
-## Stato al 24/12/2026
+## Stato al 25/12/2026
 
 - **La fabbrica di strategie** (`81_FABBRICA_STRATEGIE.md`, notebook `Fabbrica_Strategie_Crypto.ipynb`) è il lavoro
   vivo: lavora su crypto e CFD, su una lista di simboli (di base 5: per esempio Binance perp BTC, ETH, XRP, SOL, ADA) e
@@ -72,10 +72,12 @@ sospeso dal 20/10/2026.
   (provato sul demo con `bot/prova_mt5.py`). Con un bot solo tutto come prima, al bit.
 - **Posti divisi per lato** (incarico 105, 24/12; in main, PR #157): i 150 posti del turno 2 e dell'altopiano vanno prima ai 75
   migliori di ogni lato, poi quelli liberi ai migliori rimasti; la config resta alla versione 10.
-- **Trigger generati con barre senza valore** (incarico 106, 24/12, PR in bozza): una barra ferma non spegne più il trigger
+- **Trigger generati con barre senza valore** (incarico 106, 24/12; in main, PR #158): una barra ferma non spegne più il trigger
   per 500 barre; il catalogo generato passa alla versione 2, le classifiche e le ricerche di prima non si riaprono.
-- **Trade minimi** (decisione di Mattia del 24/12, «pochi ma buoni», PR in bozza): 50 in ricerca (erano 100) e 30 in
+- **Trade minimi** (decisione di Mattia del 24/12, «pochi ma buoni»; in main, PR #158): 50 in ricerca (erano 100) e 30 in
   selezione (erano 50).
+- **Valori continui nel ML** (incarico 107, 25/12, PR in bozza): 27 colonne in più per il modello, uguali per tutti i
+  profili; `ml.json` versione 2, il ML delle ricerche di prima si rifà con la cella 6.
 - **Notebook sospesi**, in `archivio/`: Lab Crypto, Grid Search, Mappa delle anomalie, Collaudo del catalogo, Lab
   broker. Non si mantengono e non si fanno prove di identità. I moduli di `engine/` restano tutti.
 - Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`, `lightgbm==4.7.0` (la cella Avvio li installa se mancano).

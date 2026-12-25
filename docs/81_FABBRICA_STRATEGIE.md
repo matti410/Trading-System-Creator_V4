@@ -76,8 +76,10 @@ e indicatore TradingView sono fuori da questo incarico.
   sono.
 - **Modello ML (09/12, `docs/89` §3 passi 12–16):** un LightGBM per lato, addestrato una volta sul solo pezzo di
   ricerca e salvato in `<ricerca>/ml.json`. Un caso = un evento di un trigger del portafoglio; le feature sono i filtri
-  della config (sì/no), il trigger e le 16 colonne di flusso alla barra del segnale; l'etichetta è il netto vero del
-  trade con l'uscita X0 a H barre del lato.
+  della config (sì/no), il trigger, le 16 colonne di flusso e, dal 25/12 (`docs/107`), 27 colonne con valori continui
+  (mosse del prezzo, posizione, volatilità, volume, indicatori, ora e giorno), alla barra del segnale; l'etichetta è il
+  netto vero del trade con l'uscita X0 a H barre del lato. Sui CFD e su Bybit le 16 di flusso sono vuote, le 27 ci sono
+  sempre.
 - **Percentile (09/12):** dove cade la probabilità del modello per un caso fra gli ultimi 500 casi dello stesso lato,
   tutte le monete insieme, solo barre precedenti. La finestra parte dall'inizio della selezione: nei primi 500 casi non
   si entra.
@@ -180,6 +182,9 @@ Dall'08/12 (`docs/88`, `docs/89`). Ogni passo in una frase; i dettagli in `docs/
     numero dopo quelli della 5; nessuna condizione di qualità, nessun altopiano. È una prova in selezione e una a ogni
     ingresso in cassaforte; in cassaforte, MM e scheda come le altre, con il buy & hold per moneta e la media accanto.
     La soglia è scelta guardando la selezione: il giudizio è la cassaforte.
+    Dal 25/12 (`docs/107`) il modello vede anche i valori continui, e `ml.json` è alla versione 2: su una ricerca con il
+    ML di prima le celle 5, 7, 8, 9 e 10 vanno avanti per le altre strategie, con una riga di avviso, e la cella 6 lo
+    rifà.
 
 ## §4 · Regole
 

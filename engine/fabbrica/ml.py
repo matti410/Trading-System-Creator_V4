@@ -19,7 +19,11 @@ una probabilità a ogni trade dei trigger del portafoglio; si entra dove il perc
   per la tabella non conta (nessun caso della ricerca esce nella selezione).
 - Le feature (passo 13), alla barra del segnale, agganciate per data e ora: i filtri della config sì/no (40 sulla config
   standard), il trigger che ha dato il caso (una categoria), le 16 colonne di flusso continue (sbil, accordo, assorb, pct
-  a 5, 14, 50, 200 barre, dati.indicatori_fabbrica). In tutto 57.
+  a 5, 14, 50, 200 barre, dati.indicatori_fabbrica; vuote su Bybit e sui CFD) e le 27 colonne continue di prezzo,
+  volatilità, volume e orario (colonne_continue, docs/107 §2), uguali per tutti i profili. In tutto 84.
+- Le 27 colonne continue si arrotondano a 6 decimali: così il valore calcolato dal bot su una finestra di barre è identico
+  al bit a quello dello storico intero (docs/107 §4). Dal 25/12/2026 ml.json è alla versione 2: uno della versione 1 vale
+  come se non ci fosse, e la cella 6 lo rifà.
 - Il modello (passo 14, D4): LightGBM per lato, profondità 3, 8 foglie, 200 alberi, passo 0,05, almeno 200 casi per
   foglia, seme fisso; impara se il netto in ATR è sopra zero, ogni caso pesa |netto|; solo sui casi del pezzo di
   ricerca. Si salva una volta in <ricerca>/ml.json e da lì si rilegge.
@@ -49,7 +53,7 @@ from .generatore import NOME_LATO, Teoria
 from .valutatore import Strategia, Valutatore, id_strategia, in_atr, netti_pips
 
 FILE_ML = "ml.json"
-VERSIONE_ML = 1
+VERSIONE_ML = 2                         # 2 (25/12/2026, docs/107): le 27 colonne continue fra le feature
 FINESTRA = 500                          # D5: gli ultimi 500 casi del lato
 SEME = 0
 PARAMETRI = {"objective": "binary", "max_depth": 3, "num_leaves": 8, "learning_rate": 0.05,
@@ -64,6 +68,65 @@ def colonne_flusso_ml() -> list[str]:
     """Le 16 colonne di flusso continue delle feature: sbil, accordo, assorb, pct a 5, 14, 50, 200 barre."""
     from engine.indicatori import FINESTRE_ML
     return [f"{c}_{w}" for w in FINESTRE_ML for c in COLONNE_FLUSSO]
+
+
+# Le 27 colonne continue (docs/107 §2): finestre in barre, uguali su ogni timeframe, barra del segnale compresa
+BARRE_MOSSA = (1, 4, 16, 48, 96, 480)
+BARRE_POSIZIONE = (96, 480)
+BARRE_AMPIEZZA = (16, 96)
+BARRE_MEDIA = 480
+COM_E = ("adx", "chop", "ker", "hurst", "vr", "rvol")     # la colonna degli indicatori, senza conti
+DECIMALI_CONTINUE = 6
+FUSO_ML = "America/New_York"
+
+
+def nomi_continue() -> list[str]:
+    """I nomi delle 27 colonne continue, nell'ordine delle feature."""
+    return [*(f"mossa_{w}" for w in BARRE_MOSSA), *(f"posizione_{w}" for w in BARRE_POSIZIONE),
+            *(f"ampiezza_{w}" for w in BARRE_AMPIEZZA), "volatilita_rel", "prezzo_su_atr", "volume_rel", "dist_vwap",
+            "dist_ema50", "rsi_lato", "macd_lato", *COM_E, "vfi_lato", "tsmom_lato", "ora_ny", "giorno"]
+
+
+def colonne_continue(df: pd.DataFrame, atr, lato: int) -> pd.DataFrame:
+    """
+    (docs/107 §2) Le 27 colonne continue (nomi_continue) di ogni barra di `df` (gli indicatori della fabbrica) per il
+    lato (+1 long, −1 short); `atr` = l'ATR giornaliero noto alla barra (ValutatoreLista.atr). Le mosse, le distanze, la
+    posizione, RSI, MACD, VFI e TSMOM sono girati per lo short: positivo (o alto) = a favore. Ora e giorno sono quelli di
+    New York. Finestra non piena o valore non calcolabile = vuoto (NaN). Arrotondate a DECIMALI_CONTINUE decimali
+    (testa del file). Ogni barra usa solo sé stessa e le precedenti.
+    """
+    s = 1.0 if int(lato) == 1 else -1.0
+    close, high, low, volume = (df[c].astype(float) for c in ("Close", "High", "Low", "Volume"))
+    a = pd.Series(np.asarray(atr, dtype=float), index=df.index)
+    a = a.where(a > 0)
+    ny = pd.DatetimeIndex(df.index).tz_convert(FUSO_ML)
+
+    def su_media(x):
+        media = x.rolling(BARRE_MEDIA).mean()
+        return x / media.where(media > 0)
+
+    out = {f"mossa_{w}": s * (close - close.shift(w)) / a for w in BARRE_MOSSA}
+    for w in BARRE_POSIZIONE:
+        minimo, massimo = low.rolling(w).min(), high.rolling(w).max()
+        posizione = (close - minimo) / (massimo - minimo).where(massimo > minimo)
+        out[f"posizione_{w}"] = posizione if s > 0 else 1.0 - posizione
+    for w in BARRE_AMPIEZZA:
+        out[f"ampiezza_{w}"] = (high.rolling(w).max() - low.rolling(w).min()) / a
+    out["volatilita_rel"] = su_media(df["realized_vol"])
+    out["prezzo_su_atr"] = close / a
+    out["volume_rel"] = su_media(volume)
+    out["dist_vwap"] = s * (close - df["vwap"]) / a
+    out["dist_ema50"] = s * (close - df["ema50"]) / a
+    out["rsi_lato"] = df["rsi"] if s > 0 else 100.0 - df["rsi"]
+    out["macd_lato"] = s * df["macd_hist"] / a
+    out.update({c: df[c] for c in COM_E})
+    out["vfi_lato"] = s * df["vfi"]
+    out["tsmom_lato"] = s * df["tsmom"]
+    out["ora_ny"] = ny.hour + ny.minute / 60.0
+    out["giorno"] = ny.weekday
+    tab = pd.DataFrame(out, index=df.index).astype(float)[nomi_continue()]
+    # + 0,0: lo zero negativo diventa zero, se no al bit sarebbero due numeri diversi
+    return tab.where(np.isfinite(tab)).round(DECIMALI_CONTINUE) + 0.0
 
 
 def inizio_selezione(config: dict) -> pd.Timestamp:
@@ -136,9 +199,10 @@ def filtri_ml(blocchi) -> list[str]:
 def feature(vl, casi_: pd.DataFrame, filtri, trigger) -> tuple[np.ndarray, list[str]]:
     """
     (matrice, nomi) delle feature dei casi (testa del file): i filtri sì/no, il trigger (la sua posizione in `trigger`),
-    le colonne di flusso. Ogni caso si aggancia alla sua barra PER DATA E ORA nel df della cache della sua moneta.
+    le colonne di flusso, le 27 colonne continue. Ogni caso si aggancia alla sua barra PER DATA E ORA nel df della cache
+    della sua moneta.
     """
-    nomi = [*filtri, "trigger", *colonne_flusso_ml()]
+    nomi = [*filtri, "trigger", *colonne_flusso_ml(), *nomi_continue()]
     X = np.full((len(casi_), len(nomi)), np.nan)
     if not len(casi_):
         return X, nomi
@@ -160,6 +224,7 @@ def feature(vl, casi_: pd.DataFrame, filtri, trigger) -> tuple[np.ndarray, list[
         X[righe, len(filtri)] = [codice[t] for t in casi_["trigger"].to_numpy()[righe]]
         for k, c in enumerate(flusso):
             X[righe, len(filtri) + 1 + k] = df[c].to_numpy(dtype=float)[b]
+        X[righe, len(filtri) + 1 + len(flusso):] = colonne_continue(df, vl.atr[m], lato).to_numpy()[b]
     return X, nomi
 
 
@@ -373,13 +438,27 @@ def scrivi(cartella_ricerca: str, dati: dict) -> str:
     return percorso
 
 
-def leggi(cartella_ricerca: str) -> dict | None:
-    """Il contenuto di <ricerca>/ml.json, o None se il ML di questa ricerca non è ancora fatto."""
+def _apri(cartella_ricerca: str) -> dict | None:
     percorso = os.path.join(cartella_ricerca, FILE_ML)
     if not os.path.exists(percorso):
         return None
     with open(percorso, encoding="utf-8") as f:
-        dati = json.loads(f.read())
+        return json.loads(f.read())
+
+
+def vecchio(cartella_ricerca: str) -> bool:
+    """True se <ricerca>/ml.json è della versione 1 (senza le 27 colonne continue): le celle lo dicono con un avviso."""
+    dati = _apri(cartella_ricerca)
+    return dati is not None and dati.get("versione") == 1
+
+
+def leggi(cartella_ricerca: str) -> dict | None:
+    """Il contenuto di <ricerca>/ml.json, o None se il ML di questa ricerca non è ancora fatto. (docs/107 §3) Uno della
+    versione 1 vale come se non ci fosse: None, e la cella 6 lo rifà."""
+    percorso = os.path.join(cartella_ricerca, FILE_ML)
+    dati = _apri(cartella_ricerca)
+    if dati is None or dati.get("versione") == 1:
+        return None
     if dati.get("versione") != VERSIONE_ML:
         raise ValueError(f"{percorso}: versione {dati.get('versione')!r}, attesa {VERSIONE_ML}.")
     for m in dati["modelli"].values():
