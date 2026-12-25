@@ -3,13 +3,16 @@ I bot attivi sullo stesso conto (docs/104_PROPOSTA_PIU_BOT.md §2.1, §2.3): ogn
 
     attivi = Attivi(r"C:\\bot\\attivi", esp)     # una cartella comune per conto, scritta nel CONFIG del .bat
     attivi.entra()                              # all'avvio: scrive il file; si ferma se il bot o una sua strategia c'è già
-    attivi.aggiorna()                           # a ogni giro: riscrive il file se è passato un minuto
+    attivi.aggiorna()                           # a ogni giro: rinnova la data del file se è passato un minuto
     n = len(attivi.nomi())                      # quanti bot attivi, il suo compreso: capitale del bot = saldo ÷ n
     attivi.esci()                               # alla chiusura: toglie il file
 
-- Il file è <cartella>/<nome della cartella esportata>.json (ora, magic, simboli, timeframe), scritto in modo atomico
-  (prima .tmp, poi rinominato). Un bot è attivo se il suo file ha la data degli ultimi 5 minuti: dopo un crash scade da
-  solo. Per contare si guarda solo la data, senza aprire i file (aprendoli, Windows a volte rifiuta la scrittura).
+- Il file è <cartella>/<nome della cartella esportata>.json (avvio, magic, simboli, timeframe). Si scrive intero solo
+  all'avvio, in modo atomico (prima .tmp, poi rinominato); poi ogni minuto se ne cambia solo la data. Riscriverlo ogni
+  volta non va: su Windows, mentre si rinomina, per un istante gli altri bot non lo vedono e contano un bot in meno. Se
+  il file manca, il bot lo riscrive intero.
+- Un bot è attivo se il suo file ha la data degli ultimi 5 minuti: dopo un crash scade da solo. Per contare si guarda
+  solo la data, senza aprire i file. «avvio» è l'ora in cui il bot è partito: serve solo da leggere, mai per contare.
 - Il lucchetto <nome>.lock (decisione 2 del 23/12): Windows lo tiene chiuso finché il programma vive e lo apre da solo
   se va in crash. La stessa cartella esportata avviata due volte: il secondo bot non parte.
 - Stesso magic in due bot: il secondo non parte (due bot gestirebbero le stesse posizioni).
@@ -22,7 +25,7 @@ import time
 
 import pandas as pd
 
-OGNI = 60                                # secondi fra una scrittura e l'altra
+OGNI = 60                                # secondi fra un rinnovo della data e l'altro
 SCADENZA = 300                           # un file più vecchio di così non conta
 
 
@@ -49,7 +52,8 @@ class Attivi:
         self.dati = {"magic": [s.magic for s in esp.strategie], "simboli": list(esp.simboli),
                      "timeframe": esp.timeframe}
         self.orologio = orologio or (lambda: pd.Timestamp.now(tz="UTC"))
-        self.scritto = None                  # l'ora dell'ultima scrittura
+        self.avvio = None                    # l'ora della prima scrittura
+        self.scritto = None                  # l'ultima data data al file
         self.lucchetto = None
         self.uscito = False
 
@@ -58,22 +62,30 @@ class Attivi:
 
     # ------------------------------------------------------------ il file
     def _scrivi(self) -> None:
-        ora = self.orologio()
-        self.scritto = ora
+        """Il file intero: all'avvio, o se manca."""
+        ora = self.scritto = self.orologio()
+        self.avvio = self.avvio or ora
         os.makedirs(self.cartella, exist_ok=True)
         tmp = self._f(self.nome, ".tmp")
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"ora": ora.isoformat(), **self.dati}, f, ensure_ascii=False, indent=1)
-        os.utime(tmp, ns=(ora.value, ora.value))        # la data del file è l'ora scritta dentro
+            json.dump({"avvio": self.avvio.isoformat(), **self.dati}, f, ensure_ascii=False, indent=1)
+        os.utime(tmp, ns=(ora.value, ora.value))        # la data del file è l'ora del bot
         _insisti(lambda: os.replace(tmp, self._f(self.nome)))
 
     def aggiorna(self) -> None:
-        """Riscrive il file se è passato un minuto. Se non riesce alza l'errore; ci riprova dopo un altro minuto."""
-        if not self.uscito and (self.scritto is None or (self.orologio() - self.scritto).total_seconds() >= OGNI):
+        """Se è passato un minuto rinnova la data del file (se manca, lo riscrive intero). Se non riesce alza l'errore; ci
+        riprova dopo un altro minuto."""
+        ora = self.orologio()
+        if self.uscito or (self.scritto is not None and (ora - self.scritto).total_seconds() < OGNI):
+            return
+        self.scritto = ora
+        try:
+            _insisti(lambda: os.utime(self._f(self.nome), ns=(ora.value, ora.value)))
+        except FileNotFoundError:
             self._scrivi()
 
     def _eta(self) -> dict[str, float]:
-        """{nome: secondi dall'ultima scrittura} degli altri bot attivi."""
+        """{nome: secondi dalla data del file} degli altri bot attivi."""
         adesso, out = self.orologio().value, {}
         for f in os.listdir(self.cartella):
             nome, fine = os.path.splitext(f)

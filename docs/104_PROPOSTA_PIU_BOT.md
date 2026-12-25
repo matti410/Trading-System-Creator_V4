@@ -11,8 +11,8 @@ Mattia (23/12) · §5 Le ore · §6 Fatto nel codice
 
 ## §0 · In breve
 
-1. Ogni bot tiene un file in una cartella comune e lo riscrive ogni minuto: contare i file freschi dà **n**, il numero
-   di bot attivi.
+1. Ogni bot tiene un file in una cartella comune e ogni minuto ne rinnova la data: contare i file freschi dà **n**, il
+   numero di bot attivi.
 2. A ogni ingresso il bot calcola i lotti su **saldo ÷ n**. Con un bot solo i lotti sono quelli di oggi, al bit.
 3. Se un altro bot attivo ha una sua strategia, il bot non parte.
 4. Tutto sta in un file nuovo (`bot/attivi.py`) e in poche righe di `bot/`. `engine/`, la cella 10 e il `bot.json` non
@@ -77,19 +77,22 @@ nuova del capitale (§2.4): così le righe non si sfasano.
 
 ### 2.1 Bot attivi
 **Come si fa.** Nel CONFIG del `.bat` c'è un campo in più, già compilato: `set ATTIVI=C:\bot\attivi`. Il bot scrive
-`<ATTIVI>\<nome della cartella esportata>.json` con ora, magic, simboli e timeframe; lo scrive appena parte e poi ogni
-minuto. n = i file con la data degli ultimi 5 minuti, il suo sempre compreso.
+`<ATTIVI>\<nome della cartella esportata>.json` con ora di avvio, magic, simboli e timeframe; lo scrive appena parte e
+poi ogni minuto ne rinnova solo la data. n = i file con la data degli ultimi 5 minuti, il suo sempre compreso.
 
-- **Scrittura atomica:** prima `nome.tmp`, poi si rinomina, come già fa `registro_in_attesa.json`.
+- **Scrittura atomica, solo all'avvio:** prima `nome.tmp`, poi si rinomina, come già fa `registro_in_attesa.json`.
+- **Corretto il 25/12:** prima il file si riscriveva ogni minuto. Su Windows, mentre si rinomina, per un istante gli
+  altri bot non lo vedevano: contavano un bot in meno e aprivano con lotti più grandi. Ora ogni minuto cambia solo la
+  data; se il file manca, il bot lo riscrive intero.
 - **Per contare si guarda solo la data del file, senza aprirlo.** Prova con 8 programmi che scrivono e contano insieme
   senza pause: 98.072 letture della data e 12.259 scritture, nessun errore. Aprendo i file, invece, Windows rifiuta il
-  7% delle letture e il 9% delle scritture. I file si aprono solo all'avvio, per i magic, riprovando se serve. Una
-  scrittura rifiutata si riprova subito per mezzo secondo, poi dopo un minuto (riga `[ERRORE]`).
+  7% delle letture e il 9% delle scritture. I file si aprono solo all'avvio, per i magic, riprovando se serve. Un
+  rinnovo rifiutato si riprova subito per mezzo secondo, poi dopo un minuto (riga `[ERRORE]`).
 - **Chiusura regolare.** La guida dice di fermare il bot con la X della finestra, ma in quel caso Windows chiude Python
   senza fargli eseguire altro: provato, il file resta. Serve una piccola funzione che Windows chiama alla chiusura
   (`SetConsoleCtrlHandler`): provata, il file viene tolto. Con Ctrl+C o se il bot non parte, lo toglie il programma.
 - **Crash:** il file resta e dopo 5 minuti non conta più.
-- **Bot bloccato:** il file lo riscrive il ciclo stesso del bot, prima di ogni simbolo. Se il bot resta fermo più di 5
+- **Bot bloccato:** la data la rinnova il ciclo stesso del bot, prima di ogni simbolo. Se il bot resta fermo più di 5
   minuti (MT5 che non risponde), gli altri non lo contano finché non riprende.
 - **Una cartella comune per conto:** due conti sulla stessa VM vogliono due cartelle. Se due bot dello stesso conto
   scrivono cartelle diverse, ognuno si crede solo: per questo il log elenca i bot attivi per nome.
@@ -100,7 +103,7 @@ minuto. n = i file con la data degli ultimi 5 minuti, il suo sempre compreso.
 |---|---|
 | `Attivi(cartella, esp, orologio=None)` | l'oggetto del bot; `orologio` serve ai collaudi |
 | `.entra()` | niente; scrive il file e controlla i magic; si ferma con `BotDoppio` (§2.3) |
-| `.aggiorna()` | niente; riscrive il file se è passato un minuto |
+| `.aggiorna()` | niente; rinnova la data del file se è passato un minuto (se il file manca, lo riscrive) |
 | `.nomi() -> list[str]` | i nomi dei bot attivi, il suo compreso; n è la lunghezza |
 | `.esci()` | niente; toglie il file |
 
@@ -258,12 +261,12 @@ Fatto come §2 e le decisioni del §4. `engine/`, la cella 10 e il `bot.json` no
 - **`bot/registro.py`**: colonna `capitale_bot_usd`; un registro già cominciato tiene le sue colonne.
 - **`bot/broker_mt5.py`**: posizioni non lette = errore. **`bot/avvia_bot.bat`**: il campo `ATTIVI`.
 
-**Un dettaglio:** se un file non si riesce a scrivere per 5 minuti di fila, gli altri bot smettono di contarlo. Il log lo
-dice con una riga `[ERRORE]` al minuto.
+**Un dettaglio:** se la data di un file non si riesce a rinnovare per 5 minuti di fila, gli altri bot smettono di
+contarlo. Il log lo dice con una riga `[ERRORE]` al minuto.
 
 **Identità con un bot solo:** rispetto al codice di prima, ordini, lotti, trade, saldo e registro (senza la colonna nuova)
 identici al bit: 1.316 trade della cassaforte di collaudo (2.465 ordini) e 178 trade sintetici, ML compreso.
 
-**I collaudi del §3** sono i numeri 25–38 di `test_bot.py`: tre bot con avvii e fermate diverse, crash a 5 minuti, stesso
+**I collaudi del §3** sono i numeri 25–40 di `test_bot.py`: tre bot con avvii e fermate diverse, crash a 5 minuti, stesso
 magic, doppio avvio, chiusure, otto programmi veri insieme, log e registro, posizioni non lette.
 **Resta da fare sul demo, da Mattia:** due o tre bot veri per qualche ora (§3).
