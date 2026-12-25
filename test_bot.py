@@ -869,13 +869,33 @@ def _attivi(radice: str) -> None:
     d.esci()
     check("34. alla chiusura il file e il lucchetto spariscono e non tornano",
           not any(f.startswith("quattro") for f in os.listdir(comune)))
+    e = bot("cinque", 51)
+    e.entra()
+    file, partito = os.path.join(comune, "cinque.json"), ora[0]
+
+    def leggi():
+        with open(file, encoding="utf-8") as f:
+            return f.read()
+
+    prima = leggi()
+    dopo(60)
+    e.aggiorna()
+    check("39. aggiorna() rinnova la data del file e non ne cambia il contenuto, con l'ora di avvio",
+          os.stat(file).st_mtime_ns == ora[0].value and leggi() == prima
+          and json.loads(prima)["avvio"] == partito.isoformat() and "ora" not in json.loads(prima))
+    os.remove(file)
+    dopo(60)
+    e.aggiorna()
+    check("40. se il file è stato cancellato, aggiorna() lo riscrive intero, con la data nuova e lo stesso avvio",
+          os.path.exists(file) and leggi() == prima and os.stat(file).st_mtime_ns == ora[0].value)
+    e.esci()
 
 
 OTTO = '''
 import sys, time, os
 from types import SimpleNamespace as S
 import bot.attivi as at
-at.OGNI = 0                                            # scrive di continuo: molto peggio che una volta al minuto
+at.OGNI = 0                                            # rinnova la data di continuo: molto peggio che una volta al minuto
 i, comune, via = sys.argv[1], sys.argv[2], sys.argv[3]
 a = at.Attivi(comune, S(cartella="bot_" + i, strategie=[S(magic=int(i))], simboli=["X"], timeframe="M15"))
 a.entra()
@@ -892,7 +912,7 @@ print(sorted(visti), sum(visti.values()), len(errori), errori[:1])
 
 
 def _otto_programmi(radice: str) -> None:
-    print("\nPiù bot, collaudo 5 · otto programmi veri che scrivono e contano insieme", flush=True)
+    print("\nPiù bot, collaudo 5 · otto programmi veri che rinnovano la data e contano insieme", flush=True)
     comune, via = os.path.join(radice, "attivi_8"), os.path.join(radice, "via")
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     p = [subprocess.Popen([sys.executable, "-c", OTTO, str(i), comune, via], cwd=os.path.dirname(os.path.abspath(__file__)),
@@ -904,8 +924,10 @@ def _otto_programmi(radice: str) -> None:
         time.sleep(0.05)
     open(via, "w").close()
     esiti = [x.communicate(timeout=60)[0].strip() for x in p]
-    check("35. otto programmi insieme per 3 secondi, scrivendo di continuo: ognuno conta sempre 8 bot, nessun errore",
-          all(e.startswith("[8] ") and e.endswith(" 0 []") for e in esiti), f"{esiti[:2]}")
+    male = [f"programma {i}, codice d'uscita {x.returncode}: {e or 'non ha scritto niente'}"
+            for i, (x, e) in enumerate(zip(p, esiti)) if not (e.startswith("[8] ") and e.endswith(" 0 []"))]
+    check("35. otto programmi insieme per 3 secondi, rinnovando la data di continuo: ognuno conta sempre 8 bot, nessun "
+          "errore", not male, "; ".join(male) or f"{esiti[:2]}")
 
 
 FINESTRA = '''

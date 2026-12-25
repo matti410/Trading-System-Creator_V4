@@ -16,9 +16,9 @@ in giorni diversi e tutti sullo stesso MT5 aperto. Ogni bot è una cartella espo
 
 - **Il capitale si divide in parti uguali:** ogni bot calcola i lotti su saldo del conto ÷ bot attivi. Il conto si rifà a
   ogni ingresso. Le posizioni già aperte non cambiano.
-- **La cartella comune** (`C:\bot\attivi`, voce `ATTIVI` del `.bat`): ogni bot ci tiene un file che riscrive ogni minuto,
-  così gli altri sanno che c'è. Deve essere **la stessa per tutti i bot dello stesso conto**; un altro conto vuole
-  un'altra cartella. Il bot la crea da solo: non serve toccarla.
+- **La cartella comune** (`C:\bot\attivi`, voce `ATTIVI` del `.bat`): ogni bot ci tiene un file, scritto all'avvio, e
+  ogni minuto ne rinnova la data: così gli altri sanno che c'è. Deve essere **la stessa per tutti i bot dello
+  stesso conto**; un altro conto vuole un'altra cartella. Il bot la crea da solo: non serve toccarla.
 - **Una strategia sta in un bot solo:** se un altro bot attivo ha una sua strategia, il bot non parte e dice quale.
 - **Il saldo:** più bot vuol dire meno capitale a testa, e sotto il lotto minimo l'ingresso salta. Vedi §2, punto 1.
 - **Niente trade a mano** sullo stesso conto: cambierebbero saldo e margine di tutti i bot.

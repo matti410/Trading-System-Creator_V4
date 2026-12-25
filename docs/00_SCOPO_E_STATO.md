@@ -76,8 +76,10 @@ sospeso dal 20/10/2026.
   per 500 barre; il catalogo generato passa alla versione 2, le classifiche e le ricerche di prima non si riaprono.
 - **Trade minimi** (decisione di Mattia del 24/12, «pochi ma buoni»; in main, PR #158): 50 in ricerca (erano 100) e 30 in
   selezione (erano 50).
-- **Valori continui nel ML** (incarico 107, 25/12, PR in bozza): 27 colonne in più per il modello, uguali per tutti i
+- **Valori continui nel ML** (incarico 107, 25/12; in main, PR #159): 27 colonne in più per il modello, uguali per tutti i
   profili; `ml.json` versione 2, il ML delle ricerche di prima si rifà con la cella 6.
+- **Conteggio dei bot attivi, correzione** (25/12, PR in bozza): ogni minuto il bot rinnova solo la data del suo file
+  (`bot/attivi.py`) invece di riscriverlo, così gli altri non contano più, per un istante, un bot in meno.
 - **Notebook sospesi**, in `archivio/`: Lab Crypto, Grid Search, Mappa delle anomalie, Collaudo del catalogo, Lab
   broker. Non si mantengono e non si fanno prove di identità. I moduli di `engine/` restano tutti.
 - Versioni bloccate: `TA-Lib==0.8.1`, `backtesting==0.6.6`, `numba==0.68.0`, `lightgbm==4.7.0` (la cella Avvio li installa se mancano).

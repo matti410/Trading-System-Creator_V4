@@ -15,9 +15,10 @@ mano. Sostituisce la regola «un bot per conto demo» di `docs/103` (decisione 5
 ## 2 · Cosa deve fare
 
 1. **Bot attivi.** Una cartella comune sulla VM (campo nuovo nel CONFIG del `.bat`, per esempio `C:\bot\attivi`). Ogni
-   bot tiene lì un file suo (nome = la sua cartella esportata) e lo riscrive ogni minuto, in modo atomico, con: ora,
-   magic number delle sue strategie, simboli, timeframe. **n** = i file riscritti negli ultimi 5 minuti, il suo
-   compreso. Alla chiusura regolare il bot toglie il suo file; dopo un crash il file scade da solo.
+   bot tiene lì un file suo (nome = la sua cartella esportata), scritto all'avvio in modo atomico, con: ora di avvio,
+   magic number delle sue strategie, simboli, timeframe; ogni minuto ne rinnova solo la data (corretto il 25/12: prima
+   lo riscriveva). **n** = i file con la data degli ultimi 5 minuti, il suo compreso. Alla chiusura regolare il bot
+   toglie il suo file; dopo un crash il file scade da solo.
 2. **Capitale del bot** = saldo del conto ÷ n, riletto **a ogni ingresso**. Lotti (`lotti_rischio_fisso`) e tetto della
    leva (con il nozionale delle sole posizioni del bot) si calcolano su quel capitale. Le posizioni già aperte non si
    ridimensionano.
