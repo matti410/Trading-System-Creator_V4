@@ -186,7 +186,8 @@ Le celle di oggi 5, 6 e 7 (cassaforte, MM, schede) diventano 7, 8 e 9. Il gemell
 
 ### Passo 13 · ML, le feature
 - **Come:** per ogni caso, alla barra del segnale: i filtri della fabbrica (sì/no, 40), quale trigger l'ha dato (1), le
-  colonne di flusso continue a 5/14/50/200 barre (16). In tutto 57.
+  colonne di flusso continue a 5/14/50/200 barre (16), le colonne continue di prezzo, volatilità, volume, indicatori e
+  orario (27, dal 25/12/2026, `docs/107` §2). In tutto 84.
 - **Si riusa:** le maschere dei filtri dalla cache, le colonne di `indicatori_fabbrica`.
 - **Nuovo:** `ml.feature(valutatore_lista, casi, filtri) -> (matrice, nomi)`.
 - **Collaudo:** per 100 casi presi a caso dai dati veri, ogni feature uguale a quella rifatta dal file grezzo **alla stessa

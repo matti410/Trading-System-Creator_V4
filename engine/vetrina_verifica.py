@@ -270,15 +270,10 @@ def controlla_periodo(s, periodo: str, finestra: int | None = None) -> dict:
     n = cond["n"]
     q = cond["quarantena"]
     non_tradati = {m: 0 for m in MOTIVI_NON_TRADATO}
-    if r.empty:
-        esiti = {chiave: np.array([], dtype=bool) for chiave, _ in REGOLE}
-        segnali = sum(int(cond[l]["segnale"].sum()) for _, l in _LATI if l in cond)
-        return {"registro": r, "esiti": esiti, "non_tradati": non_tradati, "segnali": segnali}
-
-    seg = r["barra_segnale"].to_numpy(dtype=int)
-    ent = r["barra_ingresso"].to_numpy(dtype=int)
-    usc = r["barra_uscita"].to_numpy(dtype=int)
-    lato = np.where(r["Lato"] == "LONG", 1, -1)
+    # (25/12/2026, docs/107 §7) senza trade nel periodo il registro e' vuoto, ma ogni segnale ha lo stesso il suo motivo
+    colonna = lambda nome: r[nome].to_numpy(dtype=int) if len(r) else np.zeros(0, dtype=int)
+    seg, ent, usc = colonna("barra_segnale"), colonna("barra_ingresso"), colonna("barra_uscita")
+    lato = np.where(r["Lato"] == "LONG", 1, -1) if len(r) else np.zeros(0, dtype=int)
     apertura = df["Open"].to_numpy(dtype=float)
     spread = float(s.costi.get("spread") or 0.0)
     u = s.uscite
@@ -295,23 +290,26 @@ def controlla_periodo(s, periodo: str, finestra: int | None = None) -> dict:
     # sopra l'apertura, lo short vende sotto
     atteso = apertura[ent] * (1.0 + lato * spread)
     limite = np.where(lato > 0, u["n_barre_long"], u["n_barre_short"])
+    prezzo = r["Prezzo ingresso"].to_numpy(dtype=float) if len(r) else np.zeros(0)
     esiti = {
         "trigger": del_lato("trigger"),
         "filtri": del_lato("filtro_ok"),
-        "ingresso": np.abs(r["Prezzo ingresso"].to_numpy(dtype=float) - atteso) <= np.abs(atteso) * 1e-9,
+        "ingresso": np.abs(prezzo - atteso) <= np.abs(atteso) * 1e-9,
         "rollover": ~q[seg] & ~q[ent],
         "durata": (usc - ent) <= limite,
-        "una_alla_volta": np.r_[True, ent[1:] >= usc[:-1]],
+        "una_alla_volta": np.r_[True, ent[1:] >= usc[:-1]][: len(r)],
     }
 
     # --- i segnali che non sono diventati trade -------------------------
     segnali = 0
-    ultimo_ingresso = int(ent.max())
     for segno, nome in _LATI:
         if nome not in cond:
             continue
         c = cond[nome]
         altro = cond.get("short" if nome == "long" else "long")
+        # da quale barra un segnale buono senza trade vuol dire «trade ancora aperto»: l'ultimo ingresso; senza trade nel
+        # periodo, solo le ultime barre, dove un trade di n_barre non fa in tempo a chiudersi
+        da_aperto = int(ent.max()) if len(r) else n - 2 - int(u[f"n_barre_{nome}"])
         tradati = set(int(x) for x in seg[lato == segno])
         barre = np.flatnonzero(c["segnale"])
         segnali += len(barre)
@@ -332,7 +330,7 @@ def controlla_periodo(s, periodo: str, finestra: int | None = None) -> dict:
                 motivo = "long e short sulla stessa barra"
             elif len(aperti) and lato[aperti[0]] == segno:
                 motivo = "posizione già aperta nello stesso verso"
-            elif i >= ultimo_ingresso:
+            elif i >= da_aperto:
                 motivo = "trade ancora aperto a fine storico"
             else:
                 motivo = "senza spiegazione"

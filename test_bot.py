@@ -124,7 +124,7 @@ def esegui() -> int:
         _unita(radice)
         _codice(radice)
         _esportazione(radice, mondo)
-        _finestra(mondo)
+        _finestra(radice, mondo)
         _lookahead(radice, mondo)
         _trade(radice, mondo)
         _lotti(radice, mondo)
@@ -327,13 +327,33 @@ def _esportazione(radice: str, mondo) -> None:
 
 
 # ------------------------------------------------------------------ collaudo 1
-def _finestra(mondo) -> None:
+def _finestra(radice: str, mondo) -> None:
     print("\nCollaudo 1 · la finestra è lo storico intero", flush=True)
     check("12. la finestra misurata è identica allo storico intero su ogni barra dalla selezione alla fine (segnali, "
-          "stop, ATR, trigger, filtri e colonne di flusso del modello ML) e una finestra più corta no",
+          "stop, ATR, trigger, filtri, colonne di flusso e le 27 colonne continue del modello ML) e una finestra più corta "
+          "no",
           mondo.prove[-1]["identica"] and all(not p["identica"] for p in mondo.prove[:-1])
           and mondo.prove[-1]["finestra (barre)"] == (mondo.w if mondo.w is not None else "storico intero"),
           f"finestra {mondo.w}, prove {[(p['finestra (barre)'], p['identica'], p['cosa non torna']) for p in mondo.prove]}")
+    # docs/107 §5 punto 7: la probabilità, con il modello esportato
+    esp = esm.leggi(mondo.cartella)
+    info = esp.ml["long"]
+    uguali, casi, uno = True, 0, 0
+    for m in SIMBOLI:
+        raw = mondo.export[m]
+        tutti = mondo.calc_e[m].casi_ml(info, mondo.da).set_index(["data", "trigger"])["probabilita"]
+        for k in (4300, 4700, 5100, len(raw) - 1):
+            inizio = inizio_finestra(raw.index, k, mondo.w, raw.index[0])
+            pezzo = raw.loc[inizio: raw.index[k]]
+            calc = Calcolo(esp, m, pezzo, os.path.join(radice, "prob"),
+                           pezzo_cambio(mondo.barre[EUR], pezzo) if m == GER else None)
+            uno += int(len(pezzo) < k + 1)
+            c = calc.casi_ml(info, raw.index[k - 200], raw.index[k - 1]).set_index(["data", "trigger"])["probabilita"]
+            casi += len(c)
+            uguali &= len(c) > 0 and np.array_equal(c.to_numpy(), tutti.reindex(c.index).to_numpy())
+    check("12b. (docs/107) la probabilità del modello calcolata sulla finestra del bot è quella dello storico intero, al bit",
+          uguali and "mossa_480" in info["modello"]["testo"] and (uno > 0 or mondo.w is None),
+          f"{casi} casi, {uno} finestre più corte dello storico")
 
 
 # ------------------------------------------------------------------ collaudo 2
