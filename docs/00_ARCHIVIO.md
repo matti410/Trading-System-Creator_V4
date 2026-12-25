@@ -275,7 +275,7 @@ funding, trade per trade (`63` §5, `50` §12, «Dati da exchange crypto»).
 | `entry_long.py` / `entry_short.py` | 36 entry long e 35 short accese (fino a E41); 21 spente nello sfoltimento del 17/10 |
 | `entry_composita.py` | entry composte: più trigger in OR sullo stesso lato |
 | `entry_metro.py` | 5 entry-metro temporali per lato (righello, non candidate) |
-| `filter_conditions.py` | 35 filtri accesi (fino a F40); 12 spenti nello sfoltimento del 17/10 |
+| `filter_conditions.py` | 36 filtri accesi (fino a F41); 12 spenti nello sfoltimento del 17/10 |
 | `vwap_regime_filter_conditions.py` | 5 filtri di regime VWAP |
 | `exit_long.py` / `exit_short.py` | 5 uscite a regola per lato |
 
