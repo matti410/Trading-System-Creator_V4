@@ -527,6 +527,35 @@ def esegui() -> int:
           and len(r["da_guardare"]["in-sample"]) > 0, f"{len(r['da_guardare']['in-sample'])} trade")
     r = muto(v.verifica_trade, s)
     check("50. rimessi i trade veri, torna tutto OK", bool((r["regole"]["Esito"] == "OK").all()))
+    # docs/107 §7: un periodo senza trade. Prima ogni segnale finiva in «è diventato un trade»
+    s.trades_oos = buoni.iloc[:0]
+    senza = muto(v.verifica_trade, s)
+    vero_ricalcola = vv._ricalcola
+
+    def filtro_sempre_falso(*a, **k):
+        cond = vero_ricalcola(*a, **k)
+        for lato_ in ("long", "short"):
+            if lato_ in cond:
+                spento = np.zeros(cond["n"], dtype=bool)
+                cond[lato_] = {**cond[lato_], "filtro_ok": spento, "finale": spento}
+        return cond
+
+    vv._ricalcola = filtro_sempre_falso
+    try:
+        c0 = vv.controlla_periodo(s, "out-of-sample")
+    finally:
+        vv._ricalcola = vero_ricalcola
+        s.trades_oos = buoni
+    sg = senza["segnali"].set_index("Che fine ha fatto il segnale")["Out-of-sample"]
+    rg = senza["regole"].set_index("Regola")
+    check("50b. (docs/107 §7) un periodo senza trade: ogni segnale ha il suo motivo e nessuno è «diventato un trade»; con "
+          "il filtro sempre falso sono tutti «filtro falso» (tranne l'ultima barra); se i trade mancano per errore i "
+          "segnali buoni restano «senza spiegazione» e la regola è da guardare",
+          sg["è diventato un trade"] == 0 and sg["senza spiegazione"] > 0
+          and rg.loc["Ogni segnale non tradato ha un motivo", "Esito"] == "DA GUARDARE"
+          and c0["segnali"] > 0 and sum(c0["non_tradati"].values()) == c0["segnali"]
+          and c0["non_tradati"]["filtro falso"] + c0["non_tradati"]["ultima barra dello storico"] == c0["segnali"],
+          f"{c0['segnali']} segnali, {dict(sg)}")
 
     reg_oos = v.registro_trade(s, "out-of-sample")
     fig = muto(v.lente, s, "out-of-sample", 2, None, "ema20, rsi", 30, 10)
