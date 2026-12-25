@@ -77,7 +77,7 @@ TRIGGER_CATALOGO = {
 # C1 (docs/82 §11.2 e §11.12, 12/11): tutto il resto del catalogo dei trigger. I timeframe sono quelli della tabella
 # D4 approvata da Mattia; il motivo di ogni esclusione sta in MOTIVI_ESCLUSIONE. Un trigger senza lato short (E19) ha
 # None al posto della condizione short: il blocco esiste solo sul long. L'etichetta di famiglia è diversa per ogni
-# blocco: solo ADX e ATR relativo ne condividono una (decisione del 06/11).
+# blocco: ne condividono una solo ADX e ATR relativo (decisione del 06/11) e F1_ADX_ABOVE e F41_ADX_BELOW (docs/108).
 _TUTTI = tuple(MINUTI_TIMEFRAME)
 _SENZA = lambda *tf: tuple(t for t in MINUTI_TIMEFRAME if t not in tf)   # noqa: E731
 TRIGGER_CATALOGO.update({
@@ -126,6 +126,12 @@ TRIGGER_CATALOGO.update({
     "E48": ("E48_MASSIMI_UGUALI_ROTTURA_UP", "E48_SHORT_MINIMI_UGUALI_ROTTURA_DOWN", "massimi o minimi uguali rotti",
             ("M5", "M15")),
     "E52": ("E52_AREA_RUMORE_SOPRA", "E52_SHORT_AREA_RUMORE_SOTTO", "uscita dall'area di rumore", ("M5", "M15", "M30")),
+    # docs/108 (25/12): i trigger di ritracciamento, finestre in barre su ogni timeframe
+    "E53": ("E53_RITRACCIAMENTO_TREND_GIU", "E53_SHORT_RITRACCIAMENTO_TREND_SU", "ritracciamento nel trend", _TUTTI),
+    "E54": ("E54_CANALE_REGRESSIONE_TREND_GIU", "E54_SHORT_CANALE_REGRESSIONE_TREND_SU",
+            "canale di regressione a favore", _TUTTI),
+    "E55": ("E55_CANALE_REGRESSIONE_PIATTO_GIU", "E55_SHORT_CANALE_REGRESSIONE_PIATTO_SU",
+            "canale di regressione piatto", _TUTTI),
 })
 # nome del blocco -> (filtro long, filtro short, famiglia, finestre in barre del catalogo).
 # Lo stesso nome due volte = neutro rispetto al lato.
@@ -168,6 +174,8 @@ FILTRI_CATALOGO.update({
     "TWO_BARS": ("F24_TWO_BARS_UP", "F24_TWO_BARS_DOWN", "due barre dello stesso colore", {}),
     "VFI_SIGN": ("F28_VFI_POSITIVE", "F28_VFI_NEGATIVE", "segno del VFI", {"vfi": 130}),
     "ALGOX_STATE": ("F40_ALGOX_STATE_LONG", "F40_ALGOX_STATE_SHORT", "stato AlgoXplorer", {}),
+    # docs/108 (25/12): il contrario di F1_ADX_ABOVE; stessa famiglia, così i due non stanno mai nella stessa teoria
+    "F41_ADX_BELOW": ("F41_ADX_BELOW", "F41_ADX_BELOW", "forza del trend (ADX del catalogo)", {"adx": 14}),
     "VWAP_SESSION_CLOSE": ("VWAP_PREVIOUS_SESSION_CLOSED_ABOVE", "VWAP_PREVIOUS_SESSION_CLOSED_BELOW",
                            "chiusura della sessione rispetto al VWAP", {}),
 })

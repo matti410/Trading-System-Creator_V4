@@ -326,9 +326,9 @@ def esegui() -> int:
     per_nome = {b.nome: b for b in b_std}
     conti = {lato: (sum(per_nome[n].tipo == "trigger" for n in ten_std[lato]),
                     sum(per_nome[n].tipo == "filtro" for n in ten_std[lato])) for lato in (1, -1)}
-    check("8. 45 trigger e 30 filtri sul long, 44 e 30 sullo short; teorie del turno 1 = trigger × (1 + filtri) × 1 "
-          "uscita (X0), per lato", res["blocchi"]["long"]["trigger"]["blocchi"] == 45
-          and res["blocchi"]["short"]["trigger"]["blocchi"] == 44 and res["blocchi"]["long"]["filtro"]["blocchi"] == 30
+    check("8. 48 trigger e 31 filtri sul long, 47 e 31 sullo short; teorie del turno 1 = trigger × (1 + filtri) × 1 "
+          "uscita (X0), per lato", res["blocchi"]["long"]["trigger"]["blocchi"] == 48
+          and res["blocchi"]["short"]["trigger"]["blocchi"] == 47 and res["blocchi"]["long"]["filtro"]["blocchi"] == 31
           and all(res["per_lato"][gen.NOME_LATO[lato]] == t * (1 + f) for lato, (t, f) in conti.items())
           and len(t_std) == sum(t * (1 + f) for t, f in conti.values()),
           f"long {conti[1]}, short {conti[-1]}, {len(t_std)} teorie")
@@ -346,12 +346,12 @@ def esegui() -> int:
                                                        b_std, ten_std)))
     _, _, _, ten_sp, t_sp = _tutto(_senza_generati(config_standard([SPOT], "M15")), cache)
     check("14. spot: blocchi e teorie solo sul long", set(ten_sp) == {1} and t_sp and all(t.lato == 1 for t in t_sp))
-    check("15. ADX e ATR relativo (stessa famiglia dichiarata) entrano tutti e due, ma mai nella stessa teoria",
+    check("15. ADX e ATR relativo, F1 e F41 (stessa famiglia dichiarata) entrano tutti, ma mai nella stessa teoria",
           {"ADX", "ATR_RELATIVO"} <= set(ten_std[1]) and {"ADX", "ATR_RELATIVO"} <= set(ten_std[-1])
-          and res["coppie_stessa_famiglia"] == [{"lato": "long", "filtri": ["ADX", "ATR_RELATIVO"],
-                                                 "famiglia": FAMIGLIA_ADX_ATR},
-                                                {"lato": "short", "filtri": ["ADX", "ATR_RELATIVO"],
-                                                 "famiglia": FAMIGLIA_ADX_ATR}])
+          and res["coppie_stessa_famiglia"] == [
+              {"lato": lato, "filtri": filtri, "famiglia": famiglia} for lato in ("long", "short")
+              for filtri, famiglia in ((["F1_ADX_ABOVE", "F41_ADX_BELOW"], "forza del trend (ADX del catalogo)"),
+                                       (["ADX", "ATR_RELATIVO"], FAMIGLIA_ADX_ATR))])
 
     # ------------------------------------------------------------------ la classifica (docs/89 §3 passi 3 e 4)
     print("\nLa classifica dei trigger (docs/89 §3 passi 3 e 4): un vantaggio piantato in un trigger generato")

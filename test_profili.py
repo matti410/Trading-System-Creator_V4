@@ -76,10 +76,13 @@ def _config_di_prova(monete, tf, ultima, prima, flusso, mercato, inizio=None):
 
 def _impronte(config) -> tuple:
     """Con i valori di allora: dal 24/12 `catalogo_generato` vale 2 (incarico 106) e i trade minimi sono 50 e 30 (erano
-    100 e 50); sono i soli campi cambiati da allora."""
+    100 e 50); dal 25/12 ci sono quattro blocchi in più (docs/108). Nient'altro è cambiato da allora."""
+    nuovi = {"E53", "E54", "E55", "F41_ADX_BELOW"}
+    assert nuovi <= set(config["blocchi"])
     assert config["classifica"]["catalogo_generato"] == 2
     assert (config["qualita_1"]["trade_min"], config["qualita_2"]["trade_min"]) == (50, 30)
     config = {**config, "classifica": {**config["classifica"], "catalogo_generato": 1},
+              "blocchi": {k: v for k, v in config["blocchi"].items() if k not in nuovi},
               "qualita_1": {**config["qualita_1"], "trade_min": 100},
               "qualita_2": {**config["qualita_2"], "trade_min": 50}}
     return (impronta_config(config), impronta_studio(config), nome_lista(config["monete"]),

@@ -324,9 +324,16 @@ TESTI_TRIGGER.update({
                             + _su(l, "sopra l'apertura della giornata più", "sotto l'apertura della giornata meno")
                             + " sigma, la media sui 14 giorni prima del movimento assoluto dall'apertura alla stessa ora; "
                             "al controllo prima della stessa giornata non era fuori"),
+    "E53": lambda v, d, l: (f"il Close va {_su(l, 'sotto', 'sopra')} la media di {d(20)} di oltre 3 deviazioni standard, e "
+                            f"sta {_su(l, 'sopra', 'sotto')} la media di {d(1920)}"),
+    "E54": lambda v, d, l: (f"il Close va {_su(l, 'sotto', 'sopra')} la retta di regressione di {d(48)} di oltre 2,5 "
+                            f"deviazioni, e la retta {_su(l, 'sale', 'scende')}"),
+    "E55": lambda v, d, l: (f"il Close va {_su(l, 'sotto', 'sopra')} la retta di regressione di {d(480)} di oltre 2 "
+                            "deviazioni, e la retta è piatta (R² sotto 0,3)"),
 })
 TESTI_FILTRI.update({
     "F1_ADX_ABOVE": lambda v, d, l: f"l'ADX di {d(14)} è sopra 20",
+    "F41_ADX_BELOW": lambda v, d, l: f"l'ADX di {d(14)} è sotto 20",
     "F2_HIGH_VOLATILITY": lambda v, d, l: (f"l'ATR di {d(14)} è sopra il 75° percentile dei suoi valori delle ultime "
                                            f"{d(500)}"),
     "F14_LOW_DRIFT_REGIME": lambda v, d, l: (f"quanto si è mossa la media dei Close di {d(100)} nelle ultime {d(100)}, "

@@ -139,7 +139,7 @@ def _testi():
                         rotti.append((nome, lato, tf))
     breve = sch.nome_breve("E12", {}, "M15")
     check("1b. C1: ogni blocco del catalogo dà una frase, long e short, su M15 e H4; il nome breve porta la famiglia",
-          not rotti and frasi == 2 * (43 + 42 + 2 * 28) and breve == "E12 · engulfing", f"{frasi} frasi, rotte {rotti[:4]}")
+          not rotti and frasi == 2 * (46 + 45 + 2 * 29) and breve == "E12 · engulfing", f"{frasi} frasi, rotte {rotti[:4]}")
     casi = {(48, 15): "12 ore (48 barre)", (3, 15): "45 minuti (3 barre)", (1, 60): "1 ora (1 barra)",
             (10, 15): "2,5 ore (10 barre)", (5, 1440): "120 ore (5 barre)", (1, 1): "1 minuto (1 barra)"}
     sbagliati = {k: sch.durata(*k) for k, v in casi.items() if sch.durata(*k) != v}

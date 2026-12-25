@@ -58,6 +58,8 @@ La config della fabbrica (docs/82 P2 e §6, lavoro L3a).
 - Dal 24/12 (incarico 106) `classifica.catalogo_generato` vale 2: i livelli dei trigger generati si calcolano sui valori
   che ci sono (generatore/trigger.py). Le classifiche e le ricerche con il catalogo 1 restano su disco e non si riaprono.
 - Dal 24/12 («pochi ma buoni») i trade minimi sono 50 in ricerca (`qualita_1`) e 30 in selezione (`qualita_2`).
+- Dal 25/12 (docs/108) i blocchi standard hanno anche i trigger E53, E54, E55 e il filtro F41_ADX_BELOW. La versione non
+  cambia: ogni ricerca ha l'elenco dei suoi blocchi nella sua config.
 """
 from __future__ import annotations
 
@@ -120,13 +122,14 @@ BLOCCHI_P_L2 = ("E5", "E36", "E47", "E49", "E51", "RSI_RIENTRO", "DONCHIAN", "F2
 BLOCCHI_STANDARD = (
     "E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8", "E9", "E10", "E11", "E12", "E13", "E16", "E19", "E21", "E22", "E23",
     "E24", "E25", "E26", "E27", "E28", "E29", "E30", "E31", "E32", "E33", "E34", "E35", "E36", "E37", "E38", "E39", "E40",
-    "E41", "E45", "E46", "E47", "E48", "E49", "E51", "E52", "RSI_RIENTRO", "DONCHIAN",
+    "E41", "E45", "E46", "E47", "E48", "E49", "E51", "E52", "E53", "E54", "E55",
+    "RSI_RIENTRO", "DONCHIAN",
     "F1_ADX_ABOVE", "F2_MID_VOLATILITY", "F2_HIGH_VOLATILITY", "F3_VOLUME_ABOVE_AVG", "MACD_SIGNAL", "TREND_CONTEXT",
     "TREND_CONVICTION", "F14_LOW_DRIFT_REGIME", "F15_SHORT_TERM_CONSISTENCY", "F20_SESSION_ASIA", "F20_SESSION_EUROPE",
     "F20_SESSION_US", "F20_SESSION_OVERLAP", "OVERNIGHT_RETURN", "F22_FAR_FROM_ROLLOVER", "F23_CYCLE_STRENGTH", "TWO_BARS",
     "F25_CHOP_TREND", "F25_CHOP_RANGE", "F26_VARIANCE_RATIO_TREND", "VFI_SIGN", "F29_RVOL_LOW", "F32_KER_RANGE",
-    "F35_JDH_REGIME_TREND", "F39_INSIDE_DAY", "ALGOX_STATE", "VWAP_GAP_WIDENING", "VWAP_SESSION_CLOSE", "ADX",
-    "ATR_RELATIVO",
+    "F35_JDH_REGIME_TREND", "F39_INSIDE_DAY", "ALGOX_STATE", "F41_ADX_BELOW", "VWAP_GAP_WIDENING",
+    "VWAP_SESSION_CLOSE", "ADX", "ATR_RELATIVO",
     "X0")
 TETTO_ARROTONDA = 10_000               # D6: il tetto è il massimo arrotondato in su ai 10.000
 

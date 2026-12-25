@@ -743,8 +743,8 @@ def esegui() -> int:
     fi = [b for b in tutti_c1 if b.tipo == "filtro"]
     conti = (len(tr), sum(-1 in b.lati for b in tr), len(fi), sum(b.neutro for b in fi), sum(not b.neutro for b in fi),
              sum(b.tipo == "uscita" for b in tutti_c1))
-    check("116. su M15: 45 trigger (44 sullo short), 30 filtri (22 neutri compresi ADX e ATR relativo, 8 coppie), 3 uscite",
-          conti == (45, 44, 30, 22, 8, 3), str(conti))
+    check("116. su M15: 48 trigger (47 sullo short), 31 filtri (23 neutri compresi ADX e ATR relativo, 8 coppie), 3 uscite",
+          conti == (48, 47, 31, 23, 8, 3), str(conti))
     e19 = _uno("E19")
     check("117. E19 esiste solo long: lo short si ferma con un errore; tutti gli altri blocchi hanno i due lati",
           e19.lati == (1,) and errore(lambda: e19.maschera(Cache(df_ind, 10), -1))
@@ -762,7 +762,7 @@ def esegui() -> int:
             tot += 1
             if not (b.maschera(c, lato) == pulito(con[nome](df_ind))).all():
                 diversi.append(nome)
-    check("118. ogni blocco del catalogo dà la maschera della sua condizione, sui due lati", not diversi and tot == 43 + 42 + 2 * 28,
+    check("118. ogni blocco del catalogo dà la maschera della sua condizione, sui due lati", not diversi and tot == 46 + 45 + 2 * 29,
           f"{tot} confronti {diversi[:5]}")
     trovati, senza_motivo = {}, []
     for nome in (*TRIGGER_CATALOGO, *FILTRI_CATALOGO):
@@ -793,10 +793,10 @@ def esegui() -> int:
     check("121. ogni blocco ammesso scatta sui dati del collaudo, tranne quelli a cui servono più storia o più barre "
           "(il controllo dei degeneri li toglie a ogni avvio, §11.12)", set(non_scattano) == NON_SCATTANO_SUL_COLLAUDO,
           f"diversi: {sorted(set(non_scattano) ^ NON_SCATTANO_SUL_COLLAUDO)}")
-    etichette = [b.famiglia for b in tr + fi if b.nome not in ("ADX", "ATR_RELATIVO")]
-    check("122. ogni blocco nuovo ha la sua etichetta di famiglia: solo ADX e ATR relativo ne condividono una",
+    etichette = [b.famiglia for b in tr + fi if b.nome not in ("ADX", "ATR_RELATIVO", "F41_ADX_BELOW")]
+    check("122. ogni blocco nuovo ha la sua etichetta di famiglia: ne condividono una solo ADX e ATR relativo, F1 e F41 (docs/108)",
           len(set(etichette)) == len(etichette) and _uno("ADX").famiglia == _uno("ATR_RELATIVO").famiglia
-          and _uno("ADX").famiglia not in etichette)
+          and _uno("F1_ADX_ABOVE").famiglia == _uno("F41_ADX_BELOW").famiglia and _uno("ADX").famiglia not in etichette)
     reg.clear_registry()
     vwap = _uno("VWAP_SESSION_CLOSE").maschera(Cache(df_ind, 10), -1)
     _registra_catalogo()

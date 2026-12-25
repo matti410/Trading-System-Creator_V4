@@ -17,10 +17,10 @@ una probabilità a ogni trade dei trigger del portafoglio; si entra dove il perc
   (Valutatore.trade_per_evento): uscita X0 a H barre del lato, stop di emergenza, commissioni, spread, funding / swap veri; in ATR
   (l'ATR giornaliero noto al segnale) e in bp. Un trade che non si chiude nel pezzo ha il netto vuoto: per addestrare e
   per la tabella non conta (nessun caso della ricerca esce nella selezione).
-- Le feature (passo 13), alla barra del segnale, agganciate per data e ora: i filtri della config sì/no (40 sulla config
+- Le feature (passo 13), alla barra del segnale, agganciate per data e ora: i filtri della config sì/no (41 sulla config
   standard), il trigger che ha dato il caso (una categoria), le 16 colonne di flusso continue (sbil, accordo, assorb, pct
   a 5, 14, 50, 200 barre, dati.indicatori_fabbrica; vuote su Bybit e sui CFD) e le 27 colonne continue di prezzo,
-  volatilità, volume e orario (colonne_continue, docs/107 §2), uguali per tutti i profili. In tutto 84.
+  volatilità, volume e orario (colonne_continue, docs/107 §2), uguali per tutti i profili. In tutto 85.
 - Le 27 colonne continue si arrotondano a 6 decimali: così il valore calcolato dal bot su una finestra di barre è identico
   al bit a quello dello storico intero (docs/107 §4). Dal 25/12/2026 ml.json è alla versione 2: uno della versione 1 vale
   come se non ci fosse, e la cella 6 lo rifà.
