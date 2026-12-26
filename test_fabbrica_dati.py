@@ -402,7 +402,7 @@ def esegui() -> int:
         print("\nLa config (docs/82 P2 e §6)")
         cfg = config_standard([PERP], "M15")
         check("28. la config standard ha i campi di §6 e passa i controlli", tuple(cfg) == CAMPI and controlla_config(cfg) is cfg
-              and len(cfg["blocchi"]) == 76 + N_GENERATI and cfg["versione"] == 10 and cfg["lati"] == ["long", "short"]
+              and len(cfg["blocchi"]) == 80 + N_GENERATI and cfg["versione"] == 10 and cfg["lati"] == ["long", "short"]
               and cfg["monete"] == [PERP] and "ev_min" in cfg["qualita_1"] and "p_ev_neg_max" not in cfg["qualita_2"]
               and cfg["classifica"] == {"orizzonte": 21, "min_eventi": 200, "catalogo_generato": 2}
               and cfg["portafoglio"] == {"long": [], "short": []} and cfg["durata"] == {"long": 21, "short": 21}
@@ -479,7 +479,7 @@ def esegui() -> int:
             ammessi.append((tf, len(c["blocchi"])))
         d1 = config_standard([PERP], "D1")
         check("33. da M1 a D1 la config standard tiene solo i blocchi che scattano sul timeframe",
-              dict(ammessi)["M15"] == 76 + N_GENERATI and "F20_SESSION_OVERLAP" not in d1["blocchi"] and "E36" not in d1["blocchi"]
+              dict(ammessi)["M15"] == 80 + N_GENERATI and "F20_SESSION_OVERLAP" not in d1["blocchi"] and "E36" not in d1["blocchi"]
               and "E5" in d1["blocchi"], str(ammessi))
         tetto = {**cfg, "budget": {**cfg["budget"], "totale": tetto_budget(17_310)}}
         check("34. budget (docs/89 §3 passo 6, una prova per teoria): turno 1 di 4.860 teorie, 4.644 T+F, 22 filtri sul "
@@ -619,7 +619,7 @@ def esegui() -> int:
               "scritti nei 10 filtri della config", sog["sbil"] == [float(x) for x in np.nanquantile(ind["sbil_14"], [1 / 3, 2 / 3])]
               and sog["pct"] == [float(x) for x in np.nanquantile(ind["pct_14"], [1 / 3, 2 / 3])]
               and sog["assorb"] == float(np.nanmedian(ind["assorb_14"]))
-              and all(n in b for n in FILTRI_FLUSSO) and len(b) == len(cfg["blocchi"]) + len(FILTRI_FLUSSO) == 86 + N_GENERATI
+              and all(n in b for n in FILTRI_FLUSSO) and len(b) == len(cfg["blocchi"]) + len(FILTRI_FLUSSO) == 90 + N_GENERATI
               and b["FLUSSO_SBIL_BASSO"] == {"sotto": [sog["sbil"][0]]}
               and b["FLUSSO_SBIL_MEDIO"] == {"da": [sog["sbil"][0]], "a": [sog["sbil"][1]]}
               and b["FLUSSO_SBIL_ALTO"] == {"da": [sog["sbil"][1]]} and b["FLUSSO_ASSORB_ALTO"] == {"da": [sog["assorb"]]},

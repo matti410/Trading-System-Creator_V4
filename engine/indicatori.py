@@ -22,6 +22,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import talib as ta
+from numba import njit
 from numpy.lib.stride_tricks import sliding_window_view
 
 from engine.vwap_ops import vwap_anchored_daily
@@ -2401,6 +2402,113 @@ def area_rumore_uscita(df: pd.DataFrame, lato: int) -> pd.Series:
     prima = f.groupby(giorno).shift(1, fill_value=False).astype(bool)
     out.iloc[np.flatnonzero(valido)] = (f & ~prima).to_numpy()
     return out
+
+
+# ------------------------------------------------------------------------
+# Trigger di ritracciamento (25/12/2026, docs/108): E53, E54, E55, il prezzo andato «troppo lontano». FUORI da
+# aggiungi_indicatori, come E46-E52. Finestre in BARRE, uguali su ogni timeframe, barra del segnale compresa. Ogni
+# finestra si calcola da capo, con le sue sole barre: niente somme mobili, che si portano dietro le barre di prima.
+# Cosi' il bot (finestra di 4.000 barre) e lo storico intero danno lo stesso valore, al bit.
+# ------------------------------------------------------------------------
+
+RITRACCIAMENTO_BARRE = 20          # E53: media e deviazione dei Close
+RITRACCIAMENTO_DEVIAZIONI = 3.0
+RITRACCIAMENTO_TREND_BARRE = 1920  # E53: la media lunga, il trend
+CANALE_TREND_BARRE = 48            # E54: la retta a favore
+CANALE_TREND_DEVIAZIONI = 2.5
+CANALE_PIATTO_BARRE = 480          # E55: la retta piatta
+CANALE_PIATTO_DEVIAZIONI = 2.0
+CANALE_PIATTO_R2 = 0.3
+DEVIAZIONE_NULLA = 1e-12           # sotto questa quota del prezzo la deviazione e' zero (e' solo l'errore dei decimali)
+
+
+@njit(cache=True)
+def _scarto_media(c, n):
+    """Per ogni barra: Close meno la media delle ultime n chiusure, e la loro deviazione campionaria (ddof=1)."""
+    scarto, dev = np.full(len(c), np.nan), np.full(len(c), np.nan)
+    for i in range(n - 1, len(c)):
+        somma = 0.0
+        for j in range(i - n + 1, i + 1):
+            somma += c[j] - c[i]
+        media = somma / n                          # la media, misurata dal Close della barra
+        quadrati = 0.0
+        for j in range(i - n + 1, i + 1):
+            quadrati += (c[j] - c[i] - media) ** 2
+        d = np.sqrt(quadrati / (n - 1))
+        scarto[i], dev[i] = -media, d if d > DEVIAZIONE_NULLA * abs(c[i]) else 0.0
+    return scarto, dev
+
+
+@njit(cache=True)
+def _scarto_retta(c, n):
+    """
+    Per ogni barra, la retta dei minimi quadrati sulle ultime n chiusure: Close meno la retta sull'ultima barra, la
+    deviazione dei residui sqrt(somma dei quadrati / (n - 2)), la pendenza e R2.
+    """
+    scarto, dev = np.full(len(c), np.nan), np.full(len(c), np.nan)
+    pendenza, r2 = np.full(len(c), np.nan), np.full(len(c), np.nan)
+    centro = (n - 1) / 2.0
+    sxx = n * (n * n - 1.0) / 12.0
+    for i in range(n - 1, len(c)):
+        a = i - n + 1
+        somma = 0.0
+        for k in range(n):
+            somma += c[a + k] - c[i]
+        media = somma / n
+        sxy = syy = 0.0
+        for k in range(n):
+            y = c[a + k] - c[i] - media
+            sxy += (k - centro) * y
+            syy += y * y
+        b = sxy / sxx
+        residui = 0.0
+        for k in range(n):
+            residui += (c[a + k] - c[i] - media - b * (k - centro)) ** 2
+        d = np.sqrt(residui / (n - 2))
+        scarto[i], dev[i] = -media - b * centro, d if d > DEVIAZIONE_NULLA * abs(c[i]) else 0.0
+        pendenza[i], r2[i] = b, 1.0 - residui / syy if syy > 0 else 0.0
+    return scarto, dev, pendenza, r2
+
+
+def _lontano(scarto: np.ndarray, dev: np.ndarray, deviazioni: float, lato: int) -> np.ndarray:
+    """Il Close sta oltre `deviazioni` deviazioni: sotto per il long, sopra per lo short. Deviazione zero = falso."""
+    with np.errstate(invalid="ignore"):
+        return (dev > 0) & (-lato * scarto > deviazioni * dev)
+
+
+def ritracciamento_trend(df: pd.DataFrame, lato: int) -> pd.Series:
+    """
+    E53, lo STATO: long, il Close e' sotto la media a 20 barre di oltre 3 deviazioni standard e sopra la media a 1.920
+    barre; short, speculare. Medie semplici, deviazione campionaria.
+    """
+    _lato_valido(lato)
+    c = df["Close"].to_numpy(dtype=np.float64)
+    scarto, dev = _scarto_media(c, RITRACCIAMENTO_BARRE)
+    trend = _scarto_media(c, RITRACCIAMENTO_TREND_BARRE)[0]
+    with np.errstate(invalid="ignore"):
+        return pd.Series(_lontano(scarto, dev, RITRACCIAMENTO_DEVIAZIONI, lato) & (lato * trend > 0), index=df.index)
+
+
+def canale_regressione_trend(df: pd.DataFrame, lato: int) -> pd.Series:
+    """
+    E54, lo STATO: long, il Close e' sotto la retta a 48 barre di oltre 2,5 deviazioni dei residui e la retta sale;
+    short, sopra e la retta scende.
+    """
+    _lato_valido(lato)
+    scarto, dev, pendenza, _ = _scarto_retta(df["Close"].to_numpy(dtype=np.float64), CANALE_TREND_BARRE)
+    with np.errstate(invalid="ignore"):
+        return pd.Series(_lontano(scarto, dev, CANALE_TREND_DEVIAZIONI, lato) & (lato * pendenza > 0), index=df.index)
+
+
+def canale_regressione_piatto(df: pd.DataFrame, lato: int) -> pd.Series:
+    """
+    E55, lo STATO: long, il Close e' sotto la retta a 480 barre di oltre 2 deviazioni dei residui e l'R2 della retta e'
+    sotto 0,3 (mercato senza direzione); short, sopra, con lo stesso R2.
+    """
+    _lato_valido(lato)
+    scarto, dev, _, r2 = _scarto_retta(df["Close"].to_numpy(dtype=np.float64), CANALE_PIATTO_BARRE)
+    with np.errstate(invalid="ignore"):
+        return pd.Series(_lontano(scarto, dev, CANALE_PIATTO_DEVIAZIONI, lato) & (r2 < CANALE_PIATTO_R2), index=df.index)
 
 
 # ------------------------------------------------------------------------

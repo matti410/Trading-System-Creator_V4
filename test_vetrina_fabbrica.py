@@ -1111,6 +1111,16 @@ def _senza_commit(schede: dict) -> dict:
     return {k: re.sub(schema, rb"\g<1><commit>", v) for k, v in schede.items()}
 
 
+def _senza_nuovi(schede: dict) -> dict:
+    """I byte delle schede senza le voci dei blocchi arrivati dopo la foto (docs/108: E53, E54, E55, F41_ADX_BELOW)
+    nell'elenco dei blocchi tolti dalla config."""
+    import re
+    nomi = rb"(?:E53|E54|E55|F41_ADX_BELOW)"
+    md = rb"- " + nomi + rb" \(tolto dalla config\)[^\n]*\n"
+    js = rb' *\{\r?\n *"blocco": "' + nomi + rb'",\r?\n *"tipo": "tolto dalla config",[^}]*\},\r?\n'
+    return {k: re.sub(js if k.endswith(".json") else md, b"", v) for k, v in schede.items()}
+
+
 LAB_MM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "foto_test", "lab_mm_testo.txt")
 
 
@@ -1188,8 +1198,8 @@ def _foto_celle(radice):
                       for x in (foto, oggi))
     foto_schede = {k: v.replace(vecchia, nuova).replace(vecchia[:12], nuova[:12]) for k, v in foto["schede"].items()}
     check("V5. la cella 9 dopo la 8 con un numero solo: le stesse schede (.md e .json) della foto, byte per byte "
-          "(tranne il commit del software, che cambia a ogni commit, e l'impronta della config)",
-          _senza_commit(oggi["schede"]) == _senza_commit(foto_schede), f"{len(oggi['schede'])} file")
+          "(tranne il commit del software, che cambia a ogni commit, l'impronta della config e i blocchi nuovi di docs/108)",
+          _senza_commit(_senza_nuovi(oggi["schede"])) == _senza_commit(foto_schede), f"{len(oggi['schede'])} file")
     cella_5 = oggi["cella_5"].drop(columns=["simili"], errors="ignore")
     check("V6. la tabella della cella 5: le stesse righe, gli stessi numeri e gli stessi valori della foto",
           uguali_profondo(cella_5, foto["cella_5"]), f"{len(cella_5)} righe")

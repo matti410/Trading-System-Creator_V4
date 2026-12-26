@@ -40,6 +40,7 @@ from helpers import (
 from engine.indicatori import entra_nel_quintile_r4h
 from engine.indicatori import (area_rumore_uscita, canale_24h_impulso, compressione_rottura,
                                massimi_uguali_rottura, movimento_volume_calo, salto_contro, sweep_reclaim)
+from engine.indicatori import canale_regressione_piatto, canale_regressione_trend, ritracciamento_trend
 from engine.livelli import primo_del_giorno, quarantena_cached, range_finestra
 from engine.sessioni import in_sessione
 
@@ -751,6 +752,41 @@ def entry_area_rumore_sopra(df: pd.DataFrame) -> pd.Series:
     return _evento(area_rumore_uscita(df, 1))
 
 
+# ------------------------------------------------------------- E53-E55 ---
+# Trigger di ritracciamento (25/12/2026, docs/108): si entra quando il prezzo e'
+# andato «troppo lontano». Finestre in barre, uguali su ogni timeframe.
+# -------------------------------------------------------------------------
+def entry_ritracciamento_trend_giu(df: pd.DataFrame) -> pd.Series:
+    """
+    Ritracciamento nel trend -> long: il Close e' sotto la media a 20 barre di oltre 3 deviazioni
+    standard, e sopra la media a 1.920 barre.
+
+    Fonte: Kryptera su Medium, «How We Built a Dip-Buying Strategy Backwards From a Target Profile» e «Which ETF Is
+    Best for Mean Reversion?» (docs/50 §10). Funzione: engine.indicatori.ritracciamento_trend.
+    """
+    return _evento(ritracciamento_trend(df, 1))
+
+
+def entry_canale_regressione_trend_giu(df: pd.DataFrame) -> pd.Series:
+    """
+    Canale di regressione a favore -> long: il Close e' sotto la retta a 48 barre di oltre 2,5
+    deviazioni dei residui, e la retta sale.
+
+    Fonte: idea di Mattia (docs/50 §10). Funzione: engine.indicatori.canale_regressione_trend.
+    """
+    return _evento(canale_regressione_trend(df, 1))
+
+
+def entry_canale_regressione_piatto_giu(df: pd.DataFrame) -> pd.Series:
+    """
+    Canale di regressione piatto -> long: il Close e' sotto la retta a 480 barre di oltre 2 deviazioni
+    dei residui, e l'R2 della retta e' sotto 0,3.
+
+    Fonte: idea di Mattia (docs/50 §10). Funzione: engine.indicatori.canale_regressione_piatto.
+    """
+    return _evento(canale_regressione_piatto(df, 1))
+
+
 # =========================================================================
 # Dizionario nome -> funzione. E' l'unica cosa da toccare per aggiungere
 # un trigger: scrivere la funzione qui sopra e aggiungere una riga qui.
@@ -810,6 +846,10 @@ TRIGGER_LONG = {
     # "E50_SALTO_GIU_CONTRO": entry_salto_giu_contro,   # SPENTO 02/11/2026, doppione di E3 (88,6-91,7%, lift >= 4,1 sui 3 dataset crypto; docs/79 §5)
     "E51_MOVIMENTO_VOLUME_CALO_GIU": entry_movimento_volume_calo_giu,
     "E52_AREA_RUMORE_SOPRA": entry_area_rumore_sopra,
+    # 25/12/2026, trigger di ritracciamento (docs/108)
+    "E53_RITRACCIAMENTO_TREND_GIU": entry_ritracciamento_trend_giu,
+    "E54_CANALE_REGRESSIONE_TREND_GIU": entry_canale_regressione_trend_giu,
+    "E55_CANALE_REGRESSIONE_PIATTO_GIU": entry_canale_regressione_piatto_giu,
 }
 
 

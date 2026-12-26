@@ -157,6 +157,11 @@ def filter_adx_above(df: pd.DataFrame, threshold: float = 20.0) -> pd.Series:
     return df["adx"] > threshold
 
 
+def filter_adx_below(df: pd.DataFrame, threshold: float = 20.0) -> pd.Series:
+    """ADX sotto soglia: mercato senza un trend forte. Il contrario di F1_ADX_ABOVE, neutro (docs/108, 25/12/2026)."""
+    return df["adx"] < threshold
+
+
 def filter_low_volatility(df: pd.DataFrame, window: int = 500,
                           percentile: float = 0.35) -> pd.Series:
     """
@@ -1248,6 +1253,7 @@ FILTRI = {
     # AlgoXplorer 0.1c (docs/50 §10, riga 13; 17/10/2026)
     "F40_ALGOX_STATE_LONG":      (filter_algox_state_long, 1, "ALGOX_STATE"),
     "F40_ALGOX_STATE_SHORT":     (filter_algox_state_short, -1, "ALGOX_STATE"),
+    "F41_ADX_BELOW":             (filter_adx_below, 0, None),   # docs/108 (25/12/2026), il contrario di F1
     # Doppioni SPENTI (regola di docs/50 §7.5 alla lettera, decisione di Mattia
     # del 15/10/2026): contenuti al 70% o piu' in filtri gia' presenti, su
     # EURUSD in-sample. Togli il "#" solo se Mattia lo decide (1 prova a coppia).

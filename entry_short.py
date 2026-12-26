@@ -40,6 +40,7 @@ from helpers import (
 from engine.indicatori import entra_nel_quintile_r4h
 from engine.indicatori import (area_rumore_uscita, canale_24h_impulso, compressione_rottura,
                                massimi_uguali_rottura, movimento_volume_calo, salto_contro, sweep_reclaim)
+from engine.indicatori import canale_regressione_piatto, canale_regressione_trend, ritracciamento_trend
 from engine.livelli import primo_del_giorno, quarantena_cached, range_finestra
 from engine.sessioni import in_sessione
 
@@ -650,6 +651,34 @@ def entry_short_area_rumore_sotto(df: pd.DataFrame) -> pd.Series:
     return _evento(area_rumore_uscita(df, -1))
 
 
+# ------------------------------------------------------------- E53-E55 ---
+# Trigger di ritracciamento (25/12/2026, docs/108): gli speculari dei long di
+# entry_long.py; fonti e finestre sono le stesse.
+# -------------------------------------------------------------------------
+def entry_short_ritracciamento_trend_su(df: pd.DataFrame) -> pd.Series:
+    """
+    Ritracciamento nel trend -> short: il Close e' sopra la media a 20 barre di oltre 3 deviazioni
+    standard, e sotto la media a 1.920 barre. Funzione: engine.indicatori.ritracciamento_trend.
+    """
+    return _evento(ritracciamento_trend(df, -1))
+
+
+def entry_short_canale_regressione_trend_su(df: pd.DataFrame) -> pd.Series:
+    """
+    Canale di regressione a favore -> short: il Close e' sopra la retta a 48 barre di oltre 2,5
+    deviazioni dei residui, e la retta scende. Funzione: engine.indicatori.canale_regressione_trend.
+    """
+    return _evento(canale_regressione_trend(df, -1))
+
+
+def entry_short_canale_regressione_piatto_su(df: pd.DataFrame) -> pd.Series:
+    """
+    Canale di regressione piatto -> short: il Close e' sopra la retta a 480 barre di oltre 2 deviazioni
+    dei residui, e l'R2 della retta e' sotto 0,3. Funzione: engine.indicatori.canale_regressione_piatto.
+    """
+    return _evento(canale_regressione_piatto(df, -1))
+
+
 # =========================================================================
 # Dizionario nome -> funzione. E' l'unica cosa da toccare per aggiungere
 # un trigger: scrivere la funzione qui sopra e aggiungere una riga qui.
@@ -709,6 +738,10 @@ TRIGGER_SHORT = {
     # "E50_SHORT_SALTO_SU_CONTRO": entry_short_salto_su_contro,   # SPENTO 02/11/2026, doppione di E3 short (89,5-90,0%, lift >= 2,9; docs/79 §5)
     "E51_SHORT_MOVIMENTO_VOLUME_CALO_SU": entry_short_movimento_volume_calo_su,
     "E52_SHORT_AREA_RUMORE_SOTTO": entry_short_area_rumore_sotto,
+    # 25/12/2026, trigger di ritracciamento (docs/108)
+    "E53_SHORT_RITRACCIAMENTO_TREND_SU": entry_short_ritracciamento_trend_su,
+    "E54_SHORT_CANALE_REGRESSIONE_TREND_SU": entry_short_canale_regressione_trend_su,
+    "E55_SHORT_CANALE_REGRESSIONE_PIATTO_SU": entry_short_canale_regressione_piatto_su,
 }
 
 

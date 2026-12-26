@@ -49,7 +49,8 @@ e indicatore TradingView sono fuori da questo incarico.
 ## §2 · Parole (le stesse in codice, notebook e docs)
 
 - **Blocco:** un mattoncino (trigger, filtro, uscita) con i suoi parametri e i loro intervalli. Le condizioni del
-  catalogo attuale entrano come blocchi a parametri fissi.
+  catalogo attuale entrano come blocchi a parametri fissi. Dal 25/12 (`docs/108`) la config standard ha 48 trigger (oltre
+  ai 1.492 generati) e 31 filtri, più i 10 di flusso dove ci sono: su M15 tutti, sugli altri timeframe quelli che scattano.
 - **Modello:** lo schema di una teoria, es. «1 trigger + fino a 2 filtri + 1 uscita», per lato.
 - **Teoria:** un modello riempito con blocchi, senza valori.
 - **Strategia:** una teoria con tutti i valori.
@@ -103,6 +104,9 @@ e indicatore TradingView sono fuori da questo incarico.
   (dal 12/12, `docs/93` D1: nel notebook e nelle schede `.md` la % = i bp ÷ 100; nei `.json` restano i bp).
 - **Trade sovrapposti (20/11):** due trade di qualunque moneta a meno di H barre sull'orologio comune contano per intero
   nell'incertezza del t.
+- **Trigger di ritracciamento (25/12, `docs/108`):** E53, E54 ed E55 entrano quando il prezzo è andato troppo lontano dalla
+  media o dalla retta di regressione. Finestre in barre, uguali da M1 a D1; passano dalla classifica come gli altri.
+- **F41_ADX_BELOW (25/12):** ADX sotto 20, il contrario di F1_ADX_ABOVE; stessa famiglia, mai insieme in una teoria.
 
 Non ci sono più (08/12, `docs/88` §2): la rosa dei trigger (al suo posto classifica e portafoglio), il gemello a
 ingresso casuale, l'algoritmo genetico e il giro dell'ottimizzatore (il passo 1 fa sempre la griglia completa: una

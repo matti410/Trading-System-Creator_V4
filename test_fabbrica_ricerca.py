@@ -492,12 +492,12 @@ def esegui() -> int:
         filtri_max = max(res[x]["filtro"]["tenuti"] for x in res)
         tf_s = sum(1 for t in es.passo_1.itertuples() if t.turno == 1 and "|-|" not in t.teoria)
         n_gen = len(trigger_generati())
-        check("38. config standard con tutto il catalogo e i generati (45 + generati trigger e 30 filtri sul long, 44 + "
-              "generati e 30 sullo short): la classifica li misura tutti, nella ricerca i 3 primi per lato; turno 1 = "
+        check("38. config standard con tutto il catalogo e i generati (48 + generati trigger e 31 filtri sul long, 47 + "
+              "generati e 31 sullo short): la classifica li misura tutti, nella ricerca i 3 primi per lato; turno 1 = "
               "trigger del portafoglio × (1 + filtri) per lato; budget massimo con la formula nuova, tetto rispettato",
-              es.finita and res["long"]["trigger"]["blocchi"] == 45 + n_gen and res["short"]["trigger"]["blocchi"] == 44 + n_gen
+              es.finita and res["long"]["trigger"]["blocchi"] == 48 + n_gen and res["short"]["trigger"]["blocchi"] == 47 + n_gen
               and all(res[x]["trigger"]["tenuti"] == len(cfg_s["portafoglio"][x]) <= 3 for x in res)
-              and len(es.classifica) > 45 + n_gen and es.classifica.equals(st_s.classifica)
+              and len(es.classifica) > 48 + n_gen and es.classifica.equals(st_s.classifica)
               and es.imbuto["turno_1"] == sum(res[x]["trigger"]["tenuti"] * (1 + res[x]["filtro"]["tenuti"]) for x in res)
               and es.budget_massimo == budget_massimo(es.imbuto["turno_1"], cfg_s, tf_s, filtri_max)
               and es.budget_massimo <= cfg_s["budget"]["totale"] and es.prove <= es.budget_massimo
